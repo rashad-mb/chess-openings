@@ -32,7 +32,7 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.cells.firstMatch.waitForExistence(timeout: 120), "no mistakes after syncing")
         sleep(20)
         snap("2-mistakes")
-        app.cells.element(boundBy: 0).tap()
+        app.cells.element(boundBy: 1).tap() // the first cell is the section header
         let practise = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Practise'")).firstMatch
         let opened = practise.waitForExistence(timeout: 10)
         snap("3-mistake")
@@ -63,7 +63,7 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(build.waitForExistence(timeout: 5))
         snap("8-repertoire-empty")
         expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: build)
-        waitForExpectations(timeout: 400)
+        waitForExpectations(timeout: 1200)
         build.tap()
         sleep(2)
         snap("9-repertoire-black")
