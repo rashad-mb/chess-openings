@@ -51,13 +51,9 @@ final class WalkthroughTests: XCTestCase {
         sleep(3)
         snap("6-tree-after-e4")
         XCTAssertTrue(app.staticTexts["1. e4"].exists, "the board did not play the move")
-        app.buttons["Add line"].tap()
-        XCTAssertFalse(app.buttons["Add line"].exists)
 
         // Repertoire
         app.tabBars.buttons["Repertoire"].tap()
-        sleep(1)
-        snap("7-repertoire-white")
         app.buttons["Black"].firstMatch.tap()
         let build = app.buttons["Build from my games"]
         XCTAssertTrue(build.waitForExistence(timeout: 5))
@@ -67,6 +63,16 @@ final class WalkthroughTests: XCTestCase {
         build.tap()
         sleep(2)
         snap("9-repertoire-black")
+
+        // Every move is checked by now.
+        app.tabBars.buttons["Mistakes"].tap()
+        app.buttons["Moves"].firstMatch.tap()
+        sleep(2)
+        snap("7-all-mistakes")
+
+        app.tabBars.buttons["Tree"].tap()
+        app.buttons["Add line"].tap()
+        XCTAssertFalse(app.buttons["Add line"].exists)
 
         // Train: the only White move is e4.
         app.tabBars.buttons["Train"].tap()
@@ -90,12 +96,7 @@ final class WalkthroughTests: XCTestCase {
         snap("13-black")
         app.buttons["Close"].tap()
 
-        // Every move is checked by now.
         app.tabBars.buttons["Mistakes"].tap()
-        app.buttons["Moves"].firstMatch.tap()
-        XCUIDevice.shared.appearance = .dark
-        sleep(2)
-        snap("14-all-mistakes")
         app.cells.element(boundBy: 1).tap()
         XCTAssertTrue(practise.waitForExistence(timeout: 5))
         practise.tap()

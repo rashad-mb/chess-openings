@@ -15,7 +15,7 @@ struct TrainView: View {
                     } description: {
                         Text("Add moves to your repertoire first.")
                     } actions: {
-                        Button("Go to Repertoire") { model.tab = .repertoire }.buttonStyle(.glassProminent)
+                        Button("Go to Repertoire") { model.tab = .repertoire }.prominent()
                     }
                 } else {
                     VStack(spacing: 12) {
@@ -27,7 +27,7 @@ struct TrainView: View {
                         Button { session = TrainingSession(model: model, everything: due == 0) } label: {
                             Text(due == 0 ? "Practise everything" : "Start").frame(maxWidth: .infinity).padding(.vertical, 6)
                         }
-                        .buttonStyle(.glassProminent)
+                        .prominent()
                     }
                     .padding(28)
                 }
@@ -239,7 +239,7 @@ struct TrainingView: View {
             if model.dueCount > 0 { Text("\(counted(model.dueCount, "move")) still to review").foregroundStyle(.secondary) }
             Spacer()
             Button { dismiss() } label: { Text("Finish").frame(maxWidth: .infinity).padding(.vertical, 6) }
-                .buttonStyle(.glassProminent)
+                .prominent()
         }
         .padding(28)
     }

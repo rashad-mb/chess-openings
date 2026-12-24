@@ -99,7 +99,7 @@ struct ExplorerView: View {
             Spacer()
             if !model.repertoire(side).covers(path) {
                 Button("Add line", systemImage: "plus") { model.add(path, to: side) }
-                    .buttonStyle(.glassProminent)
+                    .prominent()
             }
         }
         .padding(.horizontal)

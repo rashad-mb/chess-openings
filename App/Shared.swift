@@ -1,11 +1,14 @@
 import SwiftUI
 
 extension Color {
-    static let brand = Color(red: 0.23, green: 0.53, blue: 0.44)
-    static let lightSquare = Color(red: 0.92, green: 0.94, blue: 0.91)
-    static let darkSquare = Color(red: 0.42, green: 0.64, blue: 0.56)
-    static let win = Color(red: 0.30, green: 0.62, blue: 0.42)
-    static let loss = Color(red: 0.80, green: 0.33, blue: 0.30)
+    /// The app is always dark (UIUserInterfaceStyle in project.yml), so every color is picked for a dark background.
+    static let brand = Color(red: 0.38, green: 0.76, blue: 0.63)
+    /// Behind white text.
+    static let button = Color(red: 0.17, green: 0.47, blue: 0.38)
+    static let lightSquare = Color(red: 0.80, green: 0.84, blue: 0.80)
+    static let darkSquare = Color(red: 0.31, green: 0.51, blue: 0.44)
+    static let win = Color(red: 0.36, green: 0.75, blue: 0.48)
+    static let loss = Color(red: 0.94, green: 0.42, blue: 0.39)
 }
 
 extension Side {
@@ -24,6 +27,9 @@ func evaluation(_ score: Int, mover: Side) -> String {
 }
 
 extension View {
+    /// The main action of a screen.
+    func prominent() -> some View { buttonStyle(.glassProminent).tint(.button) }
+
     /// Account on the left; filters and sync on the right.
     func mainToolbar() -> some View { modifier(MainToolbar()) }
 }
@@ -112,7 +118,7 @@ struct NoGamesView: View {
             } description: {
                 Text(error)
             } actions: {
-                Button("Try again") { model.sync() }.buttonStyle(.glassProminent)
+                Button("Try again") { model.sync() }.prominent()
             }
         } else if model.isSyncing || !model.isReady {
             ProgressView(model.isSyncing ? model.syncStatus : "")

@@ -57,7 +57,7 @@ struct SignInView: View {
                 .padding()
                 .background(.quaternary.opacity(0.6), in: .capsule)
             Button { model.signIn(name) } label: { Text("Load my games").frame(maxWidth: .infinity).padding(.vertical, 6) }
-                .buttonStyle(.glassProminent)
+                .prominent()
                 .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             Spacer()
             Spacer()

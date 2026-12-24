@@ -25,7 +25,7 @@ struct RepertoireView: View {
             VStack {
                 if !model.tree(side).games.isEmpty {
                     Button("Build from my games") { model.buildRepertoire(side) }
-                        .buttonStyle(.glassProminent)
+                        .prominent()
                         .disabled(model.unchecked > 0)
                     if model.unchecked > 0 {
                         Text("Ready when \(counted(model.unchecked, "more move")) \(model.unchecked == 1 ? "is" : "are") checked").font(.footnote).foregroundStyle(.secondary)

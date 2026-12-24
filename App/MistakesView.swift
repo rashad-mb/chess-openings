@@ -144,7 +144,7 @@ struct MistakeView: View {
                 } label: {
                     Text("Practise \(better)").frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
-                .buttonStyle(.glassProminent)
+                .prominent()
                 HStack {
                     NavigationLink(value: Spot(side: habit.side, line: habit.path)) {
                         Text("Open in tree").frame(maxWidth: .infinity).padding(.vertical, 4)
