@@ -88,11 +88,18 @@ final class TrainingSession: Identifiable {
 
     func stop() { task?.cancel() }
 
+    /// Long sessions stop between lines; the rest stays due.
+    private static let length = 20
+
     private func nextLine() {
         if let focus {
             // Repeat the line until every move in it has been right.
             let isOpen = focus.indices.contains { i in item(Array(focus.prefix(i)).position, focus[i]).map(isDue) ?? false }
             if isOpen { begin(focus) } else { phase = .finished }
+            return
+        }
+        if right >= TrainingSession.length {
+            phase = .finished
             return
         }
         for candidate in [side, side.other] {
@@ -145,6 +152,7 @@ final class TrainingSession: Identifiable {
         switch phase {
         case .correcting(let correction):
             guard move == correction else { return }
+            note = nil
         case .asking:
             guard let item = item(position, move) else {
                 model.review(expected, at: position, side: side, correct: false)
@@ -228,6 +236,7 @@ struct TrainingView: View {
             Text(session.wrong == 0 ? "All \(session.right) right first time." : "\(session.right) right, \(session.wrong) missed. The missed ones come back sooner.")
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+            if model.dueCount > 0 { Text("\(counted(model.dueCount, "move")) still to review").foregroundStyle(.secondary) }
             Spacer()
             Button { dismiss() } label: { Text("Finish").frame(maxWidth: .infinity).padding(.vertical, 6) }
                 .buttonStyle(.glassProminent)

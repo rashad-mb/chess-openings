@@ -88,5 +88,18 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Black"].waitForExistence(timeout: 5))
         sleep(2)
         snap("13-black")
+        app.buttons["Close"].tap()
+
+        // Every move is checked by now.
+        app.tabBars.buttons["Mistakes"].tap()
+        app.buttons["Moves"].firstMatch.tap()
+        XCUIDevice.shared.appearance = .dark
+        sleep(2)
+        snap("14-all-mistakes")
+        app.cells.element(boundBy: 1).tap()
+        XCTAssertTrue(practise.waitForExistence(timeout: 5))
+        practise.tap()
+        XCTAssertTrue(app.staticTexts["Your move"].waitForExistence(timeout: 20))
+        snap("15-practise")
     }
 }

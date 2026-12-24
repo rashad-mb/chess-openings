@@ -204,7 +204,15 @@ final class AppModel {
         return found
     }
 
+    /// What the engine said about a move while looking for mistakes.
+    func score(of move: Move, in position: Position) -> Int? {
+        verdicts["\(position.epd)|\(move.uci)"]?.playedScore
+    }
+
     // MARK: Repertoire
+
+    /// How many games make a move common enough to prepare for: 1 in 100, but at least 2.
+    func commonGames(_ side: Side) -> Int { max(2, tree(side).games.count / 100) }
 
     private func edit(_ side: Side, _ change: (inout Repertoire) -> Void) {
         change(&repertoires[side]!)
@@ -223,7 +231,7 @@ final class AppModel {
 
     func buildRepertoire(_ side: Side) {
         let tree = tree(side), verdicts = verdicts
-        edit(side) { $0.add(from: tree, verdicts: verdicts, minimum: tree.games.count < 100 ? 2 : 4, now: .now) }
+        edit(side) { $0.add(from: tree, verdicts: verdicts, minimum: commonGames(side), now: .now) }
         updateMistakes()
     }
 

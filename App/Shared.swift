@@ -12,6 +12,9 @@ extension Side {
     var name: String { self == .white ? "White" : "Black" }
 }
 
+/// "1 move", "2 moves"
+func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
+
 /// "+0.6", always from White's side, like every chess site shows it.
 func evaluation(_ score: Int, mover: Side) -> String {
     let white = mover == .white ? score : -score

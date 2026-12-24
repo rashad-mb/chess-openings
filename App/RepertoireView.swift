@@ -28,7 +28,7 @@ struct RepertoireView: View {
                         .buttonStyle(.glassProminent)
                         .disabled(model.unchecked > 0)
                     if model.unchecked > 0 {
-                        Text("Ready once \(model.unchecked) moves are checked").font(.footnote).foregroundStyle(.secondary)
+                        Text("Ready when \(counted(model.unchecked, "more move")) \(model.unchecked == 1 ? "is" : "are") checked").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 NavigationLink("Choose moves myself", value: Spot(side: side, line: []))
@@ -39,13 +39,13 @@ struct RepertoireView: View {
 
     private var list: some View {
         let repertoire = model.repertoire(side)
-        let gaps = repertoire.gaps(in: model.tree(side), minimum: model.tree(side).games.count < 100 ? 1 : 3)
+        let gaps = repertoire.gaps(in: model.tree(side), minimum: model.commonGames(side))
         let lines = Dictionary(grouping: repertoire.lines()) { model.book.name(of: $0)?.family ?? "Other" }
             .sorted { ($0.value.count, $1.key) > ($1.value.count, $0.key) }
         return List {
             Section {
                 NavigationLink(value: Spot(side: side, line: [])) {
-                    LabeledContent("\(repertoire.count) moves", value: "Browse and add")
+                    LabeledContent(counted(repertoire.count, "move"), value: "Browse and add")
                 }
             }
             if !gaps.isEmpty {
@@ -54,7 +54,7 @@ struct RepertoireView: View {
                         NavigationLink(value: Spot(side: side, line: gap.path)) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(gap.path.notation).font(.body.weight(.medium)).lineLimit(1).truncationMode(.head)
-                                Text("\(gap.tally.total) games, scoring \(gap.tally.percent)").font(.subheadline).foregroundStyle(.secondary)
+                                Text("\(counted(gap.tally.total, "game")), scoring \(gap.tally.percent)").font(.subheadline).foregroundStyle(.secondary)
                             }
                         }
                     }

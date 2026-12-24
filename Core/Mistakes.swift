@@ -48,7 +48,7 @@ struct Mistake: Identifiable, Hashable, Sendable {
     }
 
     /// Winning chance a move must give away to count as bad.
-    static let threshold = 7.0
+    static let threshold = 6.0
     /// Only the first 12 moves count as the opening.
     static let plies = 24
 }

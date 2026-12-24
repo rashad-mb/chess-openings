@@ -14,6 +14,10 @@
 
 namespace PSQT { void init(); }
 
+/// Stockfish 11 counts in much smaller pawns than today's engines and chess sites (+0.8 for White at the
+/// start instead of about +0.4). This divisor brings its scores close to the familiar scale.
+static const int kPawn = 355;
+
 static void start_engine() {
     static bool started = false;
     if (started) return;
@@ -67,7 +71,7 @@ int engine_analyse(const char *fen, const char *onlyMove, int depth, int maxLine
         else if (v <= VALUE_MATED_IN_MAX_PLY)
             line.centipawns = -10000 + (VALUE_MATE + v);
         else
-            line.centipawns = v * 100 / PawnValueEg;
+            line.centipawns = v * 100 / kPawn;
     }
     return count;
 }

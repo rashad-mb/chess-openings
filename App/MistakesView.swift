@@ -42,10 +42,10 @@ struct MistakesView: View {
                     if model.unchecked > 0 {
                         HStack(spacing: 8) {
                             ProgressView()
-                            Text("Checking \(model.unchecked) more moves")
+                            Text("Checking \(counted(model.unchecked, "more move"))")
                         }
                     } else if !model.mistakes.isEmpty {
-                        Text("Costliest first, from \(model.gameCount) games")
+                        Text("Costliest first, from \(counted(model.gameCount, "game"))")
                     }
                 }
             case .openings:
@@ -80,7 +80,7 @@ private struct OpeningRow: View {
                 Text(opening.tally.percent).font(.headline).monospacedDigit()
             }
             ResultBar(tally: opening.tally)
-            Text("\(opening.tally.total) games").font(.subheadline).foregroundStyle(.secondary)
+            Text(counted(opening.tally.total, "game")).font(.subheadline).foregroundStyle(.secondary)
         }
         .padding(.vertical, 4)
     }

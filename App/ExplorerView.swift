@@ -48,7 +48,8 @@ struct ExplorerView: View {
         VStack(spacing: 0) {
             header
             BoardView(position: position, side: side, lastMove: path.last, onMove: play)
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 24)
+                .layoutPriority(1) // the list below scrolls, so it gives way
             controls
             moves(position)
         }
@@ -64,7 +65,7 @@ struct ExplorerView: View {
         .confirmationDialog(
             "Remove this move?", isPresented: .init(get: { removal != nil }, set: { if !$0 { removal = nil } }), presenting: removal
         ) { item in
-            Button("Remove \(item.count) moves", role: .destructive) { model.remove(item.move, at: position, from: side) }
+            Button("Remove \(counted(item.count, "move"))", role: .destructive) { model.remove(item.move, at: position, from: side) }
         } message: { _ in
             Text("Everything that follows it goes too.")
         }
@@ -129,7 +130,7 @@ struct ExplorerView: View {
         for move in model.repertoire(side).moves(at: key).map(\.move) + engine.map(\.move) where !rows.contains(where: { $0.move == move }) {
             rows.append(Row(move: move))
         }
-        for i in rows.indices { rows[i].score = engine.first { $0.move == rows[i].move }?.score }
+        for i in rows.indices { rows[i].score = engine.first { $0.move == rows[i].move }?.score ?? model.score(of: rows[i].move, in: position) }
         return rows
     }
 
