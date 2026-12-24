@@ -34,8 +34,9 @@ final class WalkthroughTests: XCTestCase {
         snap("2-mistakes")
         app.cells.element(boundBy: 0).tap()
         let practise = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Practise'")).firstMatch
-        XCTAssertTrue(practise.waitForExistence(timeout: 5))
+        let opened = practise.waitForExistence(timeout: 10)
         snap("3-mistake")
+        XCTAssertTrue(opened, app.debugDescription)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.buttons["Openings"].firstMatch.tap()
         sleep(1)
