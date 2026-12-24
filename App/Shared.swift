@@ -24,7 +24,8 @@ func evaluation(_ score: Int, mover: Side) -> String {
     let white = mover == .white ? score : -score
     if abs(white) > 9000 { return (white > 0 ? "+" : "−") + "M\(max(1, (10_001 - abs(white)) / 2))" }
     let pawns = Double(abs(white)) / 100
-    return (white >= 0 ? "+" : "−") + String(format: "%.1f", pawns)
+    let text = String(format: "%.1f", pawns)
+    return text == "0.0" ? text : (white > 0 ? "+" : "−") + text
 }
 
 extension View {

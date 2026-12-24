@@ -248,7 +248,7 @@ struct MistakeView: View {
     private var verdict: String {
         guard page == .played else { return "This is how the game goes on after the better move." }
         guard let played, let better else { return "This is how you get punished." }
-        return played.drawback(comparedWith: better) ?? "You lose no material, but \(mistake.habit.side.other.name) gets the better position."
+        return played.drawback(comparedWith: better) ?? "\(mistake.habit.side.other.name) gets the better position."
     }
 
     private func notation(_ line: Continuation) -> String {
@@ -307,7 +307,7 @@ struct MistakeView: View {
                                 .frame(width: 48, alignment: .leading)
                             Text(game.opponent).foregroundStyle(Color.primary).lineLimit(1)
                             Spacer()
-                            Text(game.date, format: .dateTime.day().month().year()).foregroundStyle(.secondary)
+                            Text(game.date, format: .dateTime.day().month().year()).foregroundStyle(Color.secondary)
                         }
                         .font(.subheadline)
                         .frame(minHeight: 44)

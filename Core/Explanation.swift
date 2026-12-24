@@ -19,6 +19,12 @@ struct Continuation: Hashable, Sendable {
     /// Begins with the move in question.
     let moves: [Move]
 
+    /// Cut at the first quiet moment after `minimum` moves, so that it doesn't stop in the middle of an exchange.
+    func settled(minimum: Int) -> Continuation {
+        let count = (minimum...max(minimum, moves.count)).first { $0 < moves.count && isQuiet($0) } ?? moves.count
+        return Continuation(start: start, moves: Array(moves.prefix(count)))
+    }
+
     /// The position after the first `count` moves.
     func position(after count: Int) -> Position { moves.prefix(count).reduce(start) { $0.after($1) } }
 

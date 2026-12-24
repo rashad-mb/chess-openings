@@ -45,7 +45,7 @@ struct TrainView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(name).font(.headline).foregroundStyle(Color.primary)
                     ProgressView(value: Double(progress.known), total: Double(max(1, progress.total)))
-                    Text("\(progress.known) of \(counted(progress.total, "move")) known").font(.subheadline).foregroundStyle(.secondary)
+                    Text("\(progress.known) of \(counted(progress.total, "move")) known").font(.subheadline).foregroundStyle(Color.secondary)
                 }
                 Image(systemName: "play.fill")
             }

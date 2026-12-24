@@ -198,6 +198,16 @@ final class RepertoireTests: XCTestCase {
         XCTAssertEqual(a.answers(at: Position.start.key).first?.card?.streak, 1)
     }
 
+    func testContinuationsDontStopDuringAnExchange() {
+        let before = GameTests.moves("1. d4 f5 2. Bf4 Nf6 3. e3 e6 4. Bd3 b6 5. c3 Bb7 6. Qc2 Be7 7. Nf3 O-O 8. Nbd2 d6 9. O-O-O")
+        let text = before.notation + " Nbd7 10. Ng5 Bd5 11. c4 h6 12. cxd5 hxg5 13. dxe6 gxf4 14. exd7 Qxd7 15. exf4 c5"
+        let line = Continuation(start: before.position, moves: Array(GameTests.moves(text).dropFirst(before.count)))
+        XCTAssertEqual(line.moves.count, 13)
+        XCTAssertEqual(line.settled(minimum: 8).moves.count, 13)
+        XCTAssertEqual(line.settled(minimum: 1).moves.count, 1)
+        XCTAssertEqual(line.settled(minimum: 40).moves.count, 13)
+    }
+
     func testDrawbacks() {
         func drawback(_ before: String, _ after: String, insteadOf better: String) -> String? {
             let played = GameTests.moves(before)

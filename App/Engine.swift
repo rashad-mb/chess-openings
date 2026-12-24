@@ -43,10 +43,10 @@ final class Engine: Sendable {
             guard let more = await search(end.fen).first else { break }
             moves += more.line
         }
-        return Continuation(start: position, moves: Array(moves.prefix(Engine.plies)))
+        return Continuation(start: position, moves: Array(moves.prefix(Engine.plies))).settled(minimum: 8)
     }
 
-    private static let plies = 8
+    private static let plies = 16
 
     /// Compares a move with the best one. A quick search overrates space and center control, so moves that
     /// look bad are searched again more carefully before they count as mistakes.
