@@ -27,7 +27,6 @@ struct RootView: View {
                 Tab("Tree", systemImage: "arrow.triangle.branch", value: AppTab.tree) { TreeView() }
                 Tab("Repertoire", systemImage: "book", value: AppTab.repertoire) { RepertoireView() }
                 Tab("Train", systemImage: "target", value: AppTab.train) { TrainView() }
-                    .badge(model.dueCount)
             }
             .tabBarMinimizeBehavior(.onScrollDown)
             .onChange(of: phase, initial: true) { if phase == .active { model.syncIfStale() } }

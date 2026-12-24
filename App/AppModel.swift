@@ -85,7 +85,6 @@ final class AppModel {
 
     func tree(_ side: Side) -> GameTree { trees[side]! }
     func repertoire(_ side: Side) -> Repertoire { repertoires[side]! }
-    var dueCount: Int { repertoires.values.reduce(0) { $0 + $1.dueCount(now: .now) } }
     var gameCount: Int { trees.values.reduce(0) { $0 + $1.games.count } }
     var timeClasses: [String] { ["bullet", "blitz", "rapid", "daily"].filter { c in archive.games.contains { $0.timeClass == c } } }
 
@@ -220,7 +219,7 @@ final class AppModel {
     }
 
     func add(_ line: [Move], to side: Side) {
-        edit(side) { $0.add(line, now: .now) }
+        edit(side) { $0.add(line) }
         updateMistakes()
     }
 
@@ -231,13 +230,46 @@ final class AppModel {
 
     func buildRepertoire(_ side: Side) {
         let tree = tree(side), verdicts = verdicts
-        edit(side) { $0.add(from: tree, verdicts: verdicts, minimum: commonGames(side), now: .now) }
+        edit(side) { $0.add(from: tree, verdicts: verdicts, minimum: commonGames(side)) }
         updateMistakes()
     }
 
-    func review(_ move: Move, at position: Position, side: Side, correct: Bool) {
-        edit(side) { $0.review(move, at: position.key, correct: correct, now: .now) }
+    /// Repertoire lines by opening family, the largest first.
+    func openings(_ side: Side) -> [Opening] {
+        Dictionary(grouping: repertoire(side).lines()) { book.name(of: $0)?.family ?? "Other" }
+            .map { Opening(side: side, name: $0.key, lines: $0.value) }
+            .sorted { ($0.lines.count, $1.name) > ($1.lines.count, $0.name) }
     }
+
+    /// Writes both repertoires to a file that can be shared.
+    func backup() -> URL? {
+        let url = URL.temporaryDirectory.appending(path: "Openings repertoire.json")
+        guard let data = try? JSONEncoder().encode(Side.allCases.map(repertoire)) else { return nil }
+        return (try? data.write(to: url)) == nil ? nil : url
+    }
+
+    /// Adds the moves from a backup to the repertoires, and returns how many were new.
+    func restore(from url: URL) throws -> Int {
+        let isScoped = url.startAccessingSecurityScopedResource()
+        defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
+        let saved = try JSONDecoder().decode([Repertoire].self, from: Data(contentsOf: url))
+        let count = { Side.allCases.reduce(0) { $0 + self.repertoire($1).count } }
+        let before = count()
+        for item in saved { edit(item.side) { $0.merge(item) } }
+        updateMistakes()
+        return count() - before
+    }
+
+    func review(_ move: Move, at position: Position, side: Side, correct: Bool) {
+        edit(side) { $0.review(move, at: position.key, correct: correct) }
+    }
+}
+
+struct Opening: Identifiable, Hashable {
+    let side: Side
+    let name: String
+    let lines: [[Move]]
+    var id: String { name }
 }
 
 /// JSON files in the app's private folder.

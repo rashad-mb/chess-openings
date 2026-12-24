@@ -1,21 +1,33 @@
 import Foundation
 
-/// Spaced-repetition state of one of the player's own moves.
+/// How well the player knows one of their own moves.
 struct Card: Codable, Hashable, Sendable {
-    /// Days until the next review after a correct answer.
-    var interval = 0.0
-    var due: Date
-    var lapses = 0
+    /// Right answers in a row.
+    var streak = 0
+    var misses = 0
 
-    mutating func review(correct: Bool, now: Date) {
+    var isKnown: Bool { streak > 0 }
+
+    mutating func review(correct: Bool) {
         if correct {
-            interval = interval == 0 ? 1 : interval < 3 ? 3 : min(interval * 2.3, 365)
-            due = now.addingTimeInterval(interval * 86_400)
+            streak += 1
         } else {
-            interval = 0
-            lapses += 1
-            due = now
+            streak = 0
+            misses += 1
         }
+    }
+}
+
+extension Card {
+    private enum CodingKeys: CodingKey { case streak, misses }
+    /// Versions up to 1.0.7 scheduled reviews by date instead.
+    private enum OldKeys: CodingKey { case interval, lapses }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let old = try decoder.container(keyedBy: OldKeys.self)
+        streak = try c.decodeIfPresent(Int.self, forKey: .streak) ?? ((try old.decodeIfPresent(Double.self, forKey: .interval) ?? 0) > 0 ? 1 : 0)
+        misses = try c.decodeIfPresent(Int.self, forKey: .misses) ?? old.decodeIfPresent(Int.self, forKey: .lapses) ?? 0
     }
 }
 
@@ -54,7 +66,6 @@ struct Repertoire: Codable, Sendable {
     /// How many of the player's own moves are stored.
     var count: Int { cards.count }
     private var cards: [Card] { moves.values.flatMap { $0.compactMap(\.card) } }
-    func dueCount(now: Date) -> Int { cards.filter { $0.due <= now }.count }
 
     func moves(at key: UInt64) -> [RepertoireMove] { moves[key] ?? [] }
     /// The player's own moves at a position.
@@ -74,13 +85,13 @@ struct Repertoire: Codable, Sendable {
     // MARK: Editing
 
     /// Adds every move of a line from the starting position. A last move by the opponent is left out, since nothing answers it.
-    mutating func add(_ line: [Move], now: Date) {
+    mutating func add(_ line: [Move]) {
         var line = line
         if line.position.turn == side, !line.isEmpty { line.removeLast() }
         var position = Position.start
         for move in line {
             if !contains(move, at: position.key) {
-                let card = position.turn == side ? Card(due: now) : nil
+                let card = position.turn == side ? Card() : nil
                 moves[position.key, default: []].append(RepertoireMove(epd: position.epd, move: move, card: card))
             }
             position = position.after(move)
@@ -94,9 +105,9 @@ struct Repertoire: Codable, Sendable {
         moves = moves.filter { reachable.contains($0.key) && !$0.value.isEmpty }
     }
 
-    mutating func review(_ move: Move, at key: UInt64, correct: Bool, now: Date) {
+    mutating func review(_ move: Move, at key: UInt64, correct: Bool) {
         guard let i = moves[key]?.firstIndex(where: { $0.move == move }) else { return }
-        moves[key]![i].card?.review(correct: correct, now: now)
+        moves[key]![i].card?.review(correct: correct)
     }
 
     // MARK: Walking
@@ -145,15 +156,21 @@ struct Repertoire: Codable, Sendable {
         return result.sorted { ($0.tally.total, $1.path.count) > ($1.tally.total, $0.path.count) }
     }
 
-    /// Complete lines, for browsing.
+    /// Complete lines. Together they contain every move; a line that transposes into another ends there.
     func lines() -> [[Move]] {
-        walk().filter { stop in
-            !stop.path.isEmpty && moves(at: stop.key).isEmpty
-        }.map(\.path)
+        let stops = walk()
+        let shortest = Dictionary(uniqueKeysWithValues: stops.map { ($0.key, $0.path) })
+        return stops.flatMap { stop in
+            moves(at: stop.key).compactMap { item in
+                let path = stop.path + [item.move]
+                let next = stop.position.after(item.move).key
+                return moves(at: next).isEmpty || shortest[next] != path ? path : nil
+            }
+        }
     }
 
     /// Fills the repertoire with the player's most played moves, replacing those the engine calls bad.
-    mutating func add(from tree: GameTree, verdicts: [String: Verdict], minimum: Int, now: Date) {
+    mutating func add(from tree: GameTree, verdicts: [String: Verdict], minimum: Int) {
         var queue: [(Position, [Move])] = [(.start, [])]
         var seen = Set<UInt64>()
         while !queue.isEmpty {
@@ -171,7 +188,7 @@ struct Repertoire: Codable, Sendable {
                 choices = [verdict.map { $0.cost >= Mistake.threshold ? $0.best : favourite } ?? favourite]
             }
             for move in choices {
-                add(path + [move], now: now)
+                add(path + [move])
                 queue.append((position.after(move), path + [move]))
             }
         }
@@ -179,44 +196,40 @@ struct Repertoire: Codable, Sendable {
 
     // MARK: Training
 
-    /// Whether a move should be asked. With `everything`, all moves count until they are in `done`.
-    func isDue(_ item: RepertoireMove, now: Date, everything: Bool, done: Set<String>) -> Bool {
-        guard let card = item.card, !done.contains(item.id) else { return false }
-        return everything || card.due <= now
+    /// The player's own moves in a line.
+    func answers(in line: [Move]) -> [RepertoireMove] {
+        var position = Position.start
+        return line.compactMap { move in
+            defer { position = position.after(move) }
+            return answers(at: position.key).first { $0.move == move }
+        }
     }
 
-    /// A line from the starting position that passes through due moves, or nil when nothing is due.
-    func trainingLine(now: Date, everything: Bool, done: Set<String>) -> [Move]? {
-        let isDue = { (item: RepertoireMove) in self.isDue(item, now: now, everything: everything, done: done) }
-        for stop in walk() {
-            guard let first = moves(at: stop.key).first(where: isDue) else { continue }
-            var line = stop.path + [first.move]
-            var position = stop.position.after(first.move)
-            var seen: Set = [stop.key]
-            // Carry on for as long as something further down is due.
-            while seen.insert(position.key).inserted {
-                let here = moves(at: position.key)
-                guard let next = here.first(where: isDue) ?? here.first(where: { leadsToDue(position.after($0.move), isDue) }) else { break }
-                line.append(next.move)
-                position = position.after(next.move)
-            }
-            return line
+    /// The line with the most moves to ask that the player doesn't know yet, or nil when all of them are `done`.
+    func nextLine(of lines: [[Move]], done: Set<String>) -> [Move]? {
+        var best: (line: [Move], score: Int)?
+        for line in lines {
+            let open = answers(in: line).filter { !done.contains($0.id) }
+            guard !open.isEmpty else { continue }
+            let score = open.filter { !$0.card!.isKnown }.count
+            if score > best?.score ?? -1 { best = (line, score) }
         }
-        return nil
+        return best?.line
     }
 
-    private func leadsToDue(_ start: Position, _ isDue: (RepertoireMove) -> Bool) -> Bool {
-        var stack = [start]
-        var seen = Set<UInt64>()
-        while let position = stack.popLast() {
-            let key = position.key
-            guard seen.insert(key).inserted else { continue }
-            for item in moves(at: key) {
-                if isDue(item) { return true }
-                stack.append(position.after(item.move))
+    // MARK: Backup
+
+    /// Adds the moves of another copy. Where both have a move, the better known one counts.
+    mutating func merge(_ other: Repertoire) {
+        for (key, items) in other.moves {
+            for item in items {
+                if let i = moves[key]?.firstIndex(where: { $0.move == item.move }) {
+                    if let theirs = item.card, let mine = moves[key]![i].card, theirs.streak > mine.streak { moves[key]![i].card = theirs }
+                } else {
+                    moves[key, default: []].append(item)
+                }
             }
         }
-        return false
     }
 }
 

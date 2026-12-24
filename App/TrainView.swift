@@ -2,44 +2,68 @@ import SwiftUI
 
 struct TrainView: View {
     @Environment(AppModel.self) private var model
+    @State private var side = Side.white
     @State private var session: TrainingSession?
 
     var body: some View {
-        let due = model.dueCount
-        let total = Side.allCases.reduce(0) { $0 + model.repertoire($1).count }
         NavigationStack {
             Group {
-                if total == 0 {
+                if model.repertoire(side).isEmpty {
                     ContentUnavailableView {
-                        Label("Nothing to train yet", systemImage: "target")
+                        Label("No \(side.name) repertoire yet", systemImage: "target")
                     } description: {
-                        Text("Add moves to your repertoire first.")
+                        Text("Add moves to your \(side.name) repertoire first.")
                     } actions: {
                         Button("Go to Repertoire") { model.tab = .repertoire }.prominent()
                     }
                 } else {
-                    VStack(spacing: 12) {
-                        Spacer()
-                        Text("\(due)").font(.system(size: 88, weight: .bold, design: .rounded)).foregroundStyle(due > 0 ? Color.brand : Color.secondary)
-                        Text(due == 1 ? "move to review" : "moves to review").font(.title3)
-                        Text("\(total) in your repertoire").foregroundStyle(.secondary)
-                        Spacer()
-                        Button { session = TrainingSession(model: model, everything: due == 0) } label: {
-                            Text(due == 0 ? "Practise everything" : "Start").frame(maxWidth: .infinity).padding(.vertical, 6)
-                        }
-                        .prominent()
-                    }
-                    .padding(28)
+                    list
                 }
             }
-            .navigationTitle("Train")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .principal) { SidePicker(side: $side) } }
             .fullScreenCover(item: $session) { TrainingView(session: $0) }
+        }
+    }
+
+    private var list: some View {
+        let openings = model.openings(side)
+        return List {
+            Section {
+                row("All \(side.name) openings", openings.flatMap(\.lines))
+            }
+            Section("Openings") {
+                ForEach(openings) { row($0.name, $0.lines) }
+            }
+        }
+    }
+
+    private func row(_ name: String, _ lines: [[Move]]) -> some View {
+        let progress = model.progress(side, lines)
+        return Button { session = TrainingSession(model: model, side: side, lines: lines) } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(name).font(.headline).foregroundStyle(Color.primary)
+                    ProgressView(value: Double(progress.known), total: Double(max(1, progress.total)))
+                    Text("\(progress.known) of \(counted(progress.total, "move")) known").font(.subheadline).foregroundStyle(.secondary)
+                }
+                Image(systemName: "play.fill")
+            }
+            .padding(.vertical, 4)
         }
     }
 }
 
-/// Plays through repertoire lines, asking for the moves that are due.
+extension AppModel {
+    /// The player's own moves in some lines, and how many of them they got right last time.
+    func progress(_ side: Side, _ lines: [[Move]]) -> (known: Int, total: Int) {
+        let repertoire = repertoire(side)
+        let items = Set(lines.flatMap { repertoire.answers(in: $0) })
+        return (items.filter { $0.card!.isKnown }.count, items.count)
+    }
+}
+
+/// Drills some repertoire lines until every move in them has been right once. Unknown moves come first.
 @MainActor @Observable
 final class TrainingSession: Identifiable {
     enum Phase: Equatable {
@@ -50,33 +74,28 @@ final class TrainingSession: Identifiable {
         case finished
     }
 
-    private(set) var side: Side
+    let side: Side
+    /// How many different moves the lines ask for.
+    let total: Int
     private(set) var phase = Phase.playing
     private(set) var path: [Move] = []
     private(set) var note: String?
+    /// The square of the piece to move, once the player asked for help.
+    private(set) var hint: Square?
     private(set) var right = 0
     private(set) var wrong = 0
+    private(set) var done = Set<String>()
 
     private let model: AppModel
-    private let everything: Bool
-    /// Set to train only this line.
-    private let focus: [Move]?
+    private let lines: [[Move]]
     private var line: [Move] = []
-    private var done = Set<String>()
     @ObservationIgnored private var task: Task<Void, Never>?
 
-    init(model: AppModel, everything: Bool) {
+    init(model: AppModel, side: Side, lines: [[Move]]) {
         self.model = model
-        self.everything = everything
-        focus = nil
-        side = .white
-    }
-
-    init(model: AppModel, side: Side, line: [Move]) {
-        self.model = model
-        everything = true
-        focus = line
         self.side = side
+        self.lines = lines
+        total = model.progress(side, lines).total
     }
 
     var position: Position { path.position }
@@ -88,51 +107,29 @@ final class TrainingSession: Identifiable {
 
     func stop() { task?.cancel() }
 
-    /// Long sessions stop between lines; the rest stays due.
-    private static let length = 20
-
     private func nextLine() {
-        if let focus {
-            // Repeat the line until every move in it has been right.
-            let isOpen = focus.indices.contains { i in item(Array(focus.prefix(i)).position, focus[i]).map(isDue) ?? false }
-            if isOpen { begin(focus) } else { phase = .finished }
-            return
-        }
-        if right >= TrainingSession.length {
+        guard let next = model.repertoire(side).nextLine(of: lines, done: done) else {
             phase = .finished
             return
         }
-        for candidate in [side, side.other] {
-            if let line = model.repertoire(candidate).trainingLine(now: .now, everything: everything, done: done) {
-                side = candidate
-                begin(line)
-                return
-            }
-        }
-        phase = .finished
-    }
-
-    private func begin(_ line: [Move]) {
-        self.line = line
+        line = next
         path = []
         advance()
     }
 
-    private func item(_ position: Position, _ move: Move) -> RepertoireMove? {
+    private func answer(_ move: Move, at position: Position) -> RepertoireMove? {
         model.repertoire(side).answers(at: position.key).first { $0.move == move }
-    }
-    private func isDue(_ item: RepertoireMove) -> Bool {
-        model.repertoire(side).isDue(item, now: .now, everything: everything, done: done)
     }
 
     /// Plays moves by itself up to the next question.
     private func advance() {
         phase = .playing
+        hint = nil
         task?.cancel()
         task = Task {
             while path.count < line.count {
                 let next = line[path.count]
-                if let item = item(position, next), isDue(item) {
+                if let item = answer(next, at: position), !done.contains(item.id) {
                     phase = .asking
                     return
                 }
@@ -146,7 +143,11 @@ final class TrainingSession: Identifiable {
         }
     }
 
-    func answer(_ move: Move) {
+    func showHint() {
+        if phase == .asking { hint = line[path.count].from }
+    }
+
+    func play(_ move: Move) {
         let position = position
         let expected = line[path.count]
         switch phase {
@@ -154,17 +155,19 @@ final class TrainingSession: Identifiable {
             guard move == correction else { return }
             note = nil
         case .asking:
-            guard let item = item(position, move) else {
+            guard let item = answer(move, at: position) else {
                 model.review(expected, at: position, side: side, correct: false)
                 wrong += 1
                 note = "\(position.san(move)) isn't your move here. Play \(position.san(expected))."
                 phase = .correcting(expected)
                 return
             }
-            // Reviewing early in "practise everything" must not push the next review further away.
-            if item.card!.due <= .now { model.review(move, at: position, side: side, correct: true) }
+            // With a hint the move is done for now, but it doesn't count as known.
+            if hint == nil {
+                model.review(move, at: position, side: side, correct: true)
+                right += 1
+            }
             done.insert(item.id)
-            right += 1
             if move != expected {
                 note = "\(position.san(move)) is in your repertoire too. Now play your other move."
                 return
@@ -211,10 +214,33 @@ struct TrainingView: View {
             }
             .lineLimit(1)
             .padding(.horizontal)
-            BoardView(position: session.position, side: session.side, lastMove: session.path.last, arrows: arrows, onMove: canMove ? { session.answer($0) } : nil)
+            BoardView(
+                position: session.position, side: session.side, lastMove: session.path.last, arrows: arrows, hint: session.hint,
+                onMove: canMove ? { session.play($0) } : nil)
                 .padding(.horizontal, 8)
-            Text(prompt).font(.title3.weight(.medium)).foregroundStyle(isCorrecting ? Color.loss : Color.primary).padding(.horizontal)
+            HStack {
+                Text(prompt).font(.title3.weight(.medium)).foregroundStyle(isCorrecting ? Color.loss : Color.primary)
+                Spacer()
+                if session.phase == .asking {
+                    Button("Hint", systemImage: "lightbulb") { session.showHint() }
+                        .buttonStyle(.glass)
+                        .disabled(session.hint != nil)
+                }
+            }
+            .frame(minHeight: 44)
+            .padding(.horizontal)
             Spacer()
+            VStack(alignment: .leading, spacing: 8) {
+                ProgressView(value: Double(session.done.count), total: Double(max(1, session.total)))
+                HStack {
+                    Text("\(session.done.count) of \(counted(session.total, "move"))")
+                    Spacer()
+                    if session.wrong > 0 { Text("\(session.wrong) missed").foregroundStyle(Color.loss) }
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            }
+            .padding()
         }
         .padding(.top, 8)
     }
@@ -233,10 +259,9 @@ struct TrainingView: View {
             Spacer()
             Image(systemName: "checkmark.circle.fill").font(.system(size: 64)).foregroundStyle(.tint)
             Text("Done").font(.largeTitle.bold())
-            Text(session.wrong == 0 ? "All \(session.right) right first time." : "\(session.right) right, \(session.wrong) missed. The missed ones come back sooner.")
+            Text(session.wrong == 0 ? "You played all \(counted(session.total, "move"))." : "\(counted(session.total, "move")) played, \(session.wrong) missed on the way.")
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            if model.dueCount > 0 { Text("\(counted(model.dueCount, "move")) still to review").foregroundStyle(.secondary) }
             Spacer()
             Button { dismiss() } label: { Text("Finish").frame(maxWidth: .infinity).padding(.vertical, 6) }
                 .prominent()

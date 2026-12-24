@@ -120,29 +120,45 @@ private struct MistakeRow: View {
 }
 
 struct MistakeView: View {
+    private enum Page: Hashable { case overview, played, better }
+
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let mistake: Mistake
     @State private var isTraining = false
+    @State private var page = Page.overview
+    /// How many moves of the shown continuation are on the board.
+    @State private var step = 0
+    @State private var played: Continuation?
+    @State private var better: Continuation?
+    @State private var player: Task<Void, Never>?
 
     var body: some View {
         let habit = mistake.habit
-        let played = habit.position.san(habit.move), better = habit.position.san(mistake.better)
+        let playedName = habit.position.san(habit.move), betterName = habit.position.san(mistake.better)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                BoardView(
-                    position: habit.position, side: habit.side, lastMove: habit.path.last,
-                    arrows: [Arrow(move: habit.move, color: .loss), Arrow(move: mistake.better, color: .win)])
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Play \(better), not \(played)").font(.title2.bold())
-                    Text(explanation(better)).foregroundStyle(.secondary)
-                    if !habit.path.isEmpty { Text(habit.path.notation).font(.subheadline).foregroundStyle(.secondary) }
+                Picker("Show", selection: $page) {
+                    Text("Compare").tag(Page.overview)
+                    Text("After \(playedName)").tag(Page.played)
+                    Text("After \(betterName)").tag(Page.better)
+                }
+                .pickerStyle(.segmented)
+                board
+                if page == .overview {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Play \(betterName), not \(playedName)").font(.title2.bold())
+                        Text(explanation(betterName)).foregroundStyle(.secondary)
+                        if !habit.path.isEmpty { Text(habit.path.notation).font(.subheadline).foregroundStyle(.secondary) }
+                    }
+                } else {
+                    continuation
                 }
                 Button {
                     model.add(habit.path + [mistake.better], to: habit.side)
                     isTraining = true
                 } label: {
-                    Text("Practise \(better)").frame(maxWidth: .infinity).padding(.vertical, 6)
+                    Text("Practise \(betterName)").frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
                 .prominent()
                 HStack {
@@ -153,7 +169,7 @@ struct MistakeView: View {
                         model.add(habit.path + [habit.move], to: habit.side)
                         dismiss()
                     } label: {
-                        Text("Keep \(played)").frame(maxWidth: .infinity).padding(.vertical, 4)
+                        Text("Keep \(playedName)").frame(maxWidth: .infinity).padding(.vertical, 4)
                     }
                 }
                 .buttonStyle(.glass)
@@ -164,8 +180,102 @@ struct MistakeView: View {
         .navigationTitle(model.book.name(of: habit.path)?.family ?? "Mistake")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
+        .task {
+            if played == nil { played = await Engine.shared.follow(habit.move, in: habit.position) }
+            if better == nil { better = await Engine.shared.follow(mistake.better, in: habit.position) }
+        }
+        .onChange(of: page) { play() }
+        .onChange(of: shown) { play() }
+        .onDisappear { player?.cancel() }
         .fullScreenCover(isPresented: $isTraining) {
-            TrainingView(session: TrainingSession(model: model, side: habit.side, line: habit.path + [mistake.better]))
+            TrainingView(session: TrainingSession(model: model, side: habit.side, lines: [habit.path + [mistake.better]]))
+        }
+    }
+
+    // MARK: Continuations
+
+    private var shown: Continuation? {
+        switch page {
+        case .overview: nil
+        case .played: played
+        case .better: better
+        }
+    }
+
+    @ViewBuilder
+    private var board: some View {
+        let habit = mistake.habit
+        if let shown {
+            BoardView(position: shown.position(after: step), side: habit.side, lastMove: step > 0 ? shown.moves[step - 1] : habit.path.last)
+        } else {
+            BoardView(
+                position: habit.position, side: habit.side, lastMove: habit.path.last,
+                arrows: page == .overview ? [Arrow(move: habit.move, color: .loss), Arrow(move: mistake.better, color: .win)] : [])
+        }
+    }
+
+    @ViewBuilder
+    private var continuation: some View {
+        if let shown {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    GlassEffectContainer {
+                        HStack(spacing: 4) {
+                            Button("Back", systemImage: "chevron.left") { go(to: step - 1) }.disabled(step == 0)
+                            Button("Forward", systemImage: "chevron.right") { go(to: step + 1) }.disabled(step == shown.moves.count)
+                            Button("Play again", systemImage: "arrow.counterclockwise") { play() }
+                        }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.glass)
+                    }
+                    Spacer()
+                    if step > 0 {
+                        Text(shown.position(after: step - 1).san(shown.moves[step - 1])).font(.title3.bold())
+                    }
+                }
+                Text(verdict).font(.headline)
+                Text(notation(shown)).font(.subheadline).foregroundStyle(.secondary)
+            }
+        } else {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Working out the next moves").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// What the continuation leads to, in words.
+    private var verdict: String {
+        guard page == .played else { return "This is how the game goes on after the better move." }
+        guard let played, let better else { return "This is how you get punished." }
+        return played.drawback(comparedWith: better) ?? "You lose no material, but \(mistake.habit.side.other.name) gets the better position."
+    }
+
+    private func notation(_ line: Continuation) -> String {
+        let before = mistake.habit.path.count
+        return line.moves.indices.map { i in
+            let ply = before + i
+            let number = ply % 2 == 0 ? "\(ply / 2 + 1). " : i == 0 ? "\(ply / 2 + 1)... " : ""
+            return number + line.position(after: i).san(line.moves[i])
+        }.joined(separator: " ")
+    }
+
+    private func go(to target: Int) {
+        player?.cancel()
+        step = target
+    }
+
+    /// Plays the continuation from the start, slowly enough to follow.
+    private func play() {
+        player?.cancel()
+        step = 0
+        guard let count = shown?.moves.count else { return }
+        player = Task {
+            while step < count {
+                try? await Task.sleep(for: .milliseconds(step == 0 ? 500 : 1100))
+                if Task.isCancelled { return }
+                step += 1
+            }
         }
     }
 

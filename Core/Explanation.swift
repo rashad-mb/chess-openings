@@ -1,0 +1,67 @@
+import Foundation
+
+extension Position {
+    /// Material on the board for one side, in pawns.
+    func material(_ side: Side) -> Int {
+        board.reduce(0) { sum, piece in
+            guard piece.belongs(to: side), let kind = piece.kind else { return sum }
+            return sum + [0, 1, 3, 3, 5, 9, 0][Int(kind.rawValue)]
+        }
+    }
+
+    /// Whether a side may still castle at some point.
+    func canCastle(_ side: Side) -> Bool { castling & (side == .white ? 3 : 12) != 0 }
+}
+
+/// What happens after a move when both sides play well.
+struct Continuation: Hashable, Sendable {
+    let start: Position
+    /// Begins with the move in question.
+    let moves: [Move]
+
+    /// The position after the first `count` moves.
+    func position(after count: Int) -> Position { moves.prefix(count).reduce(start) { $0.after($1) } }
+
+    /// What concretely goes wrong for the player who made the first move, compared with a better move,
+    /// or nil when there is only a worse position.
+    func drawback(comparedWith better: Continuation) -> String? {
+        let side = start.turn
+        let end = position(after: moves.count)
+        if end.turn == side, end.isCheck, end.legalMoves().isEmpty { return "You get checkmated." }
+
+        switch better.balance - balance {
+        case ..<1: break
+        case 1: return "You end up a pawn down on the better line."
+        case 2: return "You end up two pawns down on the better line."
+        case 3: return "You end up a piece down on the better line."
+        case let lost: return "You end up \(lost) pawns' worth of material down on the better line."
+        }
+
+        if losesCastling, !better.losesCastling { return "Your king can't castle any more." }
+        return nil
+    }
+
+    /// Material lead of the player who made the first move. In the middle of an exchange the count means
+    /// nothing, so this looks at the last quiet moment.
+    private var balance: Int {
+        var count = moves.count
+        while count > 1, !isQuiet(count) { count -= 1 }
+        let quiet = position(after: count)
+        return quiet.material(start.turn) - quiet.material(start.turn.other)
+    }
+
+    private var losesCastling: Bool {
+        let side = start.turn
+        let castled = moves.enumerated().contains { ply, move in
+            ply % 2 == 0 && position(after: ply).board[move.from].kind == .king && abs(move.to - move.from) == 2
+        }
+        return start.canCastle(side) && !position(after: moves.count).canCastle(side) && !castled
+    }
+
+    /// Neither the last move nor the reply to it captures.
+    private func isQuiet(_ count: Int) -> Bool {
+        let before = position(after: count - 1)
+        guard before.board[moves[count - 1].to].isEmpty else { return false }
+        return count == moves.count || position(after: count).board[moves[count].to].isEmpty
+    }
+}

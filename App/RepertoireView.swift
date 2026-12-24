@@ -37,11 +37,14 @@ struct RepertoireView: View {
         }
     }
 
+    private func variation(_ line: [Move], of opening: Opening) -> String {
+        guard let name = model.book.name(of: line)?.name, name != opening.name else { return "Main line" }
+        return name.dropFirst(opening.name.count).trimmingCharacters(in: .init(charactersIn: ": "))
+    }
+
     private var list: some View {
         let repertoire = model.repertoire(side)
         let gaps = repertoire.gaps(in: model.tree(side), minimum: model.commonGames(side))
-        let lines = Dictionary(grouping: repertoire.lines()) { model.book.name(of: $0)?.family ?? "Other" }
-            .sorted { ($0.value.count, $1.key) > ($1.value.count, $0.key) }
         return List {
             Section {
                 NavigationLink(value: Spot(side: side, line: [])) {
@@ -53,21 +56,20 @@ struct RepertoireView: View {
                     ForEach(gaps.prefix(8)) { gap in
                         NavigationLink(value: Spot(side: side, line: gap.path)) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(gap.path.notation).font(.body.weight(.medium)).lineLimit(1).truncationMode(.head)
+                                Text(model.book.name(of: gap.path)?.name ?? "Opening").font(.body.weight(.medium)).lineLimit(1)
+                                Text(gap.path.notation).font(.subheadline).lineLimit(1).truncationMode(.head)
                                 Text("\(counted(gap.tally.total, "game")), scoring \(gap.tally.percent)").font(.subheadline).foregroundStyle(.secondary)
                             }
                         }
                     }
                 }
             }
-            ForEach(lines, id: \.key) { family, lines in
-                Section(family) {
-                    ForEach(lines, id: \.self) { line in
+            ForEach(model.openings(side)) { opening in
+                Section(opening.name) {
+                    ForEach(opening.lines, id: \.self) { line in
                         NavigationLink(value: Spot(side: side, line: line)) {
                             VStack(alignment: .leading, spacing: 4) {
-                                if let name = model.book.name(of: line)?.name, name != family {
-                                    Text(name.dropFirst(family.count).trimmingCharacters(in: .init(charactersIn: ": "))).font(.body.weight(.medium))
-                                }
+                                Text(variation(line, of: opening)).font(.body.weight(.medium))
                                 Text(line.notation).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                             }
                         }

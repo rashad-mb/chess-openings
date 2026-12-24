@@ -2,10 +2,10 @@
 
 An iPhone app that finds the mistakes in your chess openings from your chess.com games, and trains the right moves. Needs iOS 26.
 
-- **Mistakes:** bad moves you keep repeating, and games where you left your repertoire, costliest first.
+- **Mistakes:** bad moves you keep repeating, and games where you left your repertoire, costliest first. Each one can be played out to see what goes wrong.
 - **Tree:** every opening you have played, with your results for each move.
 - **Repertoire:** the moves you want to play, and the replies you have no answer to yet.
-- **Train:** your repertoire from memory. Moves you miss come back sooner.
+- **Train:** pick White or Black, then an opening, and play it from memory. Moves you don't know yet come first.
 
 ## Install from Linux with iLoader
 
@@ -15,7 +15,7 @@ An iPhone app that finds the mistakes in your chess openings from your chess.com
 4. Open iLoader, sign in with your Apple ID, choose to import an IPA, and pick `Openings.ipa`.
 5. On the iPhone, trust your Apple ID in Settings > General > VPN & Device Management, and turn on Settings > Privacy & Security > Developer Mode if iOS asks for it.
 
-With a free Apple ID the app stops opening after 7 days. Install the IPA again over the old one, without deleting it, to keep your repertoire.
+With a free Apple ID the app stops opening after 7 days. Install the IPA again over the old one, without deleting it, to keep your repertoire. You can also export it to a file from the account screen.
 
 ## Development
 

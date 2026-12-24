@@ -8,6 +8,7 @@ extern "C" {
 typedef struct {
     char move[6];   // UCI, NUL-terminated
     int centipawns; // from the side to move; mates are +-(10000 - plies)
+    char line[64];  // the expected moves in UCI, separated by spaces, starting with `move`
 } EngineLine;
 
 /// Searches `fen` and fills `lines` with up to `maxLines` best moves, best first.

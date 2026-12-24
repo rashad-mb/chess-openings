@@ -89,7 +89,7 @@ final class GameTests: XCTestCase {
         XCTAssertEqual(mistakes(empty).map(\.better.uci), ["g1f3"])
 
         var repertoire = empty
-        repertoire.add(Self.moves("1. e4 e5 2. Nc3"), now: .now)
+        repertoire.add(Self.moves("1. e4 e5 2. Nc3"))
         XCTAssertEqual(mistakes(repertoire).map(\.reason), [.leftRepertoire(expected: Move(uci: "b1c3")!)])
 
         games += (5..<8).map { Self.game("1. e4 e5 2. Nf3 Nc6", .win, day: $0) }
@@ -118,12 +118,10 @@ final class GameTests: XCTestCase {
 }
 
 final class RepertoireTests: XCTestCase {
-    private let now = Date(timeIntervalSince1970: 1_000_000)
-
     func testAddRemoveAndSave() throws {
         var r = Repertoire(side: .white)
-        r.add(GameTests.moves("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6"), now: now)
-        r.add(GameTests.moves("1. e4 c5 2. Nf3"), now: now)
+        r.add(GameTests.moves("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6"))
+        r.add(GameTests.moves("1. e4 c5 2. Nf3"))
         XCTAssertEqual(r.count, 4)
         XCTAssertTrue(r.covers(GameTests.moves("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6")))
         XCTAssertEqual(r.lines().count, 2)
@@ -140,7 +138,7 @@ final class RepertoireTests: XCTestCase {
 
     func testGaps() {
         var r = Repertoire(side: .black)
-        r.add(GameTests.moves("1. e4 c5 2. Nf3 d6"), now: now)
+        r.add(GameTests.moves("1. e4 c5 2. Nf3 d6"))
         let tree = GameTree(side: .black, games: [
             GameTests.game("1. e4 c5 2. c3 d5", .loss, side: .black), GameTests.game("1. e4 c5 2. c3 e6", .loss, side: .black),
             GameTests.game("1. e4 c5 2. Nf3 d6", .win, side: .black), GameTests.game("1. d4 d5", .win, side: .black),
@@ -154,26 +152,65 @@ final class RepertoireTests: XCTestCase {
         let position = GameTests.moves("1. e4 e5").position
         var r = Repertoire(side: .white)
         let verdict = Verdict(best: Move(uci: "g1f3")!, bestScore: 60, playedScore: -60)
-        r.add(from: tree, verdicts: ["\(position.epd)|d1h5": verdict], minimum: 2, now: now)
+        r.add(from: tree, verdicts: ["\(position.epd)|d1h5": verdict], minimum: 2)
         XCTAssertEqual(r.lines().map(\.notation), ["1. e4 e5 2. Nf3"])
     }
 
-    func testTraining() {
+    func testLinesContainEveryMoveDespiteTranspositions() {
         var r = Repertoire(side: .white)
-        r.add(GameTests.moves("1. e4 e5 2. Nf3 Nc6 3. Bb5"), now: now)
-        XCTAssertEqual(r.trainingLine(now: now, everything: false, done: [])?.count, 5)
+        r.add(GameTests.moves("1. d4 Nf6 2. c4 e6 3. Nc3"))
+        r.add(GameTests.moves("1. c4 Nf6 2. d4 e6 3. Nc3"))
+        XCTAssertEqual(r.count, 5)
+        XCTAssertEqual(Set(r.lines().flatMap { r.answers(in: $0) }).count, 5)
+    }
 
-        let start = Position.start.key
-        r.review(Move(uci: "e2e4")!, at: start, correct: true, now: now)
-        XCTAssertEqual(r.dueCount(now: now), 2)
-        // The first move is known, but it still leads to the due ones.
-        XCTAssertEqual(r.trainingLine(now: now, everything: false, done: [])?.count, 5)
-        r.review(Move(uci: "g1f3")!, at: GameTests.moves("1. e4 e5").position.key, correct: true, now: now)
-        r.review(Move(uci: "f1b5")!, at: GameTests.moves("1. e4 e5 2. Nf3 Nc6").position.key, correct: false, now: now)
-        XCTAssertEqual(r.dueCount(now: now), 1)
-        r.review(Move(uci: "f1b5")!, at: GameTests.moves("1. e4 e5 2. Nf3 Nc6").position.key, correct: true, now: now)
-        XCTAssertNil(r.trainingLine(now: now, everything: false, done: []))
-        XCTAssertNotNil(r.trainingLine(now: now, everything: true, done: []))
-        XCTAssertEqual(r.dueCount(now: now.addingTimeInterval(86_400)), 3)
+    func testTrainingAsksUnknownMovesFirstAndEndsWhenAllAreDone() {
+        var r = Repertoire(side: .white)
+        r.add(GameTests.moves("1. e4 e5 2. Nf3"))
+        r.add(GameTests.moves("1. e4 c5 2. Nc3 Nc6 3. g3"))
+        let lines = r.lines()
+        XCTAssertEqual(r.nextLine(of: lines, done: [])?.notation, "1. e4 c5 2. Nc3 Nc6 3. g3")
+
+        for item in r.answers(in: GameTests.moves("1. e4 c5 2. Nc3 Nc6 3. g3")) {
+            r.review(item.move, at: Position(fen: item.epd)!.key, correct: true)
+        }
+        XCTAssertEqual(r.nextLine(of: lines, done: [])?.notation, "1. e4 e5 2. Nf3")
+        XCTAssertNil(r.nextLine(of: lines, done: Set(lines.flatMap { r.answers(in: $0) }.map(\.id))))
+    }
+
+    func testRepertoireSavedByFirstVersionStillLoads() throws {
+        let move = Move(uci: "e2e4")!.raw
+        let json = """
+        {"side":0,"moves":[{"epd":"\(Position.start.epd)","move":\(move),"card":{"interval":3,"due":757382400.5,"lapses":2}}]}
+        """
+        let r = try JSONDecoder().decode(Repertoire.self, from: Data(json.utf8))
+        XCTAssertEqual(r.answers(at: Position.start.key).first?.card, Card(streak: 1, misses: 2))
+    }
+
+    func testMerge() {
+        var a = Repertoire(side: .white), b = a
+        a.add(GameTests.moves("1. e4 e5 2. Nf3"))
+        b.add(GameTests.moves("1. e4 c5 2. Nf3"))
+        b.review(Move(uci: "e2e4")!, at: Position.start.key, correct: true)
+        a.merge(b)
+        XCTAssertEqual(a.count, 3)
+        XCTAssertEqual(a.lines().count, 2)
+        XCTAssertEqual(a.answers(at: Position.start.key).first?.card?.streak, 1)
+    }
+
+    func testDrawbacks() {
+        func drawback(_ before: String, _ after: String, insteadOf better: String) -> String? {
+            let played = GameTests.moves(before)
+            func line(_ text: String) -> Continuation {
+                Continuation(start: played.position, moves: Array(GameTests.moves(before + " " + text).dropFirst(played.count)))
+            }
+            return line(after).drawback(comparedWith: line(better))
+        }
+        XCTAssertEqual(drawback("1. f3 e5", "2. g4 Qh4#", insteadOf: "2. e4 Nc6"), "You get checkmated.")
+        XCTAssertNil(drawback("1. e4 d5", "2. Nc3 dxe4 3. Nxe4 e5 4. Nf3 Nc6", insteadOf: "2. exd5 Qxd5 3. Nc3 Qa5"))
+        XCTAssertEqual(drawback("1. e4 d5", "2. Nf3 dxe4 3. Ng5 Nf6", insteadOf: "2. exd5 Qxd5 3. Nc3 Qa5"), "You end up a pawn down on the better line.")
+        XCTAssertEqual(drawback("1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Nxd4 Nxd4", "5. Nc3 Nc6 6. Bc4 Nf6", insteadOf: "5. Qxd4 d6 6. Nc3 Nf6"), "You end up a piece down on the better line.")
+        XCTAssertEqual(drawback("1. e4 e5", "2. Ke2 Nf6 3. d3 d5", insteadOf: "2. Nf3 Nc6"), "Your king can't castle any more.")
+        XCTAssertNil(drawback("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5", "4. O-O Nf6 5. d3 O-O", insteadOf: "4. c3 Nf6"))
     }
 }

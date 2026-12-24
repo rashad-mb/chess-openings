@@ -66,6 +66,13 @@ int engine_analyse(const char *fen, const char *onlyMove, int depth, int maxLine
         EngineLine &line = lines[count++];
         std::strncpy(line.move, UCI::move(root.pv[0], false).c_str(), sizeof line.move - 1);
         line.move[sizeof line.move - 1] = 0;
+        std::string text;
+        for (Move m : root.pv) {
+            std::string next = UCI::move(m, false);
+            if (text.size() + next.size() + 1 >= sizeof line.line) break;
+            text += (text.empty() ? "" : " ") + next;
+        }
+        std::strcpy(line.line, text.c_str());
         if (v >= VALUE_MATE_IN_MAX_PLY)
             line.centipawns = 10000 - (VALUE_MATE - v);
         else if (v <= VALUE_MATED_IN_MAX_PLY)

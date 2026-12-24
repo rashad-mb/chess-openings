@@ -4,6 +4,8 @@ struct EngineMove: Hashable, Sendable {
     let move: Move
     /// Centipawns for the player who moves.
     let score: Int
+    /// The moves expected from here, starting with `move`.
+    let line: [Move]
 }
 
 /// Stockfish, one search at a time.
@@ -19,8 +21,9 @@ final class Engine: Sendable {
                 var lines = [EngineLine](repeating: EngineLine(), count: count)
                 let found = engine_analyse(fen, only?.uci, depth, Int32(count), &lines)
                 done.resume(returning: lines.prefix(Int(found)).compactMap { line in
-                    let uci = withUnsafeBytes(of: line.move) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-                    return Move(uci: uci).map { EngineMove(move: $0, score: Int(line.centipawns)) }
+                    let text = withUnsafeBytes(of: line.line) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+                    let moves = text.split(separator: " ").compactMap { Move(uci: String($0)) }
+                    return moves.first.map { EngineMove(move: $0, score: Int(line.centipawns), line: moves) }
                 })
             }
         }
@@ -29,6 +32,21 @@ final class Engine: Sendable {
     func best(in position: Position, count: Int) async -> [EngineMove] {
         await search(position.fen, count: count)
     }
+
+    /// The next few moves after `move`, with best play from both sides.
+    func follow(_ move: Move, in position: Position) async -> Continuation {
+        var moves = [move]
+        if let found = await search(position.fen, only: move, depth: Engine.careful).first { moves = found.line }
+        // The engine sometimes cuts its line short, so ask again from where it stopped.
+        while moves.count < Engine.plies {
+            let end = Continuation(start: position, moves: moves).position(after: moves.count)
+            guard let more = await search(end.fen).first else { break }
+            moves += more.line
+        }
+        return Continuation(start: position, moves: Array(moves.prefix(Engine.plies)))
+    }
+
+    private static let plies = 8
 
     /// Compares a move with the best one. A quick search overrates space and center control, so moves that
     /// look bad are searched again more carefully before they count as mistakes.

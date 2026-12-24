@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 extension Color {
     /// The app is always dark (UIUserInterfaceStyle in project.yml), so every color is picked for a dark background.
@@ -70,6 +71,9 @@ struct AccountView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
+    @State private var backup: URL?
+    @State private var isImporting = false
+    @State private var importResult: String?
 
     var body: some View {
         NavigationStack {
@@ -84,6 +88,14 @@ struct AccountView: View {
                     LabeledContent("Last sync") {
                         if let date = model.archive.synced { Text(date, format: .relative(presentation: .named)) } else { Text("Never") }
                     }
+                }
+                Section {
+                    if let backup, Side.allCases.contains(where: { !model.repertoire($0).isEmpty }) {
+                        ShareLink("Export repertoire", item: backup)
+                    }
+                    Button("Import repertoire", systemImage: "square.and.arrow.down") { isImporting = true }
+                } footer: {
+                    Text(importResult ?? "Deleting the app deletes your repertoire. Importing adds to what you have.")
                 }
                 Section {
                     Link("Source code and licence", destination: URL(string: "https://github.com/rashad-mb/chess-openings")!)
@@ -102,7 +114,19 @@ struct AccountView: View {
                 }
             }
         }
-        .onAppear { name = model.username }
+        .fileImporter(isPresented: $isImporting, allowedContentTypes: [.json]) { result in
+            guard case .success(let url) = result else { return }
+            do {
+                importResult = "Added \(counted(try model.restore(from: url), "new move"))."
+                backup = model.backup()
+            } catch {
+                importResult = "That file isn't an Openings repertoire."
+            }
+        }
+        .onAppear {
+            name = model.username
+            backup = model.backup()
+        }
         .presentationDetents([.medium, .large])
     }
 }

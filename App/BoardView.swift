@@ -10,6 +10,7 @@ struct BoardView: View {
     let side: Side
     var lastMove: Move?
     var arrows: [Arrow] = []
+    var hint: Square?
     /// Nil makes the board read-only.
     var onMove: ((Move) -> Void)?
 
@@ -69,6 +70,7 @@ struct BoardView: View {
             ZStack {
                 (s & 7 + s >> 3).isMultiple(of: 2) ? Color.darkSquare : Color.lightSquare
                 if s == lastMove?.from || s == lastMove?.to || s == selected { Color.yellow.opacity(0.4) }
+                if s == hint { Color.brand.opacity(0.6) }
                 if targets.contains(s) {
                     if position.board[s].isEmpty {
                         Circle().fill(.black.opacity(0.2)).padding(size * 0.34)
