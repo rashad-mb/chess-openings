@@ -26,7 +26,7 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         snap("1-sign-in")
         field.tap()
-        field.typeText("erik\n")
+        field.typeText(try XCTUnwrap(ProcessInfo.processInfo.environment["CHESS_USERNAME"]) + "\n")
 
         // Mistakes
         XCTAssertTrue(app.cells.firstMatch.waitForExistence(timeout: 120), "no mistakes after syncing")

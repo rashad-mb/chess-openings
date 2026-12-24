@@ -36,7 +36,7 @@ jobs:
           xcodebuild build -project Openings.xcodeproj -scheme Openings -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO | grep -E 'error|warning: .*App/|BUILD' 
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO | grep -E 'error: |App/.*warning: |\*\* BUILD'
       - name: Package
         run: |
           mkdir Payload

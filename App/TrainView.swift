@@ -20,7 +20,7 @@ struct TrainView: View {
                 } else {
                     VStack(spacing: 12) {
                         Spacer()
-                        Text("\(due)").font(.system(size: 88, weight: .bold, design: .rounded)).foregroundStyle(due > 0 ? Color.brand : .secondary)
+                        Text("\(due)").font(.system(size: 88, weight: .bold, design: .rounded)).foregroundStyle(due > 0 ? Color.brand : Color.secondary)
                         Text(due == 1 ? "move to review" : "moves to review").font(.title3)
                         Text("\(total) in your repertoire").foregroundStyle(.secondary)
                         Spacer()
@@ -203,9 +203,9 @@ struct TrainingView: View {
             }
             .lineLimit(1)
             .padding(.horizontal)
-            BoardView(position: session.position, side: session.side, lastMove: session.path.last, arrows: arrows, onMove: canMove ? session.answer : nil)
+            BoardView(position: session.position, side: session.side, lastMove: session.path.last, arrows: arrows, onMove: canMove ? { session.answer($0) } : nil)
                 .padding(.horizontal, 8)
-            Text(prompt).font(.title3.weight(.medium)).foregroundStyle(isCorrecting ? Color.loss : .primary).padding(.horizontal)
+            Text(prompt).font(.title3.weight(.medium)).foregroundStyle(isCorrecting ? Color.loss : Color.primary).padding(.horizontal)
             Spacer()
         }
         .padding(.top, 8)

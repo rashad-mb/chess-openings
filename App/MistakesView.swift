@@ -193,7 +193,7 @@ struct MistakeView: View {
                     Link(destination: url) {
                         HStack {
                             Text(game.outcome == .win ? "Won" : game.outcome == .loss ? "Lost" : "Drew")
-                                .foregroundStyle(game.outcome == .win ? Color.win : game.outcome == .loss ? Color.loss : .secondary)
+                                .foregroundStyle(game.outcome == .win ? Color.win : game.outcome == .loss ? Color.loss : Color.secondary)
                                 .frame(width: 48, alignment: .leading)
                             Text(game.opponent).foregroundStyle(Color.primary).lineLimit(1)
                             Spacer()
