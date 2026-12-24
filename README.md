@@ -1,0 +1,26 @@
+# Openings
+
+An iPhone app that finds the mistakes in your chess openings from your chess.com games, and trains the right moves. Needs iOS 26.
+
+- **Mistakes:** bad moves you keep repeating, and games where you left your repertoire, costliest first.
+- **Tree:** every opening you have played, with your results for each move.
+- **Repertoire:** the moves you want to play, and the replies you have no answer to yet.
+- **Train:** your repertoire from memory. Moves you miss come back sooner.
+
+## Install from Linux with iLoader
+
+1. Download `Openings.ipa` from [the latest release](https://github.com/rashad-mb/chess-openings/releases/latest).
+2. Install [iLoader](https://github.com/nab138/iloader/releases) and `usbmuxd` (often already there).
+3. Connect the iPhone by cable, unlock it and tap Trust.
+4. Open iLoader, sign in with your Apple ID, choose to import an IPA, and pick `Openings.ipa`.
+5. On the iPhone, trust your Apple ID in Settings > General > VPN & Device Management, and turn on Settings > Privacy & Security > Developer Mode if iOS asks for it.
+
+With a free Apple ID the app stops opening after 7 days. Install the IPA again over the old one, without deleting it, to keep your repertoire.
+
+## Development
+
+Every push to `main` runs the logic tests and publishes a new release. `swift test` runs the same tests on any machine. On a Mac, `xcodegen generate` makes the Xcode project. The "Simulator walkthrough" workflow runs the app and saves screenshots.
+
+## Licence
+
+GPL v3, because the app contains [Stockfish 11](https://github.com/official-stockfish/Stockfish). Pieces by Colin M.L. Burnett (GPL v2+). Opening names from [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) (CC0).

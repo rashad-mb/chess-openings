@@ -1,0 +1,127 @@
+import Foundation
+
+/// What the engine says about one move in one position. Scores are centipawns for the player who moves.
+struct Verdict: Codable, Hashable, Sendable {
+    let best: Move
+    let bestScore: Int
+    let playedScore: Int
+
+    static func winChance(_ centipawns: Int) -> Double { 100 / (1 + exp(-0.00368208 * Double(centipawns))) }
+
+    /// Percentage points of winning chance given away.
+    var cost: Double { max(0, Verdict.winChance(bestScore) - Verdict.winChance(playedScore)) }
+}
+
+/// A move the player has chosen in the opening, with everything needed to judge it.
+struct Habit: Identifiable, Hashable, Sendable {
+    let side: Side
+    let path: [Move]
+    let position: Position
+    let move: Move
+    let tally: Tally
+    let games: [Int]
+
+    /// Same on every launch; also the key of the saved verdict.
+    var id: String { "\(position.epd)|\(move.uci)" }
+}
+
+struct Mistake: Identifiable, Hashable, Sendable {
+    enum Reason: Hashable, Sendable {
+        case badMove(Verdict)
+        case leftRepertoire(expected: Move)
+    }
+    let habit: Habit
+    let reason: Reason
+
+    var id: String { habit.id }
+    var better: Move {
+        switch reason {
+        case .badMove(let verdict): verdict.best
+        case .leftRepertoire(let expected): expected
+        }
+    }
+    var weight: Double {
+        switch reason {
+        case .badMove(let verdict): Double(habit.tally.total) * verdict.cost
+        case .leftRepertoire: Double(habit.tally.total) * Mistake.threshold
+        }
+    }
+
+    /// Winning chance a move must give away to count as bad.
+    static let threshold = 7.0
+    /// Only the first 12 moves count as the opening.
+    static let plies = 24
+}
+
+extension GameTree {
+    /// The player's own moves, most played first. Moves that they avoided in the last three visits count as fixed and are left out.
+    func habits(minimum: Int) -> [Habit] {
+        var result: [Habit] = []
+        for node in nodes.values where node.ply < Mistake.plies && node.ply % 2 == side.rawValue {
+            let branches = node.branches.filter { branch in
+                branch.tally.total >= minimum && (node.recent.count < 3 || node.recent.contains(branch.move))
+            }
+            guard !branches.isEmpty else { continue }
+            let path = path(to: node)
+            let position = path.position
+            result += branches.map {
+                Habit(side: side, path: path, position: position, move: $0.move, tally: $0.tally, games: $0.games)
+            }
+        }
+        return result.sorted { ($0.tally.total, $1.id) > ($1.tally.total, $0.id) }
+    }
+
+    /// Mistakes, costliest first. A move in the repertoire is the player's choice, so it never counts.
+    func mistakes(habits: [Habit], verdicts: [String: Verdict], repertoire: Repertoire) -> [Mistake] {
+        habits.compactMap { habit -> Mistake? in
+            let known = repertoire.answers(at: habit.position.key)
+            if known.contains(where: { $0.move == habit.move }) { return nil }
+            if let verdict = verdicts[habit.id], verdict.best != habit.move, verdict.cost >= Mistake.threshold {
+                // The repertoire already has an answer here, so show that one instead of the engine's.
+                if let expected = known.first { return Mistake(habit: habit, reason: .leftRepertoire(expected: expected.move)) }
+                return Mistake(habit: habit, reason: .badMove(verdict))
+            }
+            return known.first.map { Mistake(habit: habit, reason: .leftRepertoire(expected: $0.move)) }
+        }
+        .sorted { ($0.weight, $1.id) > ($1.weight, $0.id) }
+    }
+}
+
+struct OpeningResult: Identifiable, Hashable, Sendable {
+    let side: Side
+    let name: String
+    let tally: Tally
+    /// Shortest way into the opening.
+    let path: [Move]
+
+    var id: String { "\(side.rawValue)\(name)" }
+    /// Points lost compared with scoring 50%.
+    var pointsLost: Double { (0.5 - tally.score) * Double(tally.total) }
+}
+
+extension GameTree {
+    /// Openings with a score under 50%, those that cost the most points first.
+    func weakOpenings(book: OpeningBook, minimum: Int) -> [OpeningResult] {
+        var found: [String: (tally: Tally, path: [Move])] = [:]
+        for game in games {
+            var position = Position.start
+            var family: String?
+            var entry: [String: Int] = [:]
+            for (ply, move) in game.moves.enumerated() {
+                position = position.after(move)
+                guard let name = book[position.key]?.family else { continue }
+                family = name
+                if entry[name] == nil { entry[name] = ply + 1 }
+            }
+            guard let family, let ply = entry[family] else { continue }
+            var item = found[family] ?? (Tally(), Array(game.moves.prefix(ply)))
+            item.tally.add(game.outcome)
+            if ply < item.path.count { item.path = Array(game.moves.prefix(ply)) }
+            found[family] = item
+        }
+        return found
+            .map { OpeningResult(side: side, name: $0.key, tally: $0.value.tally, path: $0.value.path) }
+            .filter { $0.tally.total >= minimum && $0.pointsLost > 0 }
+            .sorted { ($0.pointsLost, $1.name) > ($1.pointsLost, $0.name) }
+    }
+}

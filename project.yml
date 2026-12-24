@@ -1,0 +1,70 @@
+# XcodeGen turns this into Openings.xcodeproj.
+name: Openings
+options:
+  bundleIdPrefix: com.rashadmb
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Engine:
+    type: library.static
+    platform: iOS
+    sources:
+      - path: Engine
+        excludes: ["Stockfish/Copying.txt", "Stockfish/AUTHORS"]
+    settings:
+      base:
+        CLANG_CXX_LANGUAGE_STANDARD: c++11
+        GCC_OPTIMIZATION_LEVEL: "3"
+        GCC_PREPROCESSOR_DEFINITIONS: ["NDEBUG=1"]
+        GCC_WARN_INHIBIT_ALL_WARNINGS: true
+        USE_HEADERMAP: false
+  Openings:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - Core
+      - path: Resources/openings.tsv
+        buildPhase: resources
+    dependencies:
+      - target: Engine
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rashadmb.openings
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_OBJC_BRIDGING_HEADER: Engine/EngineBridge.h
+        OTHER_LDFLAGS: ["-lc++"]
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Openings
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+  UITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: Openings
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: true
+schemes:
+  Openings:
+    build:
+      targets:
+        Openings: all
+        UITests: [test]
+    test:
+      targets: [UITests]
+    archive:
+      config: Release

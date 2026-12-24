@@ -1,0 +1,167 @@
+import XCTest
+@testable import OpeningCore
+
+final class ChessTests: XCTestCase {
+    private func perft(_ p: Position, _ depth: Int) -> Int {
+        depth == 0 ? 1 : p.legalMoves().reduce(0) { $0 + perft(p.after($1), depth - 1) }
+    }
+
+    func testMoveCounts() {
+        XCTAssertEqual(perft(.start, 3), 8902)
+        XCTAssertEqual(perft(Position(fen: "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq -")!, 2), 2039)
+        XCTAssertEqual(perft(Position(fen: "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - -")!, 3), 2812)
+        XCTAssertEqual(perft(Position(fen: "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq -")!, 3), 9467)
+    }
+
+    /// Notation and positions of random games, compared with python-chess.
+    func testRandomGames() throws {
+        struct Line: Decodable { let sans: [String], epds: [String] }
+        let url = Bundle.module.url(forResource: "random-games", withExtension: "json", subdirectory: "Fixtures")!
+        for line in try JSONDecoder().decode([Line].self, from: Data(contentsOf: url)) {
+            var p = Position.start
+            for (san, epd) in zip(line.sans, line.epds) {
+                let move = try XCTUnwrap(p.move(san: san), "\(san) in \(p.epd)")
+                XCTAssertEqual(p.san(move), san)
+                XCTAssertEqual(Move(uci: move.uci), move)
+                p = p.after(move)
+                XCTAssertEqual(p.epd, epd)
+                XCTAssertEqual(Position(fen: epd)?.key, p.key)
+            }
+        }
+    }
+}
+
+final class GameTests: XCTestCase {
+    static func moves(_ text: String) -> [Move] { parseMoves(pgn: text, limit: 100) }
+
+    static func game(_ text: String, _ outcome: Outcome, day: Int = 0, side: Side = .white) -> Game {
+        Game(url: UUID().uuidString, date: Date(timeIntervalSince1970: Double(day) * 86_400), timeClass: "blitz",
+             side: side, outcome: outcome, opponent: "x", moves: moves(text))
+    }
+
+    func testChessComArchive() throws {
+        let pgn = """
+        [Event "Live Chess"]\\n[Termination "a (b) won {x}"]\\n\\n1. e4 {[%clk 0:02:59.9]} 1... c5 {[%clk 0:02:58]} 2. Nf3 $1 {[%clk 0:02:57]} (2. c3 d5 (2... e6)) 2... d6 3. Bb5+ 1-0\\n
+        """
+        func entry(_ rules: String) -> String {
+            """
+            {"url":"https://www.chess.com/game/live/1","pgn":"\(pgn.replacingOccurrences(of: "\"", with: "\\\""))","time_control":"180","end_time":1700000000,
+             "rated":true,"time_class":"blitz","rules":"\(rules)",
+             "white":{"rating":1500,"result":"timeout","username":"Someone"},"black":{"rating":1500,"result":"win","username":"Me"}}
+            """
+        }
+        let json = "{\"games\":[\(entry("chess")),\(entry("chess960"))]}"
+        let archive = try JSONDecoder().decode(MonthlyArchive.self, from: Data(json.utf8))
+        let games = archive.games.compactMap { Game($0, username: "me") }
+        XCTAssertEqual(games.count, 1)
+        XCTAssertEqual(games[0].side, .black)
+        XCTAssertEqual(games[0].outcome, .win)
+        XCTAssertEqual(games[0].opponent, "Someone")
+        XCTAssertEqual(games[0].moves.notation, "1. e4 c5 2. Nf3 d6 3. Bb5+")
+    }
+
+    func testCompactMoveNumbersAndLimit() {
+        XCTAssertEqual(GameTests.moves("1.e4 e5 2.Nf3 Nc6 *").count, 4)
+        XCTAssertEqual(parseMoves(pgn: "1. e4 e5 2. Nf3 Nc6", limit: 3).count, 3)
+    }
+
+    func testTreeMergesTranspositions() {
+        let tree = GameTree(side: .white, games: [
+            Self.game("1. d4 Nf6 2. c4 e6", .win), Self.game("1. c4 Nf6 2. d4 e6", .loss),
+            Self.game("1. e4 e5", .draw, side: .black),
+        ])
+        let node = tree[GameTests.moves("1. d4 Nf6 2. c4").position.key]
+        XCTAssertEqual(node?.tally, Tally(win: 1, draw: 0, loss: 1))
+        XCTAssertEqual(node?.branches.count, 1)
+        XCTAssertEqual(tree[Position.start.key]?.tally.total, 2)
+    }
+
+    func testMistakesAreRankedAndForgottenOnceFixed() {
+        var games = (0..<4).map { Self.game("1. e4 e5 2. Qh5 Nc6", .loss, day: $0) }
+        let empty = Repertoire(side: .white)
+        func mistakes(_ repertoire: Repertoire) -> [Mistake] {
+            let tree = GameTree(side: .white, games: games)
+            let habits = tree.habits(minimum: 2)
+            let bad = habits.first { $0.move.uci == "d1h5" }
+            let verdicts = bad.map { [$0.id: Verdict(best: Move(uci: "g1f3")!, bestScore: 60, playedScore: -60)] } ?? [:]
+            return tree.mistakes(habits: habits, verdicts: verdicts, repertoire: repertoire)
+        }
+        XCTAssertEqual(mistakes(empty).map(\.better.uci), ["g1f3"])
+
+        var repertoire = empty
+        repertoire.add(Self.moves("1. e4 e5 2. Nc3"), now: .now)
+        XCTAssertEqual(mistakes(repertoire).map(\.reason), [.leftRepertoire(expected: Move(uci: "b1c3")!)])
+
+        games += (5..<8).map { Self.game("1. e4 e5 2. Nf3 Nc6", .win, day: $0) }
+        XCTAssertEqual(mistakes(empty), [])
+    }
+
+    func testWeakOpenings() {
+        let book = OpeningBook(tsv: "\(GameTests.moves("1. e4 e5").position.epd)\tC20\tKing's Pawn Game: Test\n")
+        let tree = GameTree(side: .white, games: (0..<3).map { Self.game("1. e4 e5 2. Nf3", .loss, day: $0) })
+        let weak = tree.weakOpenings(book: book, minimum: 3)
+        XCTAssertEqual(weak.map(\.name), ["King's Pawn Game"])
+        XCTAssertEqual(weak.first?.path.count, 2)
+    }
+}
+
+final class RepertoireTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_000_000)
+
+    func testAddRemoveAndSave() throws {
+        var r = Repertoire(side: .white)
+        r.add(GameTests.moves("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6"), now: now)
+        r.add(GameTests.moves("1. e4 c5 2. Nf3"), now: now)
+        XCTAssertEqual(r.count, 4)
+        XCTAssertTrue(r.covers(GameTests.moves("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6")))
+        XCTAssertEqual(r.lines().count, 2)
+
+        let copy = try JSONDecoder().decode(Repertoire.self, from: JSONEncoder().encode(r))
+        XCTAssertEqual(copy.count, 4)
+        XCTAssertEqual(copy.lines().count, 2)
+
+        r.remove(Move(uci: "g1f3")!, at: GameTests.moves("1. e4 e5").position)
+        XCTAssertEqual(r.count, 2)
+        r.remove(Move(uci: "e2e4")!, at: .start)
+        XCTAssertTrue(r.isEmpty)
+    }
+
+    func testGaps() {
+        var r = Repertoire(side: .black)
+        r.add(GameTests.moves("1. e4 c5 2. Nf3 d6"), now: now)
+        let tree = GameTree(side: .black, games: [
+            GameTests.game("1. e4 c5 2. c3 d5", .loss, side: .black), GameTests.game("1. e4 c5 2. c3 e6", .loss, side: .black),
+            GameTests.game("1. e4 c5 2. Nf3 d6", .win, side: .black), GameTests.game("1. d4 d5", .win, side: .black),
+        ])
+        XCTAssertEqual(r.gaps(in: tree, minimum: 1).map(\.path.notation), ["1. e4 c5 2. c3", "1. d4"])
+    }
+
+    func testBuildFromGamesUsesTheEngineWhereAMoveIsBad() {
+        let games = (0..<3).map { GameTests.game("1. e4 e5 2. Qh5 Nc6 3. Bc4", .win, day: $0) }
+        let tree = GameTree(side: .white, games: games)
+        let position = GameTests.moves("1. e4 e5").position
+        var r = Repertoire(side: .white)
+        let verdict = Verdict(best: Move(uci: "g1f3")!, bestScore: 60, playedScore: -60)
+        r.add(from: tree, verdicts: ["\(position.epd)|d1h5": verdict], minimum: 2, now: now)
+        XCTAssertEqual(r.lines().map(\.notation), ["1. e4 e5 2. Nf3"])
+    }
+
+    func testTraining() {
+        var r = Repertoire(side: .white)
+        r.add(GameTests.moves("1. e4 e5 2. Nf3 Nc6 3. Bb5"), now: now)
+        XCTAssertEqual(r.trainingLine(now: now, everything: false, done: [])?.count, 5)
+
+        let start = Position.start.key
+        r.review(Move(uci: "e2e4")!, at: start, correct: true, now: now)
+        XCTAssertEqual(r.dueCount(now: now), 2)
+        // The first move is known, but it still leads to the due ones.
+        XCTAssertEqual(r.trainingLine(now: now, everything: false, done: [])?.count, 5)
+        r.review(Move(uci: "g1f3")!, at: GameTests.moves("1. e4 e5").position.key, correct: true, now: now)
+        r.review(Move(uci: "f1b5")!, at: GameTests.moves("1. e4 e5 2. Nf3 Nc6").position.key, correct: false, now: now)
+        XCTAssertEqual(r.dueCount(now: now), 1)
+        r.review(Move(uci: "f1b5")!, at: GameTests.moves("1. e4 e5 2. Nf3 Nc6").position.key, correct: true, now: now)
+        XCTAssertNil(r.trainingLine(now: now, everything: false, done: []))
+        XCTAssertNotNil(r.trainingLine(now: now, everything: true, done: []))
+        XCTAssertEqual(r.dueCount(now: now.addingTimeInterval(86_400)), 3)
+    }
+}
