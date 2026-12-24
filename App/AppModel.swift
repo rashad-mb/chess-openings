@@ -50,7 +50,12 @@ final class AppModel {
     var syncError: String?
 
     private(set) var trees: [Side: GameTree] = [.white: GameTree(side: .white), .black: GameTree(side: .black)]
-    private(set) var mistakes: [Mistake] = []
+    private(set) var lessons: [Lesson] = []
+    /// Positions from the player's games, found in the background.
+    private(set) var foundPuzzles: [Puzzle]
+    private(set) var puzzleRecords: [String: PuzzleRecord]
+    /// Set while lines are being made longer.
+    private(set) var extending: (side: Side, done: Int, total: Int)?
     private(set) var weakOpenings: [OpeningResult] = []
     /// Moves still waiting for the engine.
     private(set) var unchecked = 0
@@ -63,6 +68,9 @@ final class AppModel {
     private var habits: [Side: [Habit]] = [:]
     private var verdicts: [String: Verdict]
     private var suggestions: [String: [EngineMove]] = [:]
+    private var continuations: [String: Continuation] = [:]
+    /// Positions that were already looked at for puzzles.
+    private var searchedForPuzzles: Set<String>
     /// Engine questions from the screens that are still being answered.
     @ObservationIgnored private var openRequests = 0
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
@@ -76,6 +84,9 @@ final class AppModel {
         tab = AppTab(rawValue: defaults.string(forKey: "tab") ?? "") ?? .mistakes
         archive = Store.load("games") ?? GameArchive()
         verdicts = Store.load("verdicts") ?? [:]
+        foundPuzzles = Store.load("puzzles") ?? []
+        puzzleRecords = Store.load("puzzle-records") ?? [:]
+        searchedForPuzzles = Store.load("puzzles-searched") ?? []
         repertoires = [
             .white: Store.load("repertoire-white") ?? Repertoire(side: .white),
             .black: Store.load("repertoire-black") ?? Repertoire(side: .black),
@@ -101,6 +112,9 @@ final class AppModel {
         UserDefaults.standard.set(name, forKey: "username")
         archive = GameArchive()
         Store.save(archive, "games")
+        foundPuzzles = []
+        searchedForPuzzles = []
+        savePuzzles()
         refresh()
         sync()
     }
@@ -170,13 +184,13 @@ final class AppModel {
             isReady = true
             updateMistakes()
             await checkHabits()
+            if !Task.isCancelled { await findPuzzles() }
         }
     }
 
     private func updateMistakes() {
-        mistakes = Side.allCases
-            .flatMap { tree($0).mistakes(habits: habits[$0] ?? [], verdicts: verdicts, repertoire: repertoire($0)) }
-            .sorted { ($0.weight, $1.id) > ($1.weight, $0.id) }
+        let mistakes = Side.allCases.flatMap { tree($0).mistakes(habits: habits[$0] ?? [], verdicts: verdicts, repertoire: repertoire($0)) }
+        lessons = Lesson.group(mistakes, book: book, trees: trees)
     }
 
     /// Asks the engine about the most played moves first.
@@ -186,8 +200,7 @@ final class AppModel {
             .sorted { $0.tally.total > $1.tally.total }
         unchecked = waiting.count
         for (index, habit) in waiting.enumerated() {
-            // Someone is waiting for the engine on another screen, so let them go first.
-            while openRequests > 0, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+            await letScreensGoFirst()
             let verdict = await Engine.shared.judge(habit.move, in: habit.position)
             if Task.isCancelled { return }
             verdicts[habit.id] = verdict
@@ -198,6 +211,67 @@ final class AppModel {
             }
         }
     }
+
+    /// Someone may be waiting for the engine on a screen.
+    private func letScreensGoFirst() async {
+        while openRequests > 0, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+    }
+
+    // MARK: Puzzles
+
+    /// Puzzles from the player's mistakes, and from positions of the openings they play most.
+    func puzzles(_ side: Side) -> [Puzzle] {
+        let own = lessons.filter { $0.side == side }.flatMap(\.mistakes).map(Puzzle.init)
+        let known = Set(own.map(\.id))
+        return own + foundPuzzles.filter { $0.side == side && !known.contains($0.id) }
+    }
+
+    func reviewPuzzle(_ puzzle: Puzzle, correct: Bool) {
+        puzzleRecords[puzzle.id, default: PuzzleRecord()].review(correct: correct, now: .now)
+        Store.save(puzzleRecords, "puzzle-records")
+    }
+
+    private func savePuzzles() {
+        Store.save(foundPuzzles, "puzzles")
+        Store.save(searchedForPuzzles, "puzzles-searched")
+    }
+
+    /// Keeps a stock of new puzzles for both colors.
+    private func findPuzzles() async {
+        let trees = trees, book = book
+        let candidates = await Task.detached(priority: .utility) { trees.mapValues { $0.puzzleCandidates(book: book) } }.value
+        for side in Side.allCases {
+            var searched = 0
+            for candidate in candidates[side] ?? [] where !searchedForPuzzles.contains(candidate.position.epd) {
+                let new = foundPuzzles.filter { $0.side == side && puzzleRecords[$0.id] == nil }.count
+                if new >= 30 || searched >= 400 { break }
+                await letScreensGoFirst()
+                let puzzle = await makePuzzle(candidate, side)
+                if Task.isCancelled { return }
+                searched += 1
+                searchedForPuzzles.insert(candidate.position.epd)
+                if let puzzle { foundPuzzles.append(puzzle) }
+                if puzzle != nil || searched % 20 == 0 { savePuzzles() }
+            }
+        }
+        savePuzzles()
+    }
+
+    private func makePuzzle(_ candidate: GameTree.Candidate, _ side: Side) async -> Puzzle? {
+        var best: Move?
+        // The quick search drops most positions; the careful one confirms the rest.
+        for carefully in [false, true] {
+            let found = await Engine.shared.best(in: candidate.position, count: 2, carefully: carefully)
+            guard let first = found.first,
+                  Puzzle.isInstructive(candidate.position, best: first.move, score: first.score, second: found.dropFirst().first?.score, lastMove: candidate.path.last)
+            else { return nil }
+            best = first.move
+        }
+        guard let best else { return nil }
+        return Puzzle(side: side, path: candidate.path, best: best, mistake: candidate.played == best ? nil : candidate.played, games: candidate.games)
+    }
+
+    // MARK: Engine
 
     /// The engine's favourite moves, for browsing.
     func suggest(for position: Position) async -> [EngineMove] {
@@ -211,15 +285,29 @@ final class AppModel {
 
     /// What happens after a move with best play from both sides.
     func follow(_ move: Move, in position: Position) async -> Continuation {
+        let key = "\(position.epd)|\(move.uci)"
+        if let known = continuations[key] { return known }
         openRequests += 1
         defer { openRequests -= 1 }
-        return await Engine.shared.follow(move, in: position)
+        let found = await Engine.shared.follow(move, in: position)
+        continuations[key] = found
+        return found
+    }
+
+    /// Winning chance that a move gives away, in percentage points.
+    func cost(of move: Move, in position: Position) async -> Double {
+        if let known = verdicts["\(position.epd)|\(move.uci)"] { return known.cost }
+        openRequests += 1
+        defer { openRequests -= 1 }
+        return await Engine.shared.judge(move, in: position)?.cost ?? 0
     }
 
     /// What the engine said about a move while looking for mistakes.
     func score(of move: Move, in position: Position) -> Int? {
         verdicts["\(position.epd)|\(move.uci)"]?.playedScore
     }
+
+    func verdictCost(_ habit: Habit) -> Double? { verdicts[habit.id]?.cost }
 
     // MARK: Repertoire
 
@@ -245,6 +333,43 @@ final class AppModel {
         let tree = tree(side), verdicts = verdicts
         edit(side) { $0.add(from: tree, verdicts: verdicts, minimum: commonGames(side)) }
         updateMistakes()
+        extendLines(side)
+    }
+
+    /// Adds the opponents' other move orders, and carries short lines on to move 12: with the moves from the
+    /// player's games where there are any, otherwise with the engine's.
+    func extendLines(_ side: Side) {
+        guard extending == nil else { return }
+        let tree = tree(side)
+        let bad = Set(verdicts.filter { $0.value.cost >= Mistake.threshold }.keys)
+        for line in repertoire(side).moveOrders(in: tree, bad: bad).prefix(30) { edit(side) { $0.add(line) } }
+        let short = repertoire(side).shortLines()
+        extending = (side, 0, short.count)
+        Task {
+            openRequests += 1
+            for (index, start) in short.enumerated() {
+                var line = start
+                while line.count < Repertoire.depth {
+                    let position = line.position
+                    // It has come back to a position with an answer.
+                    if position.turn == side, !repertoire(side).answers(at: position.key).isEmpty { break }
+                    let played = tree[position.key]?.branches.first
+                    let usable = played.map { $0.tally.total >= 2 && !bad.contains("\(position.epd)|\($0.move.uci)") } ?? false
+                    if let played, usable {
+                        line.append(played.move)
+                    } else if let best = await Engine.shared.best(in: position, count: 1).first {
+                        line.append(best.move)
+                    } else {
+                        break
+                    }
+                }
+                edit(side) { $0.add(line) }
+                extending = (side, index + 1, short.count)
+            }
+            openRequests -= 1
+            extending = nil
+            updateMistakes()
+        }
     }
 
     /// Repertoire lines by opening family, the largest first.

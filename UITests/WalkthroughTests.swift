@@ -46,6 +46,15 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.buttons["Play again"].waitForExistence(timeout: 60))
         sleep(4)
         snap("3c-better")
+        app.swipeUp()
+        sleep(1)
+        snap("3d-explanation")
+        practise.tap()
+        XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 10), "practice did not start")
+        sleep(1)
+        snap("3e-practise")
+        app.buttons["Close"].tap()
+        sleep(1)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.buttons["Openings"].firstMatch.tap()
         sleep(1)
@@ -72,6 +81,12 @@ final class WalkthroughTests: XCTestCase {
         build.tap()
         sleep(2)
         snap("9-repertoire-black")
+        // Lines are carried on to move 12 first.
+        let extending = app.staticTexts["Extending your Black lines to move 12"]
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: extending)
+        waitForExpectations(timeout: 600)
+        sleep(1)
+        snap("9a-extended")
         app.cells.element(boundBy: 2).tap() // the first unanswered reply
         sleep(3)
         snap("9b-answer-a-reply")
@@ -98,6 +113,25 @@ final class WalkthroughTests: XCTestCase {
         app.tabBars.buttons["Train"].tap()
         sleep(1)
         snap("10-train-white")
+        app.staticTexts["Puzzles"].firstMatch.tap()
+        for number in 1...4 {
+            XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 20), "no puzzle")
+            sleep(1)
+            snap("11-puzzle-\(number)")
+            // Any legal move will do: try pawns and knights until the engine is asked or an answer appears.
+            let next = app.buttons["Next"]
+            search: for (from, to) in [("a2", "a3"), ("h2", "h3"), ("a2", "a4"), ("h2", "h4"), ("a3", "a4"), ("h3", "h4"), ("g2", "g3"), ("b2", "b3"), ("a4", "a5"), ("h4", "h5")] {
+                tapSquare(from)
+                tapSquare(to)
+                if next.waitForExistence(timeout: 2) { break search }
+            }
+            XCTAssertTrue(next.waitForExistence(timeout: 30), "no answer")
+            sleep(4)
+            snap("11-puzzle-\(number)-answer")
+            next.tap()
+        }
+        app.buttons["Close"].tap()
+        sleep(1)
         app.staticTexts["All White openings"].tap()
         XCTAssertTrue(app.staticTexts["Your move"].waitForExistence(timeout: 5))
         tapSquare("d2")
@@ -113,12 +147,12 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.buttons["Finish"].waitForExistence(timeout: 5))
         snap("13-done")
         app.buttons["Finish"].tap()
-        XCTAssertTrue(app.staticTexts["1 of 1 move known"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["1 of 1 move known, 1 line"].firstMatch.waitForExistence(timeout: 5))
 
         app.buttons["Black"].firstMatch.tap()
         sleep(1)
         snap("14-train-black")
-        app.cells.element(boundBy: 2).tap()
+        app.staticTexts["All Black openings"].tap()
         XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 10))
         app.buttons["Hint"].tap()
         sleep(1)

@@ -71,3 +71,40 @@ struct Continuation: Hashable, Sendable {
         return count == moves.count || position(after: count).board[moves[count].to].isEmpty
     }
 }
+
+/// Why one move is worse than another, in words.
+struct Explanation: Hashable, Sendable {
+    /// What the opponent can do after the worse move, and what that leads to.
+    let problem: String
+    /// What the better move does.
+    let solution: String
+
+    init(played: Continuation, better: Continuation) {
+        let start = played.start, side = start.turn
+        let playedName = start.san(played.moves[0]), betterName = start.san(better.moves[0])
+
+        var sentences: [String] = []
+        if played.moves.count > 1 {
+            let next = played.position(after: 1)
+            let reply = next.san(played.moves[1])
+            let ideas = next.ideas(of: played.moves[1], reader: side)
+            sentences.append(ideas.isEmpty
+                ? "\(side.other.name)'s best answer to \(playedName) is \(reply)."
+                : "\(playedName) allows \(reply), which \(ideas.joined(separator: " and ")).")
+        }
+        sentences.append(played.drawback(comparedWith: better) ?? "\(side.other.name) gets the better position.")
+        problem = sentences.joined(separator: " ")
+
+        let ideas = start.ideas(of: better.moves[0], reader: side)
+        var good = ideas.isEmpty ? "\(betterName) keeps your position healthier." : "\(betterName) \(ideas.joined(separator: " and "))."
+        // The same move a little later means that only the order was wrong.
+        if let later = stride(from: 2, to: better.moves.count, by: 2).first(where: { better.moves[$0] == played.moves[0] }) {
+            good += later == 2 ? " \(playedName) works right after it." : " \(playedName) comes a few moves later."
+        }
+        solution = good
+    }
+}
+
+extension Side {
+    var name: String { self == .white ? "White" : "Black" }
+}

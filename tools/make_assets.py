@@ -1,10 +1,11 @@
 """Regenerates Resources/openings.tsv, the piece images and the app icon.
 
 Usage: make_assets.py <dir with lichess chess-openings a-e.tsv> <dir with cburnett svgs>
-Needs: pip install chess cairosvg
+Needs: pip install chess cairosvg pillow
 """
 import csv, io, json, pathlib, sys
 import cairosvg, chess, chess.pgn
+from PIL import Image
 
 openings, pieces = map(pathlib.Path, sys.argv[1:3])
 root = pathlib.Path(__file__).resolve().parent.parent
@@ -33,13 +34,7 @@ for svg in sorted(pieces.glob("??.svg")):
     write(folder, {"images": [{"filename": f"{svg.stem}.png", "idiom": "universal"}]})
     cairosvg.svg2png(url=str(svg), write_to=str(folder / f"{svg.stem}.png"), output_width=240, output_height=240)
 
-knight = (pieces / "wN.svg").read_text()
-inner = knight[knight.index(">") + 1 : knight.rindex("</svg>")]
-squares = "".join(
-    f'<rect x="{x*512}" y="{y*512}" width="512" height="512" fill="{"#2f6f5e" if (x+y)%2 else "#3b8671"}"/>'
-    for x in range(2) for y in range(2))
-icon = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">{squares}'
-        f'<g transform="translate(152 140) scale(16)">{inner}</g></svg>')
 folder = assets / "AppIcon.appiconset"
 write(folder, {"images": [{"filename": "icon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}]})
-cairosvg.svg2png(bytestring=icon.encode(), write_to=str(folder / "icon.png"), output_width=1024, output_height=1024)
+icon = cairosvg.svg2png(url=str(root / "tools/icon.svg"), output_width=1024, output_height=1024)
+Image.open(io.BytesIO(icon)).convert("RGB").save(folder / "icon.png")  # iOS wants no alpha channel

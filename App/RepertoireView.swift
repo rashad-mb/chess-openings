@@ -51,6 +51,7 @@ struct RepertoireView: View {
                     LabeledContent(counted(repertoire.count, "move"), value: "Browse and add")
                 }
             }
+            ExtendSection(side: side)
             if !gaps.isEmpty {
                 Section("Replies you have no answer to") {
                     ForEach(gaps.prefix(8)) { gap in
