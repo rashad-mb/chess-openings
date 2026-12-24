@@ -96,6 +96,18 @@ final class GameTests: XCTestCase {
         XCTAssertEqual(mistakes(empty), [])
     }
 
+    func testSlightlyInferiorMovesThatWinAreNotMistakes() {
+        func mistakes(_ outcome: Outcome, played: Int) -> Int {
+            let tree = GameTree(side: .white, games: (0..<25).map { Self.game("1. Nf3 Nc6 2. g3", outcome, day: $0) })
+            let habits = tree.habits(minimum: 2).filter { $0.move.uci == "g2g3" }
+            let verdict = Verdict(best: Move(uci: "e2e4")!, bestScore: 70, playedScore: played)
+            return tree.mistakes(habits: habits, verdicts: [habits[0].id: verdict], repertoire: Repertoire(side: .white)).count
+        }
+        XCTAssertEqual(mistakes(.win, played: -10), 0)
+        XCTAssertEqual(mistakes(.loss, played: -10), 1)
+        XCTAssertEqual(mistakes(.win, played: -300), 1)
+    }
+
     func testWeakOpenings() {
         let book = OpeningBook(tsv: "\(GameTests.moves("1. e4 e5").position.epd)\tC20\tKing's Pawn Game: Test\n")
         let tree = GameTree(side: .white, games: (0..<3).map { Self.game("1. e4 e5 2. Nf3", .loss, day: $0) })

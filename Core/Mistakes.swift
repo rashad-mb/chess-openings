@@ -25,6 +25,13 @@ struct Habit: Identifiable, Hashable, Sendable {
     var id: String { "\(position.epd)|\(move.uci)" }
 }
 
+extension Habit {
+    /// A slightly inferior move that has kept winning over many games is a style, not a failure.
+    func worksInPractice(_ verdict: Verdict) -> Bool {
+        verdict.cost < 2 * Mistake.threshold && tally.total >= 20 && tally.score > 0.5
+    }
+}
+
 struct Mistake: Identifiable, Hashable, Sendable {
     enum Reason: Hashable, Sendable {
         case badMove(Verdict)
@@ -76,7 +83,7 @@ extension GameTree {
         habits.compactMap { habit -> Mistake? in
             let known = repertoire.answers(at: habit.position.key)
             if known.contains(where: { $0.move == habit.move }) { return nil }
-            if let verdict = verdicts[habit.id], verdict.best != habit.move, verdict.cost >= Mistake.threshold {
+            if let verdict = verdicts[habit.id], verdict.best != habit.move, verdict.cost >= Mistake.threshold, !habit.worksInPractice(verdict) {
                 // The repertoire already has an answer here, so show that one instead of the engine's.
                 if let expected = known.first { return Mistake(habit: habit, reason: .leftRepertoire(expected: expected.move)) }
                 return Mistake(habit: habit, reason: .badMove(verdict))
