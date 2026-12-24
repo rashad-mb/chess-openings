@@ -72,16 +72,17 @@ struct ExplorerView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(model.book.name(of: path)?.name ?? "Starting position").font(.headline)
-            Text(path.isEmpty ? "Play a move or pick one below" : path.notation)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .truncationMode(.head)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(model.book.name(of: path)?.name ?? "Starting position").font(.headline).lineLimit(1).padding(.horizontal)
+            if line.isEmpty {
+                Text("Play a move or pick one below").font(.subheadline).foregroundStyle(.secondary)
+                    .frame(height: 30)
+                    .padding(.horizontal)
+            } else {
+                MoveStrip(moves: line, ply: ply) { ply = $0 }
+            }
         }
-        .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal)
         .padding(.vertical, 8)
     }
 

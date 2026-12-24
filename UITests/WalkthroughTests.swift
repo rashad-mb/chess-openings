@@ -59,7 +59,7 @@ final class WalkthroughTests: XCTestCase {
         tapSquare("e4")
         sleep(3)
         snap("6-tree-after-e4")
-        XCTAssertTrue(app.staticTexts["1. e4"].exists, "the board did not play the move")
+        XCTAssertTrue(app.buttons["1. e4"].exists, "the board did not play the move")
 
         // Repertoire
         app.tabBars.buttons["Repertoire"].tap()
@@ -72,6 +72,15 @@ final class WalkthroughTests: XCTestCase {
         build.tap()
         sleep(2)
         snap("9-repertoire-black")
+        app.cells.element(boundBy: 2).tap() // the first unanswered reply
+        sleep(3)
+        snap("9b-answer-a-reply")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        sleep(1)
+        app.swipeUp()
+        app.swipeUp()
+        sleep(1)
+        snap("9c-lines")
 
         // Every move is checked by now.
         app.tabBars.buttons["Mistakes"].tap()

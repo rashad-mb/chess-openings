@@ -149,7 +149,7 @@ struct MistakeView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Play \(betterName), not \(playedName)").font(.title2.bold())
                         Text(explanation(betterName)).foregroundStyle(.secondary)
-                        if !habit.path.isEmpty { Text(habit.path.notation).font(.subheadline).foregroundStyle(.secondary) }
+                        MoveText(start: .start, ply: 0, moves: habit.path).padding(.top, 4)
                     }
                 } else {
                     continuation
@@ -234,7 +234,7 @@ struct MistakeView: View {
                     }
                 }
                 Text(verdict).font(.headline)
-                Text(notation(shown)).font(.subheadline).foregroundStyle(.secondary)
+                MoveText(start: shown.start, ply: mistake.habit.path.count, moves: shown.moves, current: step - 1)
             }
         } else {
             HStack(spacing: 10) {
@@ -249,15 +249,6 @@ struct MistakeView: View {
         guard page == .played else { return "This is how the game goes on after the better move." }
         guard let played, let better else { return "This is how you get punished." }
         return played.drawback(comparedWith: better) ?? "\(mistake.habit.side.other.name) gets the better position."
-    }
-
-    private func notation(_ line: Continuation) -> String {
-        let before = mistake.habit.path.count
-        return line.moves.indices.map { i in
-            let ply = before + i
-            let number = ply % 2 == 0 ? "\(ply / 2 + 1). " : i == 0 ? "\(ply / 2 + 1)... " : ""
-            return number + line.position(after: i).san(line.moves[i])
-        }.joined(separator: " ")
     }
 
     private func go(to target: Int) {

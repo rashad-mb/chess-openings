@@ -208,12 +208,10 @@ struct TrainingView: View {
 
     private var board: some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.book.name(of: session.path)?.name ?? "Starting position").font(.headline)
-                Text(session.path.isEmpty ? " " : session.path.notation).font(.subheadline).foregroundStyle(.secondary).truncationMode(.head)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(model.book.name(of: session.path)?.name ?? "Starting position").font(.headline).lineLimit(1).padding(.horizontal)
+                MoveStrip(moves: session.path, ply: session.path.count)
             }
-            .lineLimit(1)
-            .padding(.horizontal)
             BoardView(
                 position: session.position, side: session.side, lastMove: session.path.last, arrows: arrows, hint: session.hint,
                 onMove: canMove ? { session.play($0) } : nil)

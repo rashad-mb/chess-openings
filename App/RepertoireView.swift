@@ -55,11 +55,10 @@ struct RepertoireView: View {
                 Section("Replies you have no answer to") {
                     ForEach(gaps.prefix(8)) { gap in
                         NavigationLink(value: Spot(side: side, line: gap.path)) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(model.book.name(of: gap.path)?.name ?? "Opening").font(.body.weight(.medium)).lineLimit(1)
-                                Text(gap.path.notation).font(.subheadline).lineLimit(1).truncationMode(.head)
-                                Text("\(counted(gap.tally.total, "game")), scoring \(gap.tally.percent)").font(.subheadline).foregroundStyle(.secondary)
-                            }
+                            LineRow(
+                                line: gap.path, side: side, title: LineRow.lastMove(gap.path),
+                                subtitle: model.book.name(of: gap.path)?.name ?? "Opening",
+                                detail: "\(counted(gap.tally.total, "game")), scoring \(gap.tally.percent)")
                         }
                     }
                 }
@@ -68,10 +67,10 @@ struct RepertoireView: View {
                 Section(opening.name) {
                     ForEach(opening.lines, id: \.self) { line in
                         NavigationLink(value: Spot(side: side, line: line)) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(variation(line, of: opening)).font(.body.weight(.medium))
-                                Text(line.notation).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                            }
+                            LineRow(
+                                line: line, side: side, title: variation(line, of: opening),
+                                subtitle: "Up to \(LineRow.lastMove(line))",
+                                detail: "\(counted(model.repertoire(side).answers(in: line).count, "move")) to know")
                         }
                     }
                 }
