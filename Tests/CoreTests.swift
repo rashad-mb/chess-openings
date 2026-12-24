@@ -218,8 +218,8 @@ final class RepertoireTests: XCTestCase {
         }
         XCTAssertEqual(drawback("1. f3 e5", "2. g4 Qh4#", insteadOf: "2. e4 Nc6"), "You get checkmated.")
         XCTAssertNil(drawback("1. e4 d5", "2. Nc3 dxe4 3. Nxe4 e5 4. Nf3 Nc6", insteadOf: "2. exd5 Qxd5 3. Nc3 Qa5"))
-        XCTAssertEqual(drawback("1. e4 d5", "2. Nf3 dxe4 3. Ng5 Nf6", insteadOf: "2. exd5 Qxd5 3. Nc3 Qa5"), "You end up a pawn down on the better line.")
-        XCTAssertEqual(drawback("1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Nxd4 Nxd4", "5. Nc3 Nc6 6. Bc4 Nf6", insteadOf: "5. Qxd4 d6 6. Nc3 Nf6"), "You end up a piece down on the better line.")
+        XCTAssertEqual(drawback("1. e4 d5", "2. Nf3 dxe4 3. Ng5 Nf6", insteadOf: "2. exd5 Qxd5 3. Nc3 Qa5"), "Compared with the better move, you end up a pawn down.")
+        XCTAssertEqual(drawback("1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Nxd4 Nxd4", "5. Nc3 Nc6 6. Bc4 Nf6", insteadOf: "5. Qxd4 d6 6. Nc3 Nf6"), "Compared with the better move, you end up a piece down.")
         XCTAssertEqual(drawback("1. e4 e5", "2. Ke2 Nf6 3. d3 d5", insteadOf: "2. Nf3 Nc6"), "Your king can't castle any more.")
         XCTAssertNil(drawback("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5", "4. O-O Nf6 5. d3 O-O", insteadOf: "4. c3 Nf6"))
     }

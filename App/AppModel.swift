@@ -63,6 +63,8 @@ final class AppModel {
     private var habits: [Side: [Habit]] = [:]
     private var verdicts: [String: Verdict]
     private var suggestions: [String: [EngineMove]] = [:]
+    /// Engine questions from the screens that are still being answered.
+    @ObservationIgnored private var openRequests = 0
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var syncTask: Task<Void, Never>?
 
@@ -184,6 +186,8 @@ final class AppModel {
             .sorted { $0.tally.total > $1.tally.total }
         unchecked = waiting.count
         for (index, habit) in waiting.enumerated() {
+            // Someone is waiting for the engine on another screen, so let them go first.
+            while openRequests > 0, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
             let verdict = await Engine.shared.judge(habit.move, in: habit.position)
             if Task.isCancelled { return }
             verdicts[habit.id] = verdict
@@ -198,9 +202,18 @@ final class AppModel {
     /// The engine's favourite moves, for browsing.
     func suggest(for position: Position) async -> [EngineMove] {
         if let known = suggestions[position.epd] { return known }
+        openRequests += 1
+        defer { openRequests -= 1 }
         let found = await Engine.shared.best(in: position, count: 3)
         if !found.isEmpty { suggestions[position.epd] = found }
         return found
+    }
+
+    /// What happens after a move with best play from both sides.
+    func follow(_ move: Move, in position: Position) async -> Continuation {
+        openRequests += 1
+        defer { openRequests -= 1 }
+        return await Engine.shared.follow(move, in: position)
     }
 
     /// What the engine said about a move while looking for mistakes.

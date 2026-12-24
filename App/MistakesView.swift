@@ -181,8 +181,8 @@ struct MistakeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
         .task {
-            if played == nil { played = await Engine.shared.follow(habit.move, in: habit.position) }
-            if better == nil { better = await Engine.shared.follow(mistake.better, in: habit.position) }
+            if played == nil { played = await model.follow(habit.move, in: habit.position) }
+            if better == nil { better = await model.follow(mistake.better, in: habit.position) }
         }
         .onChange(of: page) { play() }
         .onChange(of: shown) { play() }

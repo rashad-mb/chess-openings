@@ -37,16 +37,14 @@ final class Engine: Sendable {
     func follow(_ move: Move, in position: Position) async -> Continuation {
         var moves = [move]
         if let found = await search(position.fen, only: move, depth: Engine.careful).first { moves = found.line }
-        // The engine sometimes cuts its line short, so ask again from where it stopped.
-        while moves.count < Engine.plies {
-            let end = Continuation(start: position, moves: moves).position(after: moves.count)
-            guard let more = await search(end.fen).first else { break }
-            moves += more.line
+        var line = Continuation(start: position, moves: moves)
+        // The engine sometimes cuts its line short, so ask again from where it stopped, until things have settled.
+        while line.moves.count < 16, line.settled(minimum: 8).moves.count == line.moves.count {
+            guard let more = await search(line.position(after: line.moves.count).fen).first else { break }
+            line = Continuation(start: position, moves: line.moves + more.line)
         }
-        return Continuation(start: position, moves: Array(moves.prefix(Engine.plies))).settled(minimum: 8)
+        return line.settled(minimum: 8)
     }
-
-    private static let plies = 16
 
     /// Compares a move with the best one. A quick search overrates space and center control, so moves that
     /// look bad are searched again more carefully before they count as mistakes.

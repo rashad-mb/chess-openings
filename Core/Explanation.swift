@@ -37,10 +37,10 @@ struct Continuation: Hashable, Sendable {
 
         switch better.balance - balance {
         case ..<1: break
-        case 1: return "You end up a pawn down on the better line."
-        case 2: return "You end up two pawns down on the better line."
-        case 3: return "You end up a piece down on the better line."
-        case let lost: return "You end up \(lost) pawns' worth of material down on the better line."
+        case 1: return "Compared with the better move, you end up a pawn down."
+        case 2: return "Compared with the better move, you end up two pawns down."
+        case 3: return "Compared with the better move, you end up a piece down."
+        case let lost: return "Compared with the better move, you end up \(lost) pawns' worth of material down."
         }
 
         if losesCastling, !better.losesCastling { return "Your king can't castle any more." }
