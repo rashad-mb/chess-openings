@@ -2,7 +2,7 @@
 
 An app for iPhone and Android that finds the mistakes in your chess openings from your chess.com games, and trains the right moves. Needs iOS 26 or Android 8.
 
-- **Mistakes:** bad moves you keep repeating, and games where you left your repertoire, costliest first. The same mistake in different positions of an opening counts as one. Each comes with an explanation, plays out on the board, and can be practised. On iPhone also the first move that really hurt in each of your latest games, opponents' mistakes you didn't punish, and positions where you use a lot of time.
+- **Mistakes:** bad moves you keep repeating, and games where you left your repertoire, costliest first. The same mistake in different positions of an opening counts as one. Each comes with an explanation, plays out on the board, and can be practised. On iPhone also the first move that really hurt in each of your latest games and opponents' mistakes you didn't punish.
 - **Tree:** every opening you have played, with your results for each move.
 - **Repertoire:** the moves you want to play, and the replies you have no answer to yet.
 - **Train:** pick White or Black. Puzzles ask for the best move where you went wrong before and in typical positions of your most played openings. Openings are trained from move 1 to move 12, including your opponents' other move orders. On iPhone you can also play on against the engine from where your lines end, until you have found eight good moves.

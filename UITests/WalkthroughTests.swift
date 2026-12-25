@@ -63,7 +63,7 @@ final class WalkthroughTests: XCTestCase {
         snap("\(stage)-7b-game")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.buttons["Moves"].firstMatch.tap()
-        for title in ["Missed chances", "Where you hesitate", "Weak openings"] {
+        for title in ["Missed chances", "Weak openings"] {
             let row = app.staticTexts[title].firstMatch
             for _ in 0..<25 where !(row.exists && row.isHittable) { app.swipeUp() }
             snap("\(stage)-7c-\(title)-row")

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Lists that Mistakes links to.
-enum Finding: Hashable { case chances, hesitations, weakOpenings }
+enum Finding: Hashable { case chances, weakOpenings }
 
 struct FindingRow: View {
     let title: String
@@ -184,104 +184,5 @@ struct ChanceView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
         .fullScreenCover(item: $session) { PuzzleView(session: $0) }
-    }
-}
-
-// MARK: Hesitations
-
-private func duration(_ seconds: Double) -> String {
-    seconds < 90 ? "\(Int(seconds.rounded())) s" : String(format: "%.1f min", seconds / 60)
-}
-
-struct HesitationsView: View {
-    @Environment(AppModel.self) private var model
-    @State private var side = Side.white
-
-    var body: some View {
-        let shown = model.hesitations.filter { $0.side == side }
-        List {
-            Section {
-                ForEach(shown) { item in
-                    NavigationLink(value: item) {
-                        HStack(spacing: 14) {
-                            BoardView(position: item.position, side: item.side, lastMove: item.path.last).frame(width: 84)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("\(duration(item.seconds)) for move \(item.path.count / 2 + 1)").font(.headline)
-                                Text(model.book.name(of: item.path)?.family ?? "Opening").font(.subheadline).lineLimit(1)
-                                Text("\(counted(item.games, "game")), \(item.choices == 1 ? "always \(item.position.san(item.usual))" : "\(item.choices) different moves")").font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-                }
-            } header: {
-                if !shown.isEmpty { Text("Most time spent first") }
-            }
-        }
-        .overlay {
-            if shown.isEmpty { ContentUnavailableView("No hesitation", systemImage: "checkmark.circle", description: Text("You play your \(side.name) openings quickly.")) }
-        }
-        .navigationTitle("Where you hesitate")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarVisibility(.hidden, for: .tabBar)
-        .toolbar { ToolbarItem(placement: .principal) { SidePicker(side: $side) } }
-        .onAppear { if shown.isEmpty { side = side.other } }
-    }
-}
-
-struct HesitationView: View {
-    @Environment(AppModel.self) private var model
-    let hesitation: Hesitation
-    @State private var best: Move?
-    @State private var verdict: Verdict?
-    @State private var playOn: PlayOnSession?
-
-    /// The repertoire's answer, or the engine's favourite.
-    private var answer: Move? { model.repertoire(hesitation.side).answers(at: hesitation.position.key).first?.move ?? best }
-
-    var body: some View {
-        let position = hesitation.position
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if let answer {
-                    let isKnown = model.repertoire(hesitation.side).contains(answer, at: position.key)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Play \(position.san(answer))").font(.title2.bold())
-                        Text("You usually think \(duration(hesitation.seconds)) here").foregroundStyle(.secondary)
-                    }
-                    CompareView(position: position, path: hesitation.path, played: nil, better: answer)
-                    if hesitation.usual == answer {
-                        Text("It's also what you play most often, so you can trust it.").foregroundStyle(.secondary)
-                    } else if let verdict, verdict.cost < Puzzle.tolerance {
-                        Text("Your usual \(position.san(hesitation.usual)) is fine too. Pick one and stick to it.").foregroundStyle(.secondary)
-                    }
-                    if !isKnown {
-                        Button("Add \(position.san(answer)) to repertoire", systemImage: "bookmark") { model.add(hesitation.path + [answer], to: hesitation.side) }
-                            .buttonStyle(.glass)
-                    }
-                } else {
-                    BoardView(position: position, side: hesitation.side, lastMove: hesitation.path.last)
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text("Looking for the best move").foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-        }
-        .safeAreaInset(edge: .bottom) {
-            PractiseButton(title: "Play on from here") {
-                playOn = PlayOnSession(model: model, side: hesitation.side, starts: ["": [hesitation.path]])
-            }
-        }
-        .navigationTitle(model.book.name(of: hesitation.path)?.family ?? "Opening")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarVisibility(.hidden, for: .tabBar)
-        .task {
-            best = await model.suggest(for: hesitation.position).first?.move
-            verdict = await model.verdict(on: hesitation.usual, in: hesitation.position)
-        }
-        .fullScreenCover(item: $playOn) { PlayOnView(session: $0) }
     }
 }

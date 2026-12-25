@@ -60,7 +60,6 @@ final class AppModel {
     /// The latest games, as far as they have been looked at.
     private(set) var reviews: [GameReview] = []
     private(set) var chances: [MissedChance] = []
-    private(set) var hesitations: [Hesitation] = []
     /// Latest games still waiting for the engine.
     private(set) var unreviewed = 0
     /// Moves still waiting for the engine.
@@ -94,9 +93,7 @@ final class AppModel {
         range = GameRange(rawValue: defaults.string(forKey: "range") ?? "") ?? .year
         timeClass = defaults.string(forKey: "timeClass")
         tab = AppTab(rawValue: defaults.string(forKey: "tab") ?? "") ?? .mistakes
-        var games: GameArchive = Store.load("games") ?? GameArchive()
-        games.upgrade()
-        archive = games
+        archive = Store.load("games") ?? GameArchive()
         verdicts = Store.load("verdicts") ?? [:]
         foundPuzzles = Store.load("puzzles") ?? []
         puzzleRecords = Store.load("puzzle-records") ?? [:]
@@ -192,21 +189,19 @@ final class AppModel {
                 var trees: [Side: GameTree] = [:]
                 var habits: [Side: [Habit]] = [:]
                 var weak: [OpeningResult] = []
-                var hesitations: [Hesitation] = []
                 for side in Side.allCases {
                     let tree = GameTree(side: side, games: shown)
                     trees[side] = tree
                     // With few games, a single occurrence is all there is to go on.
                     habits[side] = Array(tree.habits(minimum: tree.games.count < 30 ? 1 : 2).prefix(300))
                     weak += tree.weakOpenings(book: book, minimum: tree.games.count < 30 ? 2 : 5)
-                    hesitations += tree.hesitations(minimum: tree.games.count < 30 ? 2 : 3).prefix(15)
                 }
                 let steps = Dictionary(shown.map { ($0.id, $0.ownMoves.map(\.id)) }) { first, _ in first }
-                return (trees, habits, weak.sorted { $0.pointsLost > $1.pointsLost }, hesitations, steps)
+                return (trees, habits, weak.sorted { $0.pointsLost > $1.pointsLost }, steps)
             }
             let result = await work.value
             if Task.isCancelled { return }
-            (trees, habits, weakOpenings, hesitations, steps) = result
+            (trees, habits, weakOpenings, steps) = result
             isReady = true
             updateMistakes()
             updateReviews()

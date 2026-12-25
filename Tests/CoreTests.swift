@@ -347,14 +347,6 @@ final class LessonTests: XCTestCase {
 }
 
 final class ReviewTests: XCTestCase {
-    /// 180 seconds, 2 seconds added per move.
-    func testThinkingTimes() {
-        let pgn = "1. e4 {[%clk 0:03:01]} 1... c5 {[%clk 0:03:02]} 2. Nf3 {[%clk 0:02:43.5]} 2... d6 {[%clk 0:03:00]}"
-        XCTAssertEqual(thinkingTimes(pgn: pgn, side: .white, base: 180, increment: 2, count: 4), [1, 19.5])
-        XCTAssertEqual(thinkingTimes(pgn: pgn, side: .black, base: 180, increment: 2, count: 4), [0, 4])
-        XCTAssertNil(thinkingTimes(pgn: "1. e4 c5", side: .white, base: 180, increment: 2, count: 2))
-    }
-
     private func verdict(_ best: String, _ bestScore: Int, _ playedScore: Int) -> Verdict {
         Verdict(best: Move(uci: best)!, bestScore: bestScore, playedScore: playedScore)
     }
@@ -380,26 +372,6 @@ final class ReviewTests: XCTestCase {
         // An advantage that was there before isn't due to the opponent's last move.
         verdicts[ids[1]] = verdict("d2d4", 9999, 9999)
         XCTAssertTrue(MissedChance.find(in: [game], steps: [game.id: ids], verdicts: verdicts).isEmpty)
-    }
-
-    func testHesitations() {
-        func game(_ text: String, _ thinking: [Double], day: Int) -> Game {
-            var game = GameTests.game(text, .win, day: day, side: .black)
-            game.thinking = thinking
-            game.baseTime = 180
-            return game
-        }
-        let tree = GameTree(side: .black, games: [
-            game("1. d4 Nf6 2. c4 e6 3. Nc3 Bb4", [0.2, 0.01, 0.10], day: 0),
-            game("1. c4 Nf6 2. d4 e6 3. Nc3 d5", [0.2, 0.01, 0.05], day: 1),
-            game("1. d4 Nf6 2. c4 e6 3. Nc3 Bb4", [0.2, 0.01, 0.06], day: 2),
-        ])
-        let found = tree.hesitations(minimum: 3)
-        XCTAssertEqual(found.count, 1)
-        XCTAssertEqual(found[0].path.count, 5)
-        XCTAssertEqual(found[0].share, 0.06)
-        XCTAssertEqual(found[0].seconds, 10.8, accuracy: 0.001)
-        XCTAssertEqual(found[0].choices, 2)
     }
 
     func testReplies() {

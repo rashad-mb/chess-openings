@@ -26,13 +26,11 @@ struct MistakesView: View {
             .navigationDestination(for: Finding.self) { finding in
                 switch finding {
                 case .chances: ChancesView()
-                case .hesitations: HesitationsView()
                 case .weakOpenings: WeakOpeningsView()
                 }
             }
             .navigationDestination(for: GameReview.self) { ReviewView(review: $0) }
             .navigationDestination(for: MissedChance.self) { ChanceView(chance: $0) }
-            .navigationDestination(for: Hesitation.self) { HesitationView(hesitation: $0) }
             .navigationDestination(for: Spot.self) { ExplorerView(side: $0.side, line: $0.line) }
         }
     }
@@ -66,13 +64,10 @@ struct MistakesView: View {
                         }
                     }
                 }
-                if !model.chances.isEmpty || !model.hesitations.isEmpty || !model.weakOpenings.isEmpty {
+                if !model.chances.isEmpty || !model.weakOpenings.isEmpty {
                     Section("Also in your games") {
                         if !model.chances.isEmpty {
                             NavigationLink(value: Finding.chances) { FindingRow(title: "Missed chances", icon: "scope", count: model.chances.count) }
-                        }
-                        if !model.hesitations.isEmpty {
-                            NavigationLink(value: Finding.hesitations) { FindingRow(title: "Where you hesitate", icon: "hourglass", count: model.hesitations.count) }
                         }
                         if !model.weakOpenings.isEmpty {
                             NavigationLink(value: Finding.weakOpenings) { FindingRow(title: "Weak openings", icon: "chart.line.downtrend.xyaxis", count: model.weakOpenings.count) }
@@ -97,7 +92,7 @@ struct MistakesView: View {
             }
         }
         .overlay {
-            if page == .moves, model.lessons.isEmpty, model.unchecked == 0, model.chances.isEmpty, model.hesitations.isEmpty, model.weakOpenings.isEmpty {
+            if page == .moves, model.lessons.isEmpty, model.unchecked == 0, model.chances.isEmpty, model.weakOpenings.isEmpty {
                 ContentUnavailableView("No repeated mistakes", systemImage: "checkmark.circle", description: Text("Nothing in these games stands out."))
             }
         }
