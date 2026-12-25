@@ -22,7 +22,10 @@ import androidx.compose.ui.unit.dp
 import com.rashadmb.chess.AppModel
 import com.rashadmb.chess.Opening
 import com.rashadmb.chess.core.Move
+import com.rashadmb.chess.core.Repertoire
 import com.rashadmb.chess.core.Side
+import com.rashadmb.chess.core.label
+import com.rashadmb.chess.core.position
 
 @Composable
 fun RepertoireView(model: AppModel, nav: Navigator) {
@@ -60,6 +63,7 @@ fun RepertoireView(model: AppModel, nav: Navigator) {
                     Chevron()
                 }
             }
+            extendCard(model, side)
             if (gaps.isNotEmpty()) {
                 header("Replies you have no answer to")
                 card(gaps, { nav.open(side, it.path) }) { gap ->
@@ -71,9 +75,10 @@ fun RepertoireView(model: AppModel, nav: Navigator) {
             for (opening in openings) {
                 header(opening.name)
                 card(opening.lines, { nav.open(side, it) }) { line ->
+                    val joinsAnother = line.size < Repertoire.DEPTH && repertoire.answers(line.position.key).isNotEmpty()
                     LineRow(
                         line, side, title = variation(model, line, opening), subtitle = "Up to ${lastMove(line)}",
-                        detail = "${counted(repertoire.answersIn(line).size, "move")} to know")
+                        detail = if (joinsAnother) "Then joins another line" else "${counted(repertoire.answersIn(line).size, "move")} to know")
                 }
             }
         }

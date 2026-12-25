@@ -22,7 +22,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Inbox
@@ -63,11 +65,10 @@ import com.rashadmb.chess.AppModel
 import com.rashadmb.chess.GameRange
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.Tally
+import com.rashadmb.chess.core.label
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
-
-val Side.label get() = if (this == Side.WHITE) "White" else "Black"
 
 /** "1 move", "2 moves" */
 fun counted(n: Int, noun: String) = "$n $noun${if (n == 1) "" else "s"}"
@@ -167,6 +168,27 @@ private fun Filter(model: AppModel) {
             }
         }
     }
+}
+
+/** For a screen that covers everything else. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CloseBar(title: String, onClose: () -> Unit) = CenterAlignedTopAppBar(
+    title = { Text(title, style = MaterialTheme.typography.titleMedium) },
+    navigationIcon = { IconButton(onClose) { Icon(Icons.Outlined.Close, "Close") } },
+    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black))
+
+/** The end of a training or puzzle session. */
+@Composable
+fun DoneView(text: String, onClose: () -> Unit) = Column(
+    Modifier.fillMaxSize().padding(28.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally
+) {
+    Spacer(Modifier.weight(1f))
+    Icon(Icons.Filled.CheckCircle, null, Modifier.size(64.dp), Palette.brand)
+    Text("Done", style = MaterialTheme.typography.headlineMedium)
+    Text(text, color = Palette.dim, textAlign = TextAlign.Center)
+    Spacer(Modifier.weight(1f))
+    ProminentButton("Finish", Modifier.fillMaxWidth(), onClick = onClose)
 }
 
 // Lists

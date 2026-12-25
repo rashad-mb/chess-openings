@@ -81,13 +81,15 @@ class Repertoire private constructor(val side: Side, private val moves: Map<Long
     // Editing
 
     /**
-     * Adds every move of a line from the starting position. A last move by the opponent is left out, since nothing
-     * answers it.
+     * Adds every move of a line from the starting position. A last move by the opponent is left out, unless the
+     * repertoire already goes on from there.
      */
     fun adding(line: List<Move>): Repertoire {
         val moves = LinkedHashMap(moves)
+        val end = line.position
+        val isOpen = end.turn == side && answers(end.key).isEmpty()
         var position = Position.START
-        for (move in if (line.position.turn == side) line.dropLast(1) else line) {
+        for (move in if (isOpen) line.dropLast(1) else line) {
             val items = moves[position.key].orEmpty()
             if (items.none { it.move == move }) {
                 moves[position.key] = items + RepertoireMove(position.epd, move, if (position.turn == side) Card() else null)
@@ -165,7 +167,7 @@ class Repertoire private constructor(val side: Side, private val moves: Map<Long
         while (queue.isNotEmpty()) {
             val (position, path) = queue.removeFirst()
             val key = position.key
-            if (path.size >= 16 || !seen.add(key)) continue
+            if (path.size >= DEPTH || !seen.add(key)) continue
             val node = tree[key] ?: continue
             val branches = node.branches.filter { it.tally.total >= minimum }
             if (position.turn != side) {
@@ -186,6 +188,42 @@ class Repertoire private constructor(val side: Side, private val moves: Map<Long
         return result
     }
 
+    /** Lines that stop early although nothing more is stored after them. */
+    fun shortLines(): List<List<Move>> = lines().filter { it.size < DEPTH && moves(it.position.key).isEmpty() }
+
+    /**
+     * Other move orders from the player's games that leave the repertoire and come back to it later,
+     * most common first. Moves in [bad] don't count.
+     */
+    fun moveOrders(tree: GameTree, bad: Set<String>, minimum: Int = 2): List<List<Move>> {
+        val known = walk().mapTo(HashSet()) { it.key }
+        val count = LinkedHashMap<List<Move>, Int>()
+        for (game in tree.games) {
+            var position = Position.START
+            var isInside = true
+            for ((ply, move) in game.moves.take(DEPTH).withIndex()) {
+                val next = position.after(move)
+                val isOwn = position.turn == side
+                if (isInside && !contains(move, position.key)) {
+                    // Only the opponent's order is interesting; the player's own detours are mistakes.
+                    if (isOwn) break
+                    isInside = next.key in known
+                    if (isInside) count.merge(game.moves.take(ply + 1), 1, Int::plus)
+                } else if (!isInside) {
+                    if (isOwn && "${position.epd}|${move.uci}" in bad) break
+                    if (next.key in known) {
+                        count.merge(game.moves.take(ply + 1), 1, Int::plus)
+                        isInside = true
+                    }
+                }
+                position = next
+            }
+        }
+        return count.entries.filter { it.value >= minimum }
+            .sortedWith(compareByDescending<Map.Entry<List<Move>, Int>> { it.value }.thenBy { it.key.size })
+            .map { it.key }
+    }
+
     // Training
 
     /** The player's own moves in a line. */
@@ -198,12 +236,10 @@ class Repertoire private constructor(val side: Side, private val moves: Map<Long
         }
     }
 
-    /** The line with the most moves to ask that the player doesn't know yet, or null when all of them are [done]. */
-    fun nextLine(lines: List<List<Move>>, done: Set<String>): List<Move>? = lines
-        .map { line -> line to answersIn(line).filter { it.id !in done } }
-        .filter { it.second.isNotEmpty() }
-        .maxByOrNull { (_, open) -> open.count { !it.card!!.isKnown } }
-        ?.first
+    /** The unfinished line with the most moves the player doesn't know yet, or null when all are [finished]. */
+    fun nextLine(lines: List<List<Move>>, finished: Set<List<Move>>): List<Move>? = lines
+        .filter { it !in finished }
+        .maxByOrNull { line -> answersIn(line).count { !it.card!!.isKnown } }
 
     // Backup
 
@@ -224,6 +260,9 @@ class Repertoire private constructor(val side: Side, private val moves: Map<Long
     }
 
     companion object {
+        /** Lines are built up to move 12. */
+        const val DEPTH = 24
+
         /** A backup holds the repertoires of both colors. */
         val backup = ListSerializer(Json)
     }

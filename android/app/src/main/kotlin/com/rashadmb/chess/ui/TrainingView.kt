@@ -6,21 +6,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,36 +23,45 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rashadmb.chess.AppModel
+import com.rashadmb.chess.core.Explanation
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.Position
+import com.rashadmb.chess.core.Puzzle
 import com.rashadmb.chess.core.RepertoireMove
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.Square
+import com.rashadmb.chess.core.label
 import com.rashadmb.chess.core.position
 import kotlinx.coroutines.delay
 
-/** Drills some repertoire lines until every move in them has been right once. Unknown moves come first. */
-class TrainingSession(private val model: AppModel, val side: Side, private val lines: List<List<Move>>) {
+/**
+ * Drills repertoire lines from move 1 until each was played to its end without a miss. Lines with unknown moves come
+ * first.
+ */
+class TrainingSession(private val model: AppModel, val side: Side, val lines: List<List<Move>>) {
     sealed interface Phase {
         data object Playing : Phase
         data object Asking : Phase
 
-        /** The answer was wrong; the right move is shown and has to be played. */
-        data class Correcting(val move: Move) : Phase
+        /** [played] was wrong; [move] is shown and has to be played. */
+        data class Correcting(val move: Move, val played: Move) : Phase
         data object Finished : Phase
     }
 
-    /** How many different moves the lines ask for. */
-    val total = model.progress(side, lines).second
+    var finished by mutableStateOf(emptySet<List<Move>>())
+        private set
     var phase by mutableStateOf<Phase>(Phase.Playing)
         private set
     var path by mutableStateOf(emptyList<Move>())
         private set
     var note by mutableStateOf<String?>(null)
+        private set
+
+    /** Why the last answer was wrong, once the engine knows. */
+    var reason by mutableStateOf<String?>(null)
         private set
 
     /** The square of the piece to move, once the player asked for help. */
@@ -72,37 +71,45 @@ class TrainingSession(private val model: AppModel, val side: Side, private val l
         private set
     var wrong by mutableIntStateOf(0)
         private set
-    var done by mutableStateOf(emptySet<String>())
-        private set
 
     private var line = emptyList<Move>()
+    private var isClean = true
+
+    /** Right answers per move in this session. Moves that many lines share are played automatically after a few. */
+    private val answered = HashMap<String, Int>()
 
     val position get() = path.position
 
     private fun answer(move: Move, position: Position): RepertoireMove? =
         model.repertoire(side).answers(position.key).firstOrNull { it.move == move }
 
+    private fun isAsked(item: RepertoireMove) = (answered[item.id] ?: 0) < REPEATS
+
     /** Plays moves by itself up to the next question, and goes on to the next line at the end of one. */
     suspend fun advance() {
         while (phase == Phase.Playing) {
             if (line.isEmpty()) {
-                val next = model.repertoire(side).nextLine(lines, done)
+                val repertoire = model.repertoire(side)
+                // Nothing left to ask in these.
+                finished = finished + lines.filter { repertoire.answersIn(it).none(::isAsked) }
+                val next = repertoire.nextLine(lines, finished)
                 if (next == null) {
                     phase = Phase.Finished
                     return
                 }
                 line = next
                 path = emptyList()
+                isClean = true
             }
             val next = line.getOrNull(path.size)
             if (next == null) {
+                if (isClean) finished = finished + setOf(line)
                 delay(900)
                 line = emptyList()
                 continue
             }
             val item = answer(next, position)
-            if (item != null && item.id !in done) {
-                hint = null
+            if (item != null && isAsked(item)) {
                 phase = Phase.Asking
                 return
             }
@@ -112,61 +119,87 @@ class TrainingSession(private val model: AppModel, val side: Side, private val l
         }
     }
 
+    /** Finds out what is wrong with the last answer. */
+    suspend fun explain() {
+        val correction = phase as? Phase.Correcting ?: return
+        val position = position
+        reason = if (model.cost(correction.played, position) < Puzzle.TOLERANCE) {
+            "${position.san(correction.played)} is playable, but it isn't the line you chose."
+        } else {
+            val better = model.follow(correction.move, position)
+            Explanation(model.follow(correction.played, position), better).problem
+        }
+    }
+
     fun showHint() {
         if (phase == Phase.Asking) hint = line[path.size].from
     }
 
     fun play(move: Move) {
         val position = position
-        val now = phase
-        when (now) {
+        when (val now = phase) {
             is Phase.Correcting -> if (move != now.move) return
             Phase.Asking -> {
                 val expected = line[path.size]
                 val item = answer(move, position)
                 if (item == null) {
-                    model.review(expected, position, side, correct = false)
-                    wrong++
-                    note = "${position.san(move)} isn't your move here. Play ${position.san(expected)}."
-                    phase = Phase.Correcting(expected)
+                    miss(move, expected, position)
                     return
                 }
-                // With a hint the move is done for now, but it doesn't count as known.
+                // With a hint it doesn't count as known.
                 if (hint == null) {
                     model.review(move, position, side, correct = true)
                     right++
+                } else {
+                    isClean = false
                 }
-                done = done + item.id
                 if (move != expected) {
                     note = "${position.san(move)} is in your repertoire too. Now play your other move."
                     return
                 }
+                answered.merge(item.id, 1, Int::plus)
             }
             Phase.Playing, Phase.Finished -> return
         }
         note = null
+        reason = null
         hint = null
         path = path + move
         phase = Phase.Playing
     }
+
+    private fun miss(move: Move, expected: Move, position: Position) {
+        model.review(expected, position, side, correct = false)
+        wrong++
+        isClean = false
+        val name = position.san(move)
+        val right = position.san(expected)
+        // The right move at the wrong time is a matter of move order.
+        val comesLater = (path.size + 2 until line.size step 2).any { line[it] == move }
+        note = if (comesLater) "$name comes later. First play $right." else "$name isn't your move here. Play $right."
+        phase = Phase.Correcting(expected, move)
+    }
+
+    private companion object {
+        const val REPEATS = 2
+    }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrainingView(model: AppModel, session: TrainingSession, onClose: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     BackHandler(onBack = onClose)
-    LaunchedEffect(session, session.phase) { session.advance() }
+    LaunchedEffect(session, session.phase) {
+        session.advance()
+        session.explain()
+    }
     LaunchedEffect(session.right) { if (session.right > 0) haptics.performHapticFeedback(HapticFeedbackType.Confirm) }
     LaunchedEffect(session.wrong) { if (session.wrong > 0) haptics.performHapticFeedback(HapticFeedbackType.Reject) }
 
     val isFinished = session.phase == TrainingSession.Phase.Finished
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-        CenterAlignedTopAppBar(
-            title = { if (!isFinished) Text(session.side.label, style = MaterialTheme.typography.titleMedium) },
-            navigationIcon = { IconButton(onClose) { Icon(Icons.Outlined.Close, "Close") } },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black))
-        if (isFinished) Summary(session, onClose) else Drill(model, session)
+        CloseBar(if (isFinished) "" else session.side.label, onClose)
+        if (isFinished) DoneView(summary(session), onClose) else Drill(model, session)
     }
 }
 
@@ -192,28 +225,20 @@ private fun Drill(model: AppModel, session: TrainingSession) {
                 Modifier.weight(1f), if (correction != null) Palette.loss else Color.White, style = MaterialTheme.typography.titleMedium)
             if (phase == TrainingSession.Phase.Asking) PlainButton("Hint", enabled = session.hint == null, onClick = session::showHint)
         }
+        session.reason?.let { Text(it, Modifier.padding(horizontal = 16.dp), Palette.dim) }
         Spacer(Modifier.weight(1f))
         Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
-            Progress(session.done.size, session.total)
+            Progress(session.finished.size, session.lines.size)
             Row {
-                Text("${session.done.size} of ${counted(session.total, "move")}", Modifier.weight(1f), Palette.dim)
+                Text("${session.finished.size} of ${counted(session.lines.size, "line")}", Modifier.weight(1f), Palette.dim)
                 if (session.wrong > 0) Text("${session.wrong} missed", color = Palette.loss)
             }
         }
     }
 }
 
-@Composable
-private fun Summary(session: TrainingSession, onClose: () -> Unit) = Column(
-    Modifier.fillMaxSize().padding(28.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally
-) {
-    Spacer(Modifier.weight(1f))
-    Icon(Icons.Filled.CheckCircle, null, Modifier.size(64.dp), Palette.brand)
-    Text("Done", style = MaterialTheme.typography.headlineMedium)
-    val moves = counted(session.total, "move")
-    Text(
-        if (session.wrong == 0) "You played all $moves." else "$moves played, ${session.wrong} missed on the way.",
-        color = Palette.dim, textAlign = TextAlign.Center)
-    Spacer(Modifier.weight(1f))
-    ProminentButton("Finish", Modifier.fillMaxWidth(), onClick = onClose)
+private fun summary(session: TrainingSession): String {
+    val lines = counted(session.lines.size, "line")
+    return if (session.wrong == 0) "You played $lines without a mistake."
+    else "$lines finished, ${counted(session.wrong, "move")} missed on the way."
 }

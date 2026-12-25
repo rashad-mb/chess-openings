@@ -135,7 +135,28 @@ class ScreensTest {
         snap("4-play-it-out")
         app.onNodeWithContentDescription("Forward one move").performClick()
         app.onNodeWithContentDescription("Play again").performClick()
+
+        // Solving the position moves the mistake to the practised ones.
+        tap("Practise this position")
+        waitFor(hasText("Find the best move", substring = true))
+        snap("4a-puzzle")
+        val better = app.activity.model.lessons.first { it.main.habit.move.uci == "f6e5" }.main.better.uci
+        square("f6", Side.BLACK)
+        square("e5", Side.BLACK)
+        waitFor(hasText("fxe5 isn't it", substring = true))
+        waitFor(hasText("fxe5 allows", substring = true))
+        snap("4b-puzzle-wrong")
+        tap("Next")
+        square(better.take(2), Side.BLACK)
+        square(better.substring(2, 4), Side.BLACK)
+        waitFor(hasText("is right", substring = true))
+        snap("4c-puzzle-right")
+        tap("Next")
+        waitFor(hasText("Done"))
+        tap("Finish")
         app.onNodeWithContentDescription("Back").performClick()
+        app.onNode(hasScrollAction()).performScrollToNode(hasText("Practised, and not repeated since"))
+        snap("4d-practised")
         tab("Openings")
         snap("5-openings")
 
@@ -153,6 +174,8 @@ class ScreensTest {
         snap("7-no-repertoire")
         tap("Build from my games")
         waitFor(hasText("Browse and add"))
+        // Building goes on to carry the lines to move 12.
+        app.waitUntil(120_000) { app.activity.model.extending == null }
         snap("8-repertoire")
         tap("Browse and add")
         app.onNodeWithContentDescription("Back").performClick()
@@ -167,6 +190,7 @@ class ScreensTest {
         square("h7", Side.BLACK)
         square("h5", Side.BLACK)
         waitFor(hasText("isn't your move here", substring = true))
+        waitFor(hasText("h5 allows", substring = true) or hasText("h5 is playable", substring = true))
         snap("11-training-wrong")
         app.onNodeWithContentDescription("Close").performClick()
 

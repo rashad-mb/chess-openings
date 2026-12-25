@@ -40,7 +40,8 @@ object Engine {
             }
         }
 
-    suspend fun best(position: Position, count: Int) = search(position.fen, count = count)
+    suspend fun best(position: Position, count: Int, carefully: Boolean = false) =
+        search(position.fen, depth = if (carefully) CAREFUL else QUICK, count = count)
 
     /** The next few moves after [move], with best play from both sides. */
     suspend fun follow(move: Move, position: Position): Continuation {

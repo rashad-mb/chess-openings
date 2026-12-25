@@ -11,7 +11,7 @@ import com.rashadmb.chess.ui.App
 import com.rashadmb.chess.ui.AppTheme
 
 class MainActivity : ComponentActivity() {
-    private val model: AppModel by viewModels()
+    val model: AppModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

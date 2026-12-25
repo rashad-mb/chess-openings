@@ -57,10 +57,9 @@ android {
 
 kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_17 } }
 
-/** Copies files shared with the iPhone app into the APK, without their folders. [newName] renames a single file, such as "drawable/new.png". */
+/** Copies files shared with the iPhone app into the APK, without their folders. */
 abstract class CopyShared : DefaultTask() {
     @get:InputFiles abstract val files: ConfigurableFileCollection
-    @get:Input @get:Optional abstract val newName: Property<String>
     @get:OutputDirectory abstract val into: DirectoryProperty
     @get:Inject abstract val fs: FileSystemOperations
 
@@ -68,7 +67,7 @@ abstract class CopyShared : DefaultTask() {
         fs.sync {
             from(files)
             into(into)
-            eachFile { path = newName.getOrElse(name) }
+            eachFile { path = name }
             includeEmptyDirs = false
         }
     }
@@ -78,13 +77,9 @@ val copyAssets = tasks.register<CopyShared>("copyAssets") {
     files.from(File(shared, "Resources/openings.tsv"))
     files.from(fileTree(File(shared, "App/Assets.xcassets")) { include("*.imageset/*.png") })
 }
-val copyIcon = tasks.register<CopyShared>("copyIcon") {
-    files.from(File(shared, "App/Assets.xcassets/AppIcon.appiconset/icon.png"))
-    newName = "drawable-nodpi/ic_app.png"
-}
+
 androidComponents.onVariants {
     it.sources.assets?.addGeneratedSourceDirectory(copyAssets, CopyShared::into)
-    it.sources.res?.addGeneratedSourceDirectory(copyIcon, CopyShared::into)
 }
 
 /** Builds the engine for this computer, so that the tests can use it. */
