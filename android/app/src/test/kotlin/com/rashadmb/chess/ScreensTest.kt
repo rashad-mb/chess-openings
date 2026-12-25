@@ -1,0 +1,181 @@
+package com.rashadmb.chess
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.inspector.WindowInspector
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import com.rashadmb.chess.core.Game
+import com.rashadmb.chess.core.Outcome
+import com.rashadmb.chess.core.Side
+import com.rashadmb.chess.core.parseMoves
+import java.io.File
+import java.time.Instant
+import java.time.YearMonth
+import java.time.ZoneOffset
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.ExternalResource
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Games of a player who doesn't exist. */
+private object MadeUpGames : GameSource {
+    /** The moves, the color, and how often the line was won, drawn and lost. */
+    private class Line(val moves: String, val side: Side, val won: Int, val drawn: Int, val lost: Int)
+
+    private val lines = listOf(
+        Line("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d3 d6 6. O-O O-O 7. Re1 a6", Side.WHITE, 9, 2, 6),
+        Line("1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 d5 5. exd5 Nxd5 6. Nxf7 Kxf7 7. Qf3+ Ke6", Side.WHITE, 6, 0, 4),
+        Line("1. e4 e5 2. Nf3 Nc6 3. Bc4 Nd4 4. Nxe5 Qg5 5. Nxf7 Qxg2 6. Rf1 Qxe4+ 7. Be2 Nf3#", Side.WHITE, 0, 0, 5),
+        Line("1. e4 c5 2. Nf3 d6 3. Bc4 Nf6 4. d3 Nc6 5. O-O g6 6. Ng5 e6", Side.WHITE, 5, 1, 9),
+        Line("1. e4 c5 2. Nf3 Nc6 3. Bc4 e6 4. O-O Nf6 5. e5 d5", Side.WHITE, 3, 0, 5),
+        Line("1. e4 e6 2. d4 d5 3. e5 c5 4. dxc5 Bxc5 5. Nf3 Qb6 6. Be3 Bxe3", Side.WHITE, 2, 1, 7),
+        Line("1. e4 d5 2. exd5 Qxd5 3. Nc3 Qa5 4. d4 Nf6 5. Nf3 Bf5", Side.WHITE, 7, 1, 2),
+        Line("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 dxc6 5. Nxe5 Qd4", Side.BLACK, 6, 1, 5),
+        Line("1. e4 e5 2. Nf3 f6 3. Nxe5 fxe5 4. Qh5+ Ke7", Side.BLACK, 1, 0, 6),
+        Line("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O Nf6 5. d3 d6", Side.BLACK, 8, 2, 7),
+        Line("1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Nbd7 5. cxd5 exd5 6. Nxd5 Nxd5", Side.BLACK, 7, 1, 1),
+        Line("1. d4 d5 2. Bf4 Nf6 3. e3 Bf5 4. c4 e6 5. Qb3 b6 6. Nc3 Bd6", Side.BLACK, 3, 2, 8),
+        Line("1. d4 d5 2. Nf3 Nf6 3. Bf4 Bf5 4. e3 e6 5. Bd3 Bxd3", Side.BLACK, 6, 1, 3))
+
+    private val today = YearMonth.now(ZoneOffset.UTC)
+
+    override suspend fun months(player: String) = listOf(Month(today.year, today.monthValue))
+
+    override suspend fun games(player: String, month: Month): List<Game> {
+        var time = Instant.now().epochSecond - 9_000_000
+        return lines.flatMap { line ->
+            val outcomes = List(line.won) { Outcome.WIN } + List(line.drawn) { Outcome.DRAW } + List(line.lost) { Outcome.LOSS }
+            outcomes.map { outcome ->
+                time += 40_000
+                Game("https://www.chess.com/game/live/$time", time, "blitz", line.side, outcome, "opponent", parseMoves(line.moves, Game.PLIES))
+            }
+        }
+    }
+}
+
+/** Goes through every screen with the real engine, and saves a picture of each in build/screenshots. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-420dpi")
+class ScreensTest {
+    val app = createAndroidComposeRule<MainActivity>()
+
+    @get:Rule
+    val rules: RuleChain = RuleChain.outerRule(object : ExternalResource() {
+        override fun before() {
+            AppModel.source = MadeUpGames
+        }
+    }).around(app)
+
+    private val folder = File(System.getProperty("screenshots")!!)
+
+    @Before fun prepare() {
+        folder.mkdirs()
+    }
+
+    private fun snap(name: String) {
+        app.waitForIdle()
+        val screen = app.activity.window.decorView
+        val image = Bitmap.createBitmap(screen.width, screen.height, Bitmap.Config.ARGB_8888)
+        app.runOnUiThread {
+            // Menus and sheets are windows of their own.
+            for (view in WindowInspector.getGlobalWindowViews()) {
+                val at = IntArray(2).also(view::getLocationOnScreen)
+                Canvas(image).apply { translate(at[0].toFloat(), at[1].toFloat()) }.let(view::draw)
+            }
+        }
+        File(folder, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun waitFor(matcher: SemanticsMatcher) = try {
+        app.waitUntil(30_000) { app.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+    } catch (e: ComposeTimeoutException) {
+        snap("failed")
+        throw AssertionError("Never saw ${matcher.description}", e)
+    }
+
+    private fun tap(text: String, substring: Boolean = false) {
+        waitFor(hasText(text, substring))
+        app.onAllNodesWithText(text, substring).onFirst().performClick()
+    }
+
+    private fun tab(name: String) {
+        app.onNode(hasText(name) and hasClickAction() and isSelectable()).performClick()
+    }
+
+    private fun square(name: String, side: Side) {
+        val x = if (side == Side.WHITE) name[0] - 'a' else 'h' - name[0]
+        val y = if (side == Side.WHITE) '8' - name[1] else name[1] - '1'
+        app.onNode(hasContentDescription("Board", substring = true)).performTouchInput {
+            click(Offset((x + 0.5f) * width / 8, (y + 0.5f) * height / 8))
+        }
+        app.waitForIdle()
+    }
+
+    @Test fun walkthrough() {
+        snap("1-sign-in")
+        app.onNode(hasSetTextAction()).performTextInput("someone")
+        tap("Load my games")
+
+        // Mistakes: 3... fxe5 in the Damiano Defense gets the king chased around.
+        waitFor(hasText("Costliest first", substring = true))
+        waitFor(hasText("fxe5"))
+        snap("2-mistakes")
+        tap("fxe5")
+        waitFor(hasText("Play ", substring = true))
+        snap("3-mistake")
+        tap("After fxe5")
+        waitFor(hasText("Compared with the better move", substring = true))
+        app.mainClock.advanceTimeBy(4_000)
+        snap("4-play-it-out")
+        app.onNodeWithContentDescription("Forward one move").performClick()
+        app.onNodeWithContentDescription("Play again").performClick()
+        app.onNodeWithContentDescription("Back").performClick()
+        tab("Openings")
+        snap("5-openings")
+
+        tab("Tree")
+        square("e2", Side.WHITE)
+        square("e4", Side.WHITE)
+        waitFor(hasText("e5"))
+        tap("e5")
+        waitFor(hasContentDescription("1. e4"))
+        app.waitUntil(20_000) { app.onAllNodes(hasText("+", substring = true)).fetchSemanticsNodes().size > 1 }
+        snap("6-tree")
+
+        tab("Repertoire")
+        tab("Black")
+        snap("7-no-repertoire")
+        tap("Build from my games")
+        waitFor(hasText("Browse and add"))
+        snap("8-repertoire")
+        tap("Browse and add")
+        app.onNodeWithContentDescription("Back").performClick()
+
+        tab("Train")
+        tab("Black")
+        snap("9-train")
+        tap("All Black openings")
+        waitFor(hasText("Your move"))
+        app.onNodeWithText("Hint").performClick()
+        snap("10-training")
+        square("h7", Side.BLACK)
+        square("h5", Side.BLACK)
+        waitFor(hasText("isn't your move here", substring = true))
+        snap("11-training-wrong")
+        app.onNodeWithContentDescription("Close").performClick()
+
+        app.onNode(hasText("Mistakes") and isSelectable()).performClick()
+        app.onNodeWithContentDescription("Filter").performClick()
+        snap("12-filter")
+        tap("Last 3 months")
+        app.onNodeWithContentDescription("Account").performClick()
+        waitFor(hasText("Export repertoire"))
+        snap("13-account")
+    }
+}
