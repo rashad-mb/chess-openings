@@ -41,29 +41,6 @@ object PlayOn {
     }
 }
 
-/**
- * Where the player's games stop being familiar: the longest starts that at least two games share. For playing on
- * without a repertoire. Latest games first.
- */
-fun GameTree.familiarLines(limit: Int = 40): List<List<Move>> {
-    val result = ArrayList<List<Move>>()
-    val seen = HashSet<Long>()
-    for (game in games.asReversed()) {
-        if (result.size == limit) break
-        var position = Position.START
-        var familiar = 0
-        var last = position.key
-        for ((ply, move) in game.moves.take(Mistake.PLIES).withIndex()) {
-            position = position.after(move)
-            if ((this[position.key]?.tally?.total ?: 0) < 2) break
-            familiar = ply + 1
-            last = position.key
-        }
-        if (familiar >= 6 && seen.add(last)) result.add(game.moves.take(familiar))
-    }
-    return result
-}
-
 /** Reads the UCI notation of Lichess, which writes castling as the king taking its own rook. */
 fun Position.lichessMove(uci: String): Move? {
     val move = Move.of(uci) ?: return null

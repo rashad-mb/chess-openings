@@ -8,13 +8,13 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.AtomicFile
 import android.util.Log
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.rashadmb.chess.core.Candidate
 import com.rashadmb.chess.core.Continuation
 import com.rashadmb.chess.core.Game
 import com.rashadmb.chess.core.GameReview
@@ -33,13 +33,16 @@ import com.rashadmb.chess.core.Repertoire
 import com.rashadmb.chess.core.ScoredMove
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.Verdict
-import com.rashadmb.chess.core.familiarLines
+import com.rashadmb.chess.core.Fix
+import com.rashadmb.chess.core.OpeningPlan
+import com.rashadmb.chess.core.answerPuzzles
+import com.rashadmb.chess.core.frequentPositions
+import com.rashadmb.chess.core.linesToPlay
 import com.rashadmb.chess.core.habits
 import com.rashadmb.chess.core.mistakes
 import com.rashadmb.chess.core.ownMoves
 import com.rashadmb.chess.core.position
-import com.rashadmb.chess.core.puzzleCandidates
-import com.rashadmb.chess.core.weakOpenings
+import com.rashadmb.chess.core.openingResults
 import java.io.File
 import java.io.IOException
 import java.time.Instant
@@ -53,9 +56,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
-import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
@@ -102,8 +103,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var lessons by mutableStateOf(emptyList<Lesson>())
         private set
 
-    /** Positions from the player's games, found in the background. */
-    private var foundPuzzles by mutableStateOf(emptyList<Puzzle>())
     var puzzleRecords by mutableStateOf(emptyMap<String, PuzzleRecord>())
         private set
 
@@ -113,9 +112,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Set while lines are being made longer. */
     var extending by mutableStateOf<Extension?>(null)
         private set
-    var weakOpenings by mutableStateOf(emptyList<OpeningResult>())
-        private set
-
     /** The latest games, as far as they have been looked at. */
     var reviews by mutableStateOf(emptyList<GameReview>())
         private set
@@ -139,19 +135,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     var book by mutableStateOf(OpeningBook(""))
         private set
-    private var habits: Map<Side, List<Habit>> = emptyMap()
+    private var habits by mutableStateOf(emptyMap<Side, List<Habit>>())
+    private var results by mutableStateOf(emptyMap<Side, List<OpeningResult>>())
+
+    /** The best replies to moves that the repertoire has no answer to, by position. */
+    private var answers by mutableStateOf(emptyMap<String, Move>())
+
+    private val plans = Side.entries.associateWith { side -> derivedStateOf { makePlans(side) } }
+    private val answerPuzzles = Side.entries.associateWith { side ->
+        derivedStateOf { answerPuzzles(habits[side].orEmpty(), verdicts, repertoire(side)) }
+    }
 
     /** Verdict keys of the player's own moves, for each game. */
     private var steps: Map<String, List<String>> = emptyMap()
     private var verdicts by mutableStateOf(emptyMap<String, Verdict>())
     private val suggestions = HashMap<String, List<ScoredMove>>()
     private val continuations = HashMap<String, Continuation>()
-
-    /** Positions that were already looked at for puzzles. */
-    private var searchedForPuzzles = emptySet<String>()
-
-    /** How many positions were looked at for puzzles since the app started. */
-    private val puzzleSearches = HashMap<Side, Int>()
 
     /** Downloaded games that aren't in the trees yet. */
     private var hasUnshownGames = false
@@ -170,17 +169,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             object {
                 val archive = store.load("games", GameArchive.serializer())
                 val verdicts = store.load("verdicts", verdictMap)
-                val puzzles = store.load("puzzles", puzzleList)
+                val answers = store.load("answers", moveMap)
                 val records = store.load("puzzle-records", recordMap)
-                val searched = store.load("puzzles-searched", idSet)
                 val book = OpeningBook(app.assets.open("openings.tsv").bufferedReader().use { it.readText() })
             }
         }
         archive = saved.archive ?: archive
         verdicts = saved.verdicts ?: verdicts
-        foundPuzzles = saved.puzzles ?: foundPuzzles
+        answers = saved.answers ?: answers
         puzzleRecords = saved.records ?: puzzleRecords
-        searchedForPuzzles = saved.searched ?: searchedForPuzzles
         book = saved.book
         refresh()
     }
@@ -219,10 +216,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             loading.join()
             archive = GameArchive()
             store.save("games", GameArchive.serializer(), archive)
-            foundPuzzles = emptyList()
-            searchedForPuzzles = emptySet()
-            puzzleSearches.clear()
-            savePuzzles()
             refresh()
             sync()
         }
@@ -291,7 +284,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val timeClass = timeClass
         val book = book
         refreshJob = viewModelScope.launch {
-            val weak = ArrayList<OpeningResult>()
+            val results = HashMap<Side, List<OpeningResult>>()
             val keys = HashMap<String, List<String>>()
             val found = withContext(Dispatchers.Default) {
                 val shown = archive.games.filter { it.date >= start && (timeClass == null || it.timeClass == timeClass) }
@@ -300,13 +293,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     val tree = GameTree(side, shown)
                     // With few games, a single occurrence is all there is to go on.
                     val isSmall = tree.games.size < 30
-                    weak += tree.weakOpenings(book, if (isSmall) 2 else 5)
+                    results[side] = tree.openingResults(book)
                     tree to tree.habits(if (isSmall) 1 else 2).take(300)
                 }
             }
             trees = found.mapValues { it.value.first }
             habits = found.mapValues { it.value.second }
-            weakOpenings = weak.sortedByDescending { it.pointsLost }
+            this@AppModel.results = results
             steps = keys
             isReady = true
             updateMistakes()
@@ -316,7 +309,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             reviewGames(5)
             checkHabits()
             reviewGames(REVIEWED_GAMES)
-            findPuzzles()
+            findAnswers()
             // Missed chances are rare, so more games are searched for them once everything else is done.
             reviewGames(SEARCHED_GAMES)
         }
@@ -415,16 +408,38 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         while (openRequests > 0) delay(100)
     }
 
-    // Puzzles
+    // Openings and puzzles
 
-    /** Puzzles from the player's mistakes, and from positions of the openings they play most. */
-    fun puzzles(side: Side): List<Puzzle> {
-        // Leaving the repertoire with a good move isn't wrong, so it makes no puzzle.
-        val own = lessons.filter { it.side == side }.flatMap { it.mistakes }
-            .filter { !isPlayable(it.habit.move, it.habit.position) }.map { Puzzle(it) }
-        val known = own.mapTo(HashSet()) { it.id }
-        return own + foundPuzzles.filter { it.side == side && it.id !in known }
+    /** Every opening with one color, those with the most to gain first. */
+    fun plans(side: Side): List<OpeningPlan> = plans.getValue(side).value
+
+    private fun makePlans(side: Side): List<OpeningPlan> {
+        // Leaving the repertoire with a good move isn't a mistake.
+        val own = lessons.filter { it.side == side }.mapNotNull { lesson ->
+            lesson.mistakes.filter { !isPlayable(it.habit.move, it.habit.position) }
+                .ifEmpty { null }?.let { lesson.copy(mistakes = it) }
+        }
+        val fixes = Fix.find(own, chances.filter { it.side == side }, gaps(side), answers, puzzleRecords, book)
+        return OpeningPlan.all(side, results[side].orEmpty(), fixes, openings(side).associate { it.name to it.lines })
     }
+
+    private fun gaps(side: Side) = repertoire(side).gaps(tree(side), commonGames(side))
+
+    /** Finds the best replies to common moves that the repertoire has no answer to. */
+    private suspend fun findAnswers() {
+        for (side in Side.entries) {
+            val open = gaps(side).filter { it.tally.score < 0.5 }.map { it.path.position }.filter { it.epd !in answers }
+            for (position in open.take(20)) {
+                letScreensGoFirst()
+                val best = inBackground { Engine.best(position, 1, true) }.firstOrNull() ?: continue
+                answers = answers + (position.epd to best.move)
+                store.save("answers", moveMap, answers)
+            }
+        }
+    }
+
+    /** Positions the player often gets, to find their answer in. */
+    fun puzzles(side: Side): List<Puzzle> = answerPuzzles.getValue(side).value
 
     fun reviewPuzzle(puzzle: Puzzle, correct: Boolean) {
         val record = puzzleRecords[puzzle.id] ?: PuzzleRecord()
@@ -432,46 +447,41 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         store.save("puzzle-records", recordMap, puzzleRecords)
     }
 
-    private fun savePuzzles() {
-        store.save("puzzles", puzzleList, foundPuzzles)
-        store.save("puzzles-searched", idSet, searchedForPuzzles)
+    /** Puts a move that fixes a mistake into the repertoire, with the way there, unless it has other answers already. */
+    fun keep(move: Move, puzzle: Puzzle): Boolean {
+        val repertoire = repertoire(puzzle.side)
+        if (repertoire.isEmpty || repertoire.answers(puzzle.position.key).isNotEmpty() || !repertoire.agrees(puzzle.path)) return false
+        add(puzzle.path + move, puzzle.side)
+        return true
     }
 
-    /**
-     * Keeps a small stock of new puzzles for both colors. Each start of the app only looks at some positions, because
-     * most of them make no puzzle and the engine is what warms up the phone.
-     */
-    private suspend fun findPuzzles() {
-        fun isStocked(side: Side) = (puzzleSearches[side] ?: 0) >= 60 ||
-            foundPuzzles.count { it.side == side && it.id !in puzzleRecords } >= 15
-        if (Side.entries.all(::isStocked)) return
-        val trees = trees
-        val book = book
-        val candidates = withContext(Dispatchers.Default) { trees.mapValues { it.value.puzzleCandidates(book) } }
-        for ((side, positions) in candidates) {
-            for (candidate in positions) {
-                if (candidate.position.epd in searchedForPuzzles) continue
-                if (isStocked(side)) break
-                letScreensGoFirst()
-                val puzzle = inBackground { makePuzzle(candidate, side) }
-                val searched = puzzleSearches.merge(side, 1, Int::plus)!!
-                searchedForPuzzles = searchedForPuzzles + candidate.position.epd
-                if (puzzle != null) foundPuzzles = foundPuzzles + puzzle
-                if (puzzle != null || searched % 20 == 0) savePuzzles()
-            }
+    /** A few lines of an opening to play next. */
+    fun linesToPlay(side: Side, opening: String, through: Set<Long>): List<List<Move>> {
+        val lines = openings(side).firstOrNull { it.name == opening }?.lines ?: return emptyList()
+        return repertoire(side).linesToPlay(lines, tree(side), through)
+    }
+
+    /** How often the player has made the mistake of this game, in this and all other games. */
+    fun repeats(review: GameReview): Int {
+        val slip = review.slip ?: return 0
+        val lesson = lessons.firstOrNull { lesson ->
+            lesson.side == review.side && lesson.mistakes.any { it.habit.move == slip.move && it.habit.position.epd == slip.position.epd }
         }
-        savePuzzles()
+        return lesson?.tally?.total
+            ?: tree(review.side)[slip.position.key]?.branches?.firstOrNull { it.move == slip.move }?.tally?.total ?: 1
     }
 
-    private suspend fun makePuzzle(candidate: Candidate, side: Side): Puzzle? {
-        // The quick search drops most positions; the careful one confirms the rest.
-        val best = listOf(false, true).map { carefully ->
-            val found = Engine.best(candidate.position, 2, carefully)
-            val first = found.firstOrNull() ?: return null
-            if (!Puzzle.isInstructive(first.move, first.score, found.getOrNull(1)?.score, candidate.path.lastOrNull())) return null
-            first.move
-        }.last()
-        return Puzzle(side, candidate.path, best, candidate.played.takeIf { it != best }, candidate.games)
+    /** White's winning chance after some moves, in percent. */
+    suspend fun whiteChance(path: List<Move>): Double? {
+        val position = path.position
+        val mover = if (position.legalMoves().isEmpty()) {
+            if (position.isCheck) 0.0 else 50.0
+        } else {
+            val known = path.lastOrNull()?.let { verdicts[Verdict.id(it, path.dropLast(1).position)] }
+            if (known != null) 100 - Verdict.winChance(known.playedScore)
+            else Verdict.winChance(suggest(position).firstOrNull()?.score ?: return null)
+        }
+        return if (position.turn == Side.WHITE) mover else 100 - mover
     }
 
     // Engine
@@ -592,15 +602,24 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Places to play on from: where the repertoire's lines end, or where the player's games stop being familiar. */
     fun playOnStarts(side: Side): Map<String, List<List<Move>>> = repertoire(side).lines().filter { it.size >= 6 }
-        .ifEmpty { tree(side).familiarLines() }
+        .ifEmpty { frequentPositions(side) }
         .filter { it.position.legalMoves().isNotEmpty() }
         .groupBy { book.name(it)?.family ?: "Other" }
 
-    /** The player's own moves in some lines: how many they got right last time, and how many there are. */
-    fun progress(side: Side, lines: List<List<Move>>): Pair<Int, Int> {
-        val items = lines.flatMapTo(HashSet()) { repertoire(side).answersIn(it) }
-        return items.count { it.card!!.isKnown } to items.size
-    }
+    /** Without those that only a mistake of the player leads to. */
+    private fun frequentPositions(side: Side) = tree(side).frequentPositions(limit = 80).filter { path ->
+        var position = Position.START
+        path.all { move ->
+            val isFine = position.turn != side || isPlayable(move, position)
+            position = position.after(move)
+            isFine
+        }
+    }.take(40)
+
+    /** Positions to play on from, whatever the repertoire says. */
+    fun frequentStarts(side: Side): Map<String, List<List<Move>>> = frequentPositions(side)
+        .filter { it.position.legalMoves().isNotEmpty() }
+        .groupBy { book.name(it)?.family ?: "Other" }
 
     fun review(move: Move, position: Position, side: Side, correct: Boolean) =
         edit(side) { it.reviewed(move, position.key, correct) }
@@ -640,9 +659,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         private const val REVIEWED_GAMES = 20
         private const val SEARCHED_GAMES = 100
         private val verdictMap = MapSerializer(String.serializer(), Verdict.serializer())
-        private val puzzleList = ListSerializer(Puzzle.serializer())
+        private val moveMap = MapSerializer(String.serializer(), Move.serializer())
         private val recordMap = MapSerializer(String.serializer(), PuzzleRecord.serializer())
-        private val idSet = SetSerializer(String.serializer())
 
         /** Tests put their own games here. */
         internal var source: GameSource = ChessCom

@@ -54,9 +54,10 @@ import kotlinx.coroutines.launch
 
 /**
  * Plays on against the engine from where a prepared line ends. A serious mistake stops the game, is explained, and can
- * be taken back. [starts] holds the lines to start from, by opening.
+ * be taken back. [starts] holds the lines to start from, by opening. [isFrequent] when these are positions from games
+ * rather than the ends of lines.
  */
-class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map<String, List<List<Move>>>) {
+class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map<String, List<List<Move>>>, val isFrequent: Boolean = false) {
     sealed interface Phase {
         /** The opponent is about to move. */
         data object Replying : Phase
@@ -213,7 +214,7 @@ class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map
 }
 
 @Composable
-fun PlayOnView(model: AppModel, session: PlayOnSession, onClose: () -> Unit) {
+fun PlayOnView(model: AppModel, session: PlayOnSession, course: Course?, onClose: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val phase = session.phase
     BackHandler(onBack = onClose)
@@ -222,10 +223,12 @@ fun PlayOnView(model: AppModel, session: PlayOnSession, onClose: () -> Unit) {
     LaunchedEffect(session.slips.size) { if (session.slips.isNotEmpty()) haptics.performHapticFeedback(HapticFeedbackType.Reject) }
 
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-        CloseBar("Play on", onClose) { if (session.starts.size > 1) OpeningMenu(session) }
+        CloseBar(onClose, { if (session.starts.size > 1) OpeningMenu(session) }) {
+            if (course != null) StepBar(Step.PLAY_ON) else Text("Play on", style = MaterialTheme.typography.titleMedium)
+        }
         when (phase) {
             is PlayOnSession.Phase.Stopped -> key(session.slips.size) { Stopped(model, session, phase.slip) }
-            PlayOnSession.Phase.Finished -> Result(session)
+            PlayOnSession.Phase.Finished -> Result(session, course, onClose)
             else -> Game(model, session)
         }
     }
@@ -269,7 +272,7 @@ private fun Game(model: AppModel, session: PlayOnSession) {
             when (phase) {
                 PlayOnSession.Phase.Asking -> {
                     Text(
-                        if (session.isFresh) "Your line ends here. What now?" else "Your move", Modifier.weight(1f),
+                        if (!session.isFresh) "Your move" else if (session.isFrequent) "You often get here. What now?" else "Your line ends here. What now?", Modifier.weight(1f),
                         style = MaterialTheme.typography.titleMedium)
                     PlainButton("Hint", enabled = session.hint == null) { scope.launch { session.showHint() } }
                 }
@@ -299,7 +302,7 @@ private fun Stopped(model: AppModel, session: PlayOnSession, slip: PlayOnSession
 }
 
 @Composable
-private fun Result(session: PlayOnSession) = Column(Modifier.fillMaxSize()) {
+private fun Result(session: PlayOnSession, course: Course?, onClose: () -> Unit) = Column(Modifier.fillMaxSize()) {
     Column(
         Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 16.dp),
         Arrangement.spacedBy(16.dp),
@@ -313,7 +316,12 @@ private fun Result(session: PlayOnSession) = Column(Modifier.fillMaxSize()) {
         Slips("What was playable, but not best", session.inaccuracies, session.side)
     }
     Column(Modifier.padding(16.dp, 8.dp), Arrangement.spacedBy(8.dp)) {
-        ProminentButton("Next position", Modifier.fillMaxWidth(), onClick = session::newGame)
+        if (course != null) {
+            ProminentButton("Finish ${course.name}", Modifier.fillMaxWidth(), onClick = onClose)
+            PlainButton("Next position", Modifier.fillMaxWidth(), onClick = session::newGame)
+        } else {
+            ProminentButton("Next position", Modifier.fillMaxWidth(), onClick = session::newGame)
+        }
         PlainButton("Play this one again", Modifier.fillMaxWidth(), onClick = session::replay)
     }
 }

@@ -172,10 +172,14 @@ private fun Filter(model: AppModel) {
 }
 
 /** For a screen that covers everything else. */
+@Composable
+fun CloseBar(title: String, onClose: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) =
+    CloseBar(onClose, actions) { Text(title, style = MaterialTheme.typography.titleMedium) }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CloseBar(title: String, onClose: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) = CenterAlignedTopAppBar(
-    title = { Text(title, style = MaterialTheme.typography.titleMedium) },
+fun CloseBar(onClose: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, title: @Composable () -> Unit) = CenterAlignedTopAppBar(
+    title = title,
     navigationIcon = { IconButton(onClose) { Icon(Icons.Outlined.Close, "Close") } },
     actions = actions,
     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black))

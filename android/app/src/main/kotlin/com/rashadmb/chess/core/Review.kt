@@ -23,6 +23,8 @@ data class GameReview(
     val opening: String,
     /** The first move that really hurt. Null if there was none. */
     val slip: Slip?,
+    /** White's winning chance after the slip, or where the opening ends without one. In percent. */
+    val whiteChance: Double,
 ) {
     data class Slip(val path: List<Move>, val position: Position, val move: Move, val verdict: Verdict)
 
@@ -43,14 +45,17 @@ data class GameReview(
         /** Null while some of the moves before the first slip haven't been judged. */
         fun of(game: Game, book: OpeningBook, verdicts: Map<String, Verdict>): GameReview? {
             var slip: Slip? = null
+            var chance = 50.0
             for (item in game.ownMoves) {
                 val verdict = verdicts[item.id] ?: return null
+                val own = Verdict.winChance(verdict.playedScore)
+                chance = if (game.side == Side.WHITE) own else 100 - own
                 if (isSlip(item.move, verdict)) {
                     slip = Slip(game.moves.take(item.ply), item.position, item.move, verdict)
                     break
                 }
             }
-            return GameReview(game, book.name(game.moves)?.family ?: "Opening", slip)
+            return GameReview(game, book.name(game.moves)?.family ?: "Opening", slip, chance)
         }
     }
 }
@@ -70,7 +75,7 @@ data class MissedChance(
     val latest: Long,
 ) {
     val id = Verdict.id(move, position)
-    private val weight get() = games.size * verdict.cost
+    val weight get() = games.size * verdict.cost
 
     /** Learned once the position was solved after the last time the chance was missed. */
     fun isLearned(records: Map<String, PuzzleRecord>): Boolean {

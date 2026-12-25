@@ -100,14 +100,10 @@ data class OpeningResult(
     /** Shortest way into the opening. */
     val path: List<Move>,
 ) {
-    val id get() = "$side$name"
-
-    /** Points lost compared with scoring 50%. */
-    val pointsLost get() = (0.5 - tally.score) * tally.total
 }
 
-/** Openings with a score under 50%, those that cost the most points first. */
-fun GameTree.weakOpenings(book: OpeningBook, minimum: Int): List<OpeningResult> {
+/** How the player does in each opening family, most played first. */
+fun GameTree.openingResults(book: OpeningBook): List<OpeningResult> {
     val found = HashMap<String, OpeningResult>()
     for (game in games) {
         var position = Position.START
@@ -125,6 +121,5 @@ fun GameTree.weakOpenings(book: OpeningBook, minimum: Int): List<OpeningResult> 
         found[name] = item.copy(tally = item.tally + game.outcome, path = if (path.size < item.path.size) path else item.path)
     }
     return found.values
-        .filter { it.tally.total >= minimum && it.pointsLost > 0 }
-        .sortedWith(compareByDescending<OpeningResult> { it.pointsLost }.thenBy { it.name })
+        .sortedWith(compareByDescending<OpeningResult> { it.tally.total }.thenBy { it.name })
 }

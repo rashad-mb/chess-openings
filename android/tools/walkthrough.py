@@ -82,17 +82,18 @@ adb("shell", "input", "text", username)
 adb("shell", "input", "keyevent", "KEYCODE_ENTER")
 
 # The connection of an emulator that has just started isn't always there yet.
+HOME = "^(Work on this next|Keep it fresh)$"
 for _ in range(5):
-    wait("Costliest first|No repeated mistakes|more move|^Try again$", 600)
+    wait(f"{HOME}|^Try again$", 600)
     if not any(text == "Try again" for text, _ in nodes()):
         break
     print(adb("logcat", "-d", "-s", "ChessCom").decode())
     time.sleep(15)
     tap("^Try again$")
-wait("Costliest first|No repeated mistakes|more move", 600)
+wait(HOME, 600)
 tap("^Filter$")
 tap("^All games$")
-wait("^(Once|\\d+ times).*, scoring", 900)
+wait("^(One|Two|Three) mistakes? costs? you the most", 900)
 # Checking the other moves must run at low priority, or it heats up the phone.
 for _ in range(30):
     threads = adb("shell", f"ps -T -p $(pidof {APP}) -o TID,NI,CMD").decode()
@@ -101,39 +102,78 @@ for _ in range(30):
     time.sleep(1)
 else:
     sys.exit(f"The engine doesn't run at low priority:\n{threads}")
-snap("2-mistakes")
-tap("^(Once|\\d+ times).*, scoring")
-wait("^Play .*, not ")
-snap("3-mistake")
-tap("^After ")
-wait("Compared with the|worse off|is playable|checkmated|can't castle", 120)
+snap("2-openings")
+
+# The latest games.
+tap("^Games$")
+tap("^(Won|Lost|Drew) against ", 600)
+wait("^chess.com$")
 time.sleep(5)
-snap("4-play-it-out")
-tap("^Practise ")
-wait("^Find the best move for ")
+snap("3-game")
+tap("^Back$")
+snap("3a-games")
+tap("^Clean$")
+time.sleep(1)
+snap("3b-clean")
+
+# The other steps need every move to be checked.
+tap("^Openings$")
+for _ in range(180):
+    if not any("Checking" in text for text, _ in nodes()):
+        break
+    time.sleep(10)
+tap("^Start$")
+wait("^Fix your mistakes$")
+snap("4-opening")
+tap("^Fix your mistakes$")
+wait("^Your move$")
+snap("5-fix")
 tap("^Hint$")
-snap("5-puzzle")
+tap("^Show me$")
+wait("^Play ")
+time.sleep(5)
+snap("5a-answer")
+tap("^Close$")
+tap("^Play your lines?$")
+wait("^Your move$", 60)
+snap("6-line")
+tap("^Close$")
+
+# Building the lines carries them on to move 12, so nothing is left to extend.
+tap("^More$")
+tap("^Edit lines$")
+wait("^Your lines$")
+for _ in range(60):
+    if not any("Extending" in text for text, _ in nodes()):
+        break
+    time.sleep(5)
+if any(re.search("^Extend .* to move 12", text) for text, _ in nodes()):
+    snap("failed")
+    sys.exit("Some lines still stop early.")
+snap("7-lines")
+tap("^Back$")
+tap("^Play on$")
+wait("^(Your line ends here. What now\\?|Your move)$", 60)
+tap("^Hint$")
+time.sleep(5)
+snap("8-play-on")
 tap("^Close$")
 tap("^Back$")
 
-# What the lists and the latest games say.
-scroll_to("^Weak openings$")
-snap("5a-findings")
-tap("^Weak openings$")
-wait("^Below 50%")
-snap("5b-weak-openings")
-tap("^Back$")
-tap("^Games$")
-tap("^(Won|Lost|Drew) against ", 600)
-wait("^Game on chess.com$")
-snap("5c-game")
-tap("^Back$")
+tap("^Puzzles$")
+wait("^Answer the move$")
+snap("9-puzzles")
+tap("^Start$")
+wait("^(White|Black) played |^Your first move$")
+snap("9a-answer")
+tap("^Close$")
 
 # Lichess has to know some of the positions, or its evaluations don't arrive.
+tap("^Openings$")
 tap("^Account$")
 wait("^Found on Lichess$")
 found = next(text for text, _ in nodes() if re.search(r"^\d+ of [\d,.]+ positions?$", text))
-snap("5d-account")
+snap("9b-account")
 if found.startswith("0 "):
     sys.exit(f"Nothing came from Lichess: {found}")
 print(f"Found on Lichess: {found}")
@@ -145,45 +185,14 @@ tap_square("e2")
 tap_square("e4")
 wait("^1. e4$")
 time.sleep(5)
-snap("6-tree")
+snap("10-tree")
 
-tap("^Repertoire$")
-wait("^Build from my games$")
-# The button only works once the engine has checked every move.
-for _ in range(180):
-    if not any("Ready when" in text for text, _ in nodes()):
-        break
-    time.sleep(10)
-tap("^Build from my games$")
-wait("^Browse and add$")
-snap("7-repertoire")
-tap("^Train$")
-wait("^All White openings$", 300)
-# Building the repertoire carries its lines on to move 12, so nothing is left to extend.
-for _ in range(60):
-    if not any("Extending" in text for text, _ in nodes()):
-        break
-    time.sleep(5)
-if any(re.search("^Extend .* to move 12", text) for text, _ in nodes()):
-    snap("failed")
-    sys.exit("Some lines still stop early.")
-snap("8-train")
-tap("^All White openings$")
-wait("^Your move$")
-snap("9-training")
-
-tap("^Close$")
-tap("^Play on$")
-wait("^(Your line ends here. What now\\?|Your move)$", 60)
-tap("^Hint$")
-time.sleep(5)
-snap("10-play-on")
-tap("^Close$")
-
-# Saved games and the repertoire survive a restart.
+# Saved games and lines survive a restart.
 adb("shell", "am", "force-stop", APP)
 adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
-wait("Costliest first|No repeated mistakes|more move", 60)
-tap("^Repertoire$")
-wait("^Browse and add$")
+wait(HOME, 60)
+tap("^Start$")
+tap("^More$")
+tap("^Edit lines$")
+wait("^Your lines$")
 print("The walkthrough went well.")

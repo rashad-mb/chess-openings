@@ -18,6 +18,9 @@ import com.rashadmb.chess.core.parseMoves
 import com.rashadmb.chess.core.position
 import com.rashadmb.chess.core.squareName
 import com.rashadmb.chess.ui.PlayOnSession
+import com.rashadmb.chess.ui.PuzzleSession
+import com.rashadmb.chess.ui.Step
+import com.rashadmb.chess.ui.TrainingSession
 import java.io.File
 import java.time.Duration
 import java.time.Instant
@@ -70,7 +73,10 @@ private object MadeUpGames : GameSource {
         return lines.flatMap { line ->
             val outcomes = List(line.won) { Outcome.WIN } + List(line.drawn) { Outcome.DRAW } + List(line.lost) { Outcome.LOSS }
             outcomes.map { line to it }
-        }.shuffled(Random(1)).map { (line, outcome) ->
+        }.shuffled(Random(1)).let { all ->
+            // The latest games have a mistake that happened before.
+            all + all.filter { it.first.moves.startsWith("1. e4 e5 2. Nf3 f6") }.take(2)
+        }.map { (line, outcome) ->
             time += 40_000
             val moves = parseMoves(line.moves, Game.PLIES)
             Game("https://www.chess.com/game/live/$time", time, "blitz", line.side, outcome, "opponent", moves)
@@ -141,6 +147,16 @@ class ScreensTest {
         app.onNode(hasText(name) and hasClickAction() and isSelectable()).performClick()
     }
 
+    private fun openPlan(name: String) {
+        if (app.onAllNodesWithText(name).fetchSemanticsNodes().isEmpty()) {
+            scrollTo("All Black openings")
+            tap("All Black openings")
+            scrollTo(name)
+        }
+        tap(name)
+        waitFor(hasText("Fix your mistakes"))
+    }
+
     private fun square(name: String, side: Side) {
         val x = if (side == Side.WHITE) name[0] - 'a' else 'h' - name[0]
         val y = if (side == Side.WHITE) '8' - name[1] else name[1] - '1'
@@ -155,74 +171,115 @@ class ScreensTest {
         app.onNode(hasSetTextAction()).performTextInput("someone")
         tap("Load my games")
 
-        // Mistakes: 3... fxe5 in the Damiano Defense gets the king chased around.
-        waitFor(hasText("Costliest first", substring = true), 120_000)
-        waitFor(hasText("fxe5"))
-        snap("2-mistakes")
+        // Openings: 3... fxe5 in the Damiano Defense gets the king chased around.
+        waitFor(hasText("Work on this next"), 120_000)
+        waitFor(hasText("Start"))
+        val model = app.activity.model
+        waitUntil(240_000) { model.unchecked == 0 && model.unreviewed == 0 }
+        tab("Black")
+        snap("2-openings")
+        assertTrue(Side.entries.all { side -> model.plans(side).all { it.fixes.size <= 3 } })
+        val damiano = model.plans(Side.BLACK).first { plan -> plan.fixes.any { it.puzzle.mistake?.uci == "f6e5" } }
+        openPlan(damiano.name)
+        snap("3-opening")
         tap("fxe5")
         waitFor(hasText("Play ", substring = true))
-        snap("3-mistake")
         tap("After fxe5")
-        waitFor(hasText("Compared with the better move", substring = true))
+        waitFor(hasText("fxe5 allows", substring = true))
         app.mainClock.advanceTimeBy(4_000)
         snap("4-play-it-out")
-        app.onNodeWithContentDescription("Forward one move").performClick()
-        app.onNodeWithContentDescription("Play again").performClick()
-        // The two lines can differ in length, so switch at the end of each.
-        for (page in listOf("After Qe7", "After fxe5", "After Qe7")) {
-            val forward = app.onNodeWithContentDescription("Forward one move")
-            while (SemanticsProperties.Disabled !in forward.fetchSemanticsNode().config) forward.performClick()
-            tap(page)
-            waitFor(hasContentDescription("Forward one move") and isEnabled())
-        }
+        back()
 
-        // Solving the position moves the mistake to the practised ones.
-        tap("Practise this position")
-        waitFor(hasText("Find the best move", substring = true))
-        snap("4a-puzzle")
-        val better = app.activity.model.lessons.first { it.main.habit.move.uci == "f6e5" }.main.better.uci
+        // Without a repertoire, the second step makes one. Its lines then lead on to playing on.
+        app.onNodeWithContentDescription("More").performClick()
+        tap("Edit lines")
+        waitFor(hasText("Build Black lines from my games"))
+        snap("5a-no-lines")
+        back()
+        tap("Start")
+        waitFor(hasText("What is better?"))
+        snap("5b-fix")
         square("f6", Side.BLACK)
         square("e5", Side.BLACK)
         waitFor(hasText("fxe5 isn't it", substring = true))
         waitFor(hasText("fxe5 allows", substring = true))
-        snap("4b-puzzle-wrong")
+        snap("5c-fix-wrong")
         tap("Next")
-        square(better.take(2), Side.BLACK)
-        square(better.substring(2, 4), Side.BLACK)
-        waitFor(hasText("is right", substring = true))
-        snap("4c-puzzle-right")
-        tap("Next")
-        waitFor(hasText("Done"))
-        tap("Finish")
-        app.onNodeWithContentDescription("Back").performClick()
-        app.onNode(hasScrollAction()).performScrollToNode(hasText("Practised, and not repeated since"))
-        snap("4d-practised")
-        scrollTo("Weak openings")
-        snap("4e-findings")
-        tap("Weak openings")
-        waitFor(hasText("Below 50%", substring = true))
-        snap("5a-weak-openings")
+        var steps = 0
+        while (app.activity.nav.puzzles != null && steps++ < 20) {
+            waitUntil(60_000) { app.activity.nav.puzzles?.phase !is PuzzleSession.Phase.Checking }
+            if (app.activity.nav.puzzles?.phase is PuzzleSession.Phase.Answered) {
+                tap("Next")
+            } else {
+                val best = app.activity.nav.puzzles!!.puzzle!!.best
+                square(squareName(best.from), Side.BLACK)
+                square(squareName(best.to), Side.BLACK)
+                waitFor(hasText("is right", substring = true))
+                if (steps < 2) snap("5d-fix-right")
+            }
+            app.waitForIdle()
+        }
+        assertTrue("the mistake is fixed", model.plans(Side.BLACK).flatMap { it.fixes }.none { it.puzzle.mistake?.uci == "f6e5" })
+        // The lines answer 2. Nf3 with the more common Nc6, so there are none in this opening.
+        waitFor(hasText("Fix your mistakes"))
+        snap("5e-fixed")
         back()
-
-        scrollTo("Missed chances")
-        tap("Missed chances")
-        tap("g5? Qh5#!", substring = true)
-        waitFor(hasText("Punish g5 with Qh5#"))
-        waitFor(hasText("is checkmate", substring = true))
-        snap("5c-missed-chance")
-        tap("Practise this position")
-        waitFor(hasText("your opponent has just made a mistake", substring = true))
+        val plan = model.plans(Side.BLACK).first { it.fixes.isEmpty() && model.linesToPlay(Side.BLACK, it.name, emptySet()).isNotEmpty() }
+        openPlan(plan.name)
+        tap("Start")
+        waitFor(hasText("Your move"))
+        snap("6a-lines")
+        assertEquals(Step.LINES, app.activity.nav.course!!.step)
+        assertTrue(app.activity.nav.training!!.lines.size in 1..3)
+        val training = app.activity.nav.training!!
+        app.onNodeWithText("Hint").performClick()
+        square("h7", Side.BLACK)
+        square("h5", Side.BLACK)
+        waitFor(hasText("isn't your move here", substring = true))
+        waitFor(hasText("h5 allows", substring = true) or hasText("h5 is playable", substring = true))
+        snap("6b-line-wrong")
+        steps = 0
+        while (app.activity.nav.training != null && steps++ < 200) {
+            waitUntil(20_000) { training.phase != TrainingSession.Phase.Playing || app.activity.nav.training == null }
+            val expected = (training.phase as? TrainingSession.Phase.Correcting)?.move
+                ?: model.repertoire(Side.BLACK).answers(training.position.key).firstOrNull()?.move ?: break
+            if (app.activity.nav.training == null) break
+            square(squareName(expected.from), Side.BLACK)
+            square(squareName(expected.to), Side.BLACK)
+        }
+        waitUntil(20_000) { app.activity.nav.playOn != null }
+        assertEquals(Step.PLAY_ON, app.activity.nav.course!!.step)
+        waitFor(hasText("Your line ends here. What now?"))
+        snap("7-play-on-step")
         close()
+        // Building goes on to carry the lines to move 12.
+        waitUntil(120_000) { model.extending == null }
+        app.onNodeWithContentDescription("More").performClick()
+        tap("Edit lines")
+        waitFor(hasText("Your lines"))
+        snap("8-lines")
         back()
-        snap("5b-missed-chances")
         back()
 
         tab("Games")
-        waitFor(hasText("The first move that really hurt"), 120_000)
-        snap("5f-games")
+        waitFor(hasText("against opponent", substring = true))
+        snap("9a-games")
+        tab("Clean")
+        waitFor(hasText("Clean opening") or hasText("No clean openings lately"))
+        assertEquals(0, app.onAllNodes(hasText("Played", substring = true)).fetchSemanticsNodes().size)
+        tab("Mistakes")
+        waitFor(hasText("Played", substring = true))
+        assertEquals(0, app.onAllNodes(hasText("Clean opening")).fetchSemanticsNodes().size)
+        snap("9b-games-mistakes")
         app.onAllNodes(hasText("against opponent", substring = true)).onFirst().performClick()
-        waitFor(hasText("Game on chess.com"))
-        snap("5g-game")
+        waitFor(hasText("was the mistake", substring = true))
+        waitUntil(30_000) { app.onAllNodes(hasText("Working out the next moves")).fetchSemanticsNodes().isEmpty() }
+        snap("9c-game")
+        app.onNodeWithContentDescription("Back one move").performClick()
+        snap("9d-game-before")
+        tap("Fix it")
+        waitFor(hasText("What is better?"))
+        close()
         back()
 
         tab("Tree")
@@ -234,44 +291,32 @@ class ScreensTest {
         waitUntil(20_000) { app.onAllNodes(hasText("+", substring = true)).fetchSemanticsNodes().size > 1 }
         snap("6-tree")
 
-        tab("Repertoire")
+        tab("Puzzles")
         tab("Black")
-        snap("7-no-repertoire")
-        tap("Build from my games")
-        waitFor(hasText("Browse and add"))
-        // Building goes on to carry the lines to move 12.
-        waitUntil(120_000) { app.activity.model.extending == null }
-        snap("8-repertoire")
-        tap("Browse and add")
-        app.onNodeWithContentDescription("Back").performClick()
-
-        tab("Train")
-        tab("Black")
-        snap("9-train")
-        tap("All Black openings")
-        waitFor(hasText("Your move"))
+        snap("10-puzzles")
+        app.onAllNodesWithText("Start").onFirst().performClick()
+        waitFor(hasText("White played", substring = true) or hasText("was a mistake", substring = true))
         app.onNodeWithText("Hint").performClick()
-        snap("10-training")
-        square("h7", Side.BLACK)
-        square("h5", Side.BLACK)
-        waitFor(hasText("isn't your move here", substring = true))
-        waitFor(hasText("h5 allows", substring = true) or hasText("h5 is playable", substring = true))
-        snap("11-training-wrong")
+        snap("10a-answer")
+        tap("Show me")
+        waitFor(hasText("Play ", substring = true))
+        waitFor(hasText("With ", substring = true) or hasText("Working out", substring = true) or hasContentDescription("Board", substring = true))
+        snap("10b-answer-shown")
         close()
 
         // A game that is over, like the mate in the Italian Game, is no place to play on from.
         for (side in Side.entries) {
-            val starts = app.activity.model.playOnStarts(side).values.flatten()
+            val starts = model.playOnStarts(side).values.flatten() + model.frequentStarts(side).values.flatten()
             assertTrue(starts.isNotEmpty() && starts.all { it.position.legalMoves().isNotEmpty() })
         }
 
         // Playing on: the worst move has to stop the game, the engine's moves lead to the end.
-        tap("Play on")
-        waitFor(hasText("Your line ends here. What now?"))
+        app.onAllNodesWithText("Start")[1].performClick()
+        waitFor(hasText("You often get here. What now?"))
         app.onNodeWithText("Hint").performClick()
         snap("11a-play-on")
         val session = app.activity.nav.playOn!!
-        assertEquals("Train still shows the color from before the training", Side.BLACK, session.side)
+        assertEquals("Puzzles still shows the color from before the training", Side.BLACK, session.side)
         fun play(move: Move) {
             square(squareName(move.from), Side.BLACK)
             square(squareName(move.to), Side.BLACK)
@@ -325,7 +370,7 @@ class ScreensTest {
         snap("11d-play-on-done")
         close()
 
-        app.onNode(hasText("Mistakes") and isSelectable()).performClick()
+        tab("Openings")
         app.onNodeWithContentDescription("Filter").performClick()
         snap("12-filter")
         tap("Last 3 months")
