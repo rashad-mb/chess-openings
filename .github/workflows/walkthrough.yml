@@ -7,8 +7,8 @@ on:
         description: chess.com username to load
         required: true
       runner:
-        description: codemagic, or a macOS runner of GitHub when Codemagic's free minutes are used up
-        default: codemagic
+        description: A macOS runner of GitHub, or codemagic when their queue is too long (its free minutes are limited)
+        default: macos-26
       test:
         description: testWalkthrough for everything, testQuick for the newest screens
         default: testWalkthrough
@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   walkthrough:
-    runs-on: ${{ (inputs.runner || 'codemagic') == 'codemagic' && 'ubuntu-latest' || inputs.runner }}
+    runs-on: ${{ inputs.runner == 'codemagic' && 'ubuntu-latest' || inputs.runner || 'macos-26' }}
     timeout-minutes: 60
     env:
       TEST: ${{ inputs.test || 'testWalkthrough' }}

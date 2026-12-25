@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: codemagic, or a macOS runner of GitHub
-        default: codemagic
+        description: A macOS runner of GitHub, or codemagic for a release (its free minutes are limited)
+        default: macos-26
 
 permissions:
   contents: read
