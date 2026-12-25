@@ -10,7 +10,7 @@ on:
         description: A macOS runner of GitHub, or codemagic when their queue is too long (its free minutes are limited)
         default: macos-26
       test:
-        description: testWalkthrough for everything, testQuick for the newest screens
+        description: testQuick for what works soon after signing in, testWalkthrough for what needs all moves to be checked
         default: testWalkthrough
 
 permissions:

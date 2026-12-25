@@ -75,23 +75,34 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["Clean"].firstMatch.tap()
         sleep(1)
         snap("6b-clean")
-        app.buttons["Mistakes"].firstMatch.tap()
-        sleep(1)
-        snap("6c-mistakes")
-        if !app.staticTexts["No mistakes in your latest openings"].exists {
-            game.tap()
-            sleep(8)
-            snap("6d-game")
-            app.buttons["Back one move"].tap()
-            sleep(2)
-            snap("6e-game-before")
-            app.buttons["Fix it"].tap()
-            XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 10))
-            snap("6f-fix-it")
-            close()
-            back()
-        }
         app.buttons["All"].firstMatch.tap()
+        game.tap()
+        XCTAssertTrue(app.buttons["Back one move"].waitForExistence(timeout: 10), "the game did not open")
+        app.buttons["Back one move"].tap()
+        sleep(3)
+        snap("6c-game")
+        back()
+    }
+
+    /// Mistakes in the latest games take longer to find.
+    private func checkGameMistakes() {
+        app.tabBars.buttons["Games"].tap()
+        app.buttons["Mistakes"].firstMatch.tap()
+        let game = app.cells.element(boundBy: 1)
+        XCTAssertTrue(game.waitForExistence(timeout: 600), "no mistakes in the latest games")
+        sleep(1)
+        snap("13a-games-mistakes")
+        game.tap()
+        sleep(8)
+        snap("13b-game")
+        app.buttons["Back one move"].tap()
+        sleep(3)
+        snap("13c-game-before")
+        app.buttons["Fix it"].tap()
+        XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 10))
+        snap("13d-fix-it")
+        close()
+        back()
     }
 
     private func checkPuzzles() {
@@ -206,12 +217,12 @@ final class WalkthroughTests: XCTestCase {
         field.typeText(try XCTUnwrap(ProcessInfo.processInfo.environment["CHESS_USERNAME"]) + "\n")
     }
 
-    /// Everything, including what needs all moves to be checked.
+    /// What needs all moves to be checked, which takes long.
     func testWalkthrough() throws {
-        try testQuick()
-
-        // The lines are built when the second step starts for the first time.
-        app.tabBars.buttons["Openings"].tap()
+        try signIn()
+        waitForOpenings()
+        // The older games bring more moves to check.
+        sleep(60)
         let checking = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Checking'")).firstMatch
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: checking)
         waitForExpectations(timeout: 1200)
@@ -235,6 +246,8 @@ final class WalkthroughTests: XCTestCase {
         snap("11-lines")
         back()
         back()
+        checkGameMistakes()
+        app.tabBars.buttons["Openings"].tap()
 
         // Backup
         app.buttons["Account"].firstMatch.tap()

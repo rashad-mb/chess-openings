@@ -12,17 +12,9 @@ struct GamesView: View {
             Group {
                 if model.gameCount == 0 { NoGamesView() } else { list }
             }
+            .navigationTitle("Games")
             .navigationBarTitleDisplayMode(.inline)
             .mainToolbar()
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Picker("Show", selection: $filter) {
-                        ForEach(Filter.allCases, id: \.self) { Text($0.rawValue) }
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 220)
-                }
-            }
             .navigationDestination(for: GameReview.self) { ReviewView(review: $0) }
         }
     }
@@ -47,6 +39,14 @@ struct GamesView: View {
                     Text("Your latest games")
                 }
             }
+        }
+        .safeAreaBar(edge: .top) {
+            Picker("Show", selection: $filter) {
+                ForEach(Filter.allCases, id: \.self) { Text($0.rawValue) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal)
+            .padding(.bottom, 8)
         }
         .overlay {
             if shown.isEmpty, model.unreviewed == 0 {
