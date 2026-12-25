@@ -36,6 +36,9 @@ class GameArchive(
     /** A month is complete once it was fetched after it ended, with a day to spare for games still being filed. */
     fun isComplete(month: Month) = (fetched[month.path] ?: 0) > month.end.epochSecond + 86_400
 
+    /** Whether [games] are different from the ones already known for the month. */
+    fun isNews(month: Month, games: List<Game>) = months[month.path]?.map { it.url } != games.map { it.url }
+
     fun replacing(month: Month, games: List<Game>) =
         GameArchive(months + (month.path to games), fetched + (month.path to now()), synced)
 

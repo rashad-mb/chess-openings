@@ -2,6 +2,7 @@ package com.rashadmb.chess
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Looper
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -12,6 +13,7 @@ import com.rashadmb.chess.core.Outcome
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.parseMoves
 import java.io.File
+import java.time.Duration
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneOffset
@@ -22,6 +24,7 @@ import org.junit.rules.RuleChain
 import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** Games of a player who doesn't exist. */
@@ -93,8 +96,14 @@ class ScreensTest {
         File(folder, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    private fun waitUntil(milliseconds: Long, condition: () -> Boolean) = app.waitUntil(milliseconds) {
+        // Android's clock stands still in tests, but the breaks between searches need it.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
+        condition()
+    }
+
     private fun waitFor(matcher: SemanticsMatcher) = try {
-        app.waitUntil(30_000) { app.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil(30_000) { app.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
     } catch (e: ComposeTimeoutException) {
         snap("failed")
         throw AssertionError("Never saw ${matcher.description}", e)
@@ -174,7 +183,7 @@ class ScreensTest {
         waitFor(hasText("e5"))
         tap("e5")
         waitFor(hasContentDescription("1. e4"))
-        app.waitUntil(20_000) { app.onAllNodes(hasText("+", substring = true)).fetchSemanticsNodes().size > 1 }
+        waitUntil(20_000) { app.onAllNodes(hasText("+", substring = true)).fetchSemanticsNodes().size > 1 }
         snap("6-tree")
 
         tab("Repertoire")
@@ -183,7 +192,7 @@ class ScreensTest {
         tap("Build from my games")
         waitFor(hasText("Browse and add"))
         // Building goes on to carry the lines to move 12.
-        app.waitUntil(120_000) { app.activity.model.extending == null }
+        waitUntil(120_000) { app.activity.model.extending == null }
         snap("8-repertoire")
         tap("Browse and add")
         app.onNodeWithContentDescription("Back").performClick()

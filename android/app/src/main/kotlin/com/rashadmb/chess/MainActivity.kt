@@ -21,6 +21,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        model.isVisible = true
         model.syncIfStale()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        model.isVisible = false
     }
 }
