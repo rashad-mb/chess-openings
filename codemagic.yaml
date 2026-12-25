@@ -1,0 +1,28 @@
+# iPhone builds on Codemagic's Macs. GitHub Actions starts them (tools/codemagic.py), so nothing here starts by itself.
+# Only the M2 machines have free minutes: 250 a month.
+workflows:
+  ipa:
+    name: IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 15
+    environment: &environment
+      xcode: "26.4"
+    scripts:
+      - &commit
+        name: Use the commit that was asked for
+        script: git fetch --depth 1 origin "$COMMIT" && git checkout --detach "$COMMIT"
+      - name: Build
+        script: tools/build-ipa.sh "$NUMBER"
+    artifacts:
+      - Openings.ipa
+  walkthrough:
+    name: Simulator walkthrough
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment: *environment
+    scripts:
+      - *commit
+      - name: Run
+        script: tools/walkthrough.sh "$TEST"
+    artifacts:
+      - screenshots.zip
