@@ -28,6 +28,8 @@ With a free Apple ID the app stops opening after 7 days. Install the IPA again o
 
 Every push to `main` runs the logic tests and publishes a new release. `swift test` runs the same tests on any machine. On a Mac, `xcodegen generate` makes the Xcode project. The "Simulator walkthrough" workflow runs the app and saves screenshots.
 
+Test a new feature on Android first, which needs no Mac, then run one short walkthrough (`testQuick`) and merge. Releases are built on [Codemagic](https://codemagic.io) (`codemagic.yaml`, repository secret `CODEMAGIC_TOKEN`), or on GitHub's Macs when Codemagic can't do it. Codemagic has 250 free minutes a month, so keep them for releases: tests run on GitHub's Macs, unless their queue holds up something urgent and you choose `codemagic` as the runner.
+
 The Android app is in `android/`, written in Kotlin. It uses the same engine, opening names and pieces, and its `core` package follows `Core/` file by file, so a change to one belongs in the other too. `./gradlew :app:testDebugUnitTest` runs its tests and `./gradlew :app:installRelease` installs it. Pushes to `main` that touch it update the `android` release, signed with the key in the repository secret `ANDROID_SIGNING_KEY`. Pull requests also run it on an emulator.
 
 Evaluations come from the [Lichess cloud](https://lichess.org/api#tag/Analysis/operation/apiCloudEval) where it has the position, one request at a time, and otherwise from Stockfish on the phone. This needs no account. (iPhone only so far.)
