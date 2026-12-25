@@ -1,13 +1,20 @@
 # Openings
 
-An iPhone app that finds the mistakes in your chess openings from your chess.com games, and trains the right moves. Needs iOS 26.
+An app for iPhone and Android that finds the mistakes in your chess openings from your chess.com games, and trains the right moves. Needs iOS 26 or Android 8.
 
 - **Mistakes:** bad moves you keep repeating, and games where you left your repertoire, costliest first. The same mistake in different positions of an opening counts as one. Each comes with an explanation, plays out on the board, and can be practised.
 - **Tree:** every opening you have played, with your results for each move.
 - **Repertoire:** the moves you want to play, and the replies you have no answer to yet.
 - **Train:** pick White or Black. Puzzles ask for the best move where you went wrong before and in typical positions of your most played openings. Openings are trained from move 1 to move 12, including your opponents' other move orders.
 
-## Install from Linux with iLoader
+## Install on Android
+
+1. On the phone, download [Openings.apk](https://github.com/rashad-mb/chess-openings/releases/download/android/Openings.apk). The link always has the newest version.
+2. Open the file, and allow your browser to install apps if Android asks.
+
+To update, install the new file over the old app. Your repertoire stays. A repertoire exported from the iPhone app can be imported on Android, and the other way round.
+
+## Install on iPhone from Linux with iLoader
 
 1. Download `Openings.ipa` from [the latest release](https://github.com/rashad-mb/chess-openings/releases/latest).
 2. Install [iLoader](https://github.com/nab138/iloader/releases) and `usbmuxd` (often already there).
@@ -20,6 +27,8 @@ With a free Apple ID the app stops opening after 7 days. Install the IPA again o
 ## Development
 
 Every push to `main` runs the logic tests and publishes a new release. `swift test` runs the same tests on any machine. On a Mac, `xcodegen generate` makes the Xcode project. The "Simulator walkthrough" workflow runs the app and saves screenshots.
+
+The Android app is in `android/`, written in Kotlin. It uses the same engine, opening names and pieces, and its `core` package follows `Core/` file by file, so a change to one belongs in the other too. `./gradlew :app:testDebugUnitTest` runs its tests and `./gradlew :app:installRelease` installs it. Pushes to `main` that touch it update the `android` release, signed with the key in the repository secret `ANDROID_SIGNING_KEY`. Pull requests also run it on an emulator.
 
 ## Licence
 

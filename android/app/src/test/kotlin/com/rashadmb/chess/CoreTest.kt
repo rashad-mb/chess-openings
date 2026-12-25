@@ -1,0 +1,196 @@
+package com.rashadmb.chess
+
+import com.rashadmb.chess.core.*
+import java.io.File
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private fun moves(text: String) = parseMoves(text, 100)
+private fun move(uci: String) = Move.of(uci)!!
+
+private fun game(text: String, outcome: Outcome, day: Int = 0, side: Side = Side.WHITE) =
+    Game("$day", day * 86_400L, "blitz", side, outcome, "x", moves(text))
+
+/** The same cases as Tests/CoreTests.swift, so that both apps behave the same. */
+class CoreTest {
+    private fun perft(p: Position, depth: Int): Int =
+        if (depth == 0) 1 else p.legalMoves().sumOf { perft(p.after(it), depth - 1) }
+
+    @Test fun moveCounts() {
+        assertEquals(8902, perft(Position.START, 3))
+        assertEquals(2039, perft(Position.of("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq -")!!, 2))
+        assertEquals(2812, perft(Position.of("8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - -")!!, 3))
+        assertEquals(9467, perft(Position.of("r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq -")!!, 3))
+    }
+
+    @Serializable
+    private class Line(val sans: List<String>, val epds: List<String>)
+
+    /** Notation and positions of random games, compared with python-chess. */
+    @Test fun randomGames() {
+        val text = File(System.getProperty("fixtures"), "random-games.json").readText()
+        for (line in Json.decodeFromString<List<Line>>(text)) {
+            var p = Position.START
+            line.sans.zip(line.epds).forEach { (san, epd) ->
+                val move = p.move(san) ?: throw AssertionError("$san in ${p.epd}")
+                assertEquals(san, p.san(move))
+                assertEquals(move, Move.of(move.uci))
+                p = p.after(move)
+                assertEquals(epd, p.epd)
+                assertEquals(p, Position.of(epd))
+                assertEquals(p.key, Position.of(epd)!!.key)
+            }
+        }
+    }
+
+    @Test fun chessComArchive() {
+        val pgn = """[Event \"Live Chess\"]\n[Termination \"a (b) won {x}\"]\n\n1. e4 {[%clk 0:02:59.9]} 1... c5 {[%clk 0:02:58]} """ +
+            """2. Nf3 $1 {[%clk 0:02:57]} (2. c3 d5 (2... e6)) 2... d6 3. Bb5+ 1-0\n"""
+        fun entry(rules: String) = """{"url":"https://www.chess.com/game/live/1","pgn":"$pgn","time_control":"180",
+            "end_time":1700000000,"rated":true,"time_class":"blitz","rules":"$rules",
+            "white":{"rating":1500,"result":"timeout","username":"Someone"},
+            "black":{"rating":1500,"result":"win","username":"Me"}}"""
+        val game = ChessCom.parse("""{"games":[${entry("chess")},${entry("chess960")}]}""", "me").single()
+        assertEquals(Side.BLACK, game.side)
+        assertEquals(Outcome.WIN, game.outcome)
+        assertEquals("Someone", game.opponent)
+        assertEquals("1. e4 c5 2. Nf3 d6 3. Bb5+", game.moves.notation)
+    }
+
+    @Test fun compactMoveNumbersAndLimit() {
+        assertEquals(4, moves("1.e4 e5 2.Nf3 Nc6 *").size)
+        assertEquals(3, parseMoves("1. e4 e5 2. Nf3 Nc6", 3).size)
+    }
+
+    @Test fun treeMergesTranspositions() {
+        val tree = GameTree(Side.WHITE, listOf(
+            game("1. d4 Nf6 2. c4 e6", Outcome.WIN), game("1. c4 Nf6 2. d4 e6", Outcome.LOSS),
+            game("1. e4 e5", Outcome.DRAW, side = Side.BLACK)))
+        val node = tree[moves("1. d4 Nf6 2. c4").position.key]!!
+        assertEquals(Tally(1, 0, 1), node.tally)
+        assertEquals(1, node.branches.size)
+        assertEquals(2, tree[Position.START.key]!!.tally.total)
+    }
+
+    @Test fun mistakesAreRankedAndForgottenOnceFixed() {
+        var games = (0..3).map { game("1. e4 e5 2. Qh5 Nc6", Outcome.LOSS, it) }
+        fun mistakes(repertoire: Repertoire): List<Mistake> {
+            val habits = GameTree(Side.WHITE, games).habits(2)
+            val verdicts = habits.filter { it.move.uci == "d1h5" }.associate { it.id to Verdict(move("g1f3"), 60, -60) }
+            return mistakes(habits, verdicts, repertoire)
+        }
+        val empty = Repertoire(Side.WHITE)
+        assertEquals(listOf("g1f3"), mistakes(empty).map { it.better.uci })
+        assertEquals(
+            listOf(Mistake.Reason.LeftRepertoire(move("b1c3"))), mistakes(empty.adding(moves("1. e4 e5 2. Nc3"))).map { it.reason })
+        games = games + (5..7).map { game("1. e4 e5 2. Nf3 Nc6", Outcome.WIN, it) }
+        assertEquals(emptyList<Mistake>(), mistakes(empty))
+    }
+
+    @Test fun slightlyInferiorMovesThatWinAreNotMistakes() {
+        fun count(outcome: Outcome, played: Int): Int {
+            val habits = GameTree(Side.WHITE, (0..19).map { game("1. g3 e5", outcome, it) }).habits(2)
+            return mistakes(habits, mapOf(habits[0].id to Verdict(move("e2e4"), 60, played)), Repertoire(Side.WHITE)).size
+        }
+        assertEquals(0, count(Outcome.WIN, -10))
+        assertEquals(1, count(Outcome.LOSS, -10))
+        assertEquals(1, count(Outcome.WIN, -300))
+    }
+
+    @Test fun weakOpenings() {
+        val book = OpeningBook("${moves("1. e4 e5").position.epd}\tC20\tKing's Pawn Game: Test\n")
+        val weak = GameTree(Side.WHITE, (0..2).map { game("1. e4 e5 2. Nf3", Outcome.LOSS, it) }).weakOpenings(book, 3).single()
+        assertEquals("King's Pawn Game", weak.name)
+        assertEquals(2, weak.path.size)
+    }
+
+    @Test fun addRemoveAndSave() {
+        var r = Repertoire(Side.WHITE).adding(moves("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6")).adding(moves("1. e4 c5 2. Nf3"))
+        assertEquals(4, r.count)
+        assertTrue(r.covers(moves("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6")))
+        assertEquals(2, r.lines().size)
+        val copy = Json.decodeFromString(Repertoire.Json, Json.encodeToString(Repertoire.Json, r))
+        assertEquals(4, copy.count)
+        assertEquals(2, copy.lines().size)
+        r = r.removing(move("g1f3"), moves("1. e4 e5").position)
+        assertEquals(2, r.count)
+        assertTrue(r.removing(move("e2e4"), Position.START).isEmpty)
+    }
+
+    @Test fun readsBackupsFromTheIPhoneApp() {
+        val raw = 12 or (28 shl 6)
+        val text = """[{"side":0,"moves":[{"epd":"${Position.START.epd}","move":$raw,"card":{"streak":2,"misses":1}}]},{"side":1,"moves":[]}]"""
+        val (white, black) = Json.decodeFromString(Repertoire.backup, text)
+        assertEquals(RepertoireMove(Position.START.epd, move("e2e4"), Card(2, 1)), white.answers(Position.START.key).single())
+        assertTrue(black.isEmpty)
+        assertEquals(text, Json.encodeToString(Repertoire.backup, listOf(white, black)))
+    }
+
+    @Test fun gaps() {
+        val r = Repertoire(Side.BLACK).adding(moves("1. e4 c5 2. Nf3 d6"))
+        val tree = GameTree(Side.BLACK, listOf(
+            game("1. e4 c5 2. c3 d5", Outcome.LOSS, side = Side.BLACK), game("1. e4 c5 2. c3 e6", Outcome.LOSS, side = Side.BLACK),
+            game("1. e4 c5 2. Nf3 d6", Outcome.WIN, side = Side.BLACK), game("1. d4 d5", Outcome.WIN, side = Side.BLACK)))
+        assertEquals(listOf("1. e4 c5 2. c3", "1. d4"), r.gaps(tree, 1).map { it.path.notation })
+    }
+
+    @Test fun buildFromGamesUsesTheEngineWhereAMoveIsBad() {
+        val tree = GameTree(Side.WHITE, (0..2).map { game("1. e4 e5 2. Qh5 Nc6 3. Bc4", Outcome.WIN, it) })
+        val id = "${moves("1. e4 e5").position.epd}|d1h5"
+        val r = Repertoire(Side.WHITE).adding(tree, mapOf(id to Verdict(move("g1f3"), 60, -60)), 2)
+        assertEquals(listOf("1. e4 e5 2. Nf3"), r.lines().map { it.notation })
+    }
+
+    @Test fun linesContainEveryMoveDespiteTranspositions() {
+        val r = Repertoire(Side.WHITE).adding(moves("1. d4 Nf6 2. c4 e6 3. Nc3")).adding(moves("1. c4 Nf6 2. d4 e6 3. Nc3"))
+        assertEquals(5, r.count)
+        assertEquals(5, r.lines().flatMap(r::answersIn).toSet().size)
+    }
+
+    @Test fun trainingAsksUnknownMovesFirstAndEndsWhenAllAreDone() {
+        val long = moves("1. e4 c5 2. Nc3 Nc6 3. g3")
+        var r = Repertoire(Side.WHITE).adding(moves("1. e4 e5 2. Nf3")).adding(long)
+        val lines = r.lines()
+        assertEquals(long, r.nextLine(lines, emptySet()))
+        for (item in r.answersIn(long)) repeat(2) { r = r.reviewed(item.move, Position.of(item.epd)!!.key, true) }
+        assertEquals("1. e4 e5 2. Nf3", r.nextLine(lines, emptySet())?.notation)
+        assertNull(r.nextLine(lines, lines.flatMap(r::answersIn).mapTo(HashSet()) { it.id }))
+    }
+
+    @Test fun merge() {
+        val b = Repertoire(Side.WHITE).adding(moves("1. e4 e5 2. Nf3")).reviewed(move("e2e4"), Position.START.key, true)
+        val r = Repertoire(Side.WHITE).adding(moves("1. e4 c5 2. Nc3")).merged(b)
+        assertEquals(3, r.count)
+        assertEquals(2, r.lines().size)
+        assertEquals(1, r.answers(Position.START.key).first().card?.streak)
+    }
+
+    @Test fun continuationsDontStopDuringAnExchange() {
+        val before = moves("1. d4 f5 2. Bf4 Nf6 3. e3 e6 4. Bd3 b6 5. c3 Bb7 6. Qc2 Be7 7. Nf3 O-O 8. Nbd2 d6 9. O-O-O")
+        val all = moves(before.notation + " Nbd7 10. Ng5 Bd5 11. c4 h6 12. cxd5 hxg5 13. dxe6 gxf4 14. exd7 Qxd7 15. exf4 c5")
+        val line = Continuation(before.position, all.drop(before.size))
+        assertEquals(13, line.moves.size)
+        assertEquals(13, line.settled(8).moves.size)
+        assertEquals(1, line.settled(1).moves.size)
+        assertEquals(13, line.settled(40).moves.size)
+    }
+
+    @Test fun drawbacks() {
+        fun drawback(before: String, after: String, better: String): String? {
+            val played = moves(before)
+            fun line(text: String) = Continuation(played.position, moves("$before $text").drop(played.size))
+            return line(after).drawback(line(better))
+        }
+        assertEquals("You get checkmated.", drawback("1. f3 e5", "2. g4 Qh4#", "2. e4 Nc6"))
+        assertNull(drawback("1. e4 d5", "2. Nc3 dxe4 3. Nxe4 e5 4. Nf3 Nc6", "2. exd5 Qxd5 3. Nc3 Qa5"))
+        assertEquals("Compared with the better move, you end up a pawn down.", drawback("1. e4 d5", "2. Nf3 dxe4 3. Ng5 Nf6", "2. exd5 Qxd5 3. Nc3 Qa5"))
+        assertEquals("Compared with the better move, you end up a piece down.",
+            drawback("1. e4 e5 2. Nf3 Nc6 3. d4 exd4 4. Nxd4 Nxd4", "5. Nc3 Nc6 6. Bc4 Nf6", "5. Qxd4 d6 6. Nc3 Nf6"))
+        assertEquals("Your king can't castle any more.", drawback("1. e4 e5", "2. Ke2 Nf6 3. d3 d5", "2. Nf3 Nc6"))
+        assertNull(drawback("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5", "4. O-O Nf6 5. d3 O-O", "4. c3 Nf6"))
+    }
+}
