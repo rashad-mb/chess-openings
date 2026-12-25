@@ -317,6 +317,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             checkHabits()
             reviewGames(REVIEWED_GAMES)
             findPuzzles()
+            // Missed chances are rare, so more games are searched for them once everything else is done.
+            reviewGames(SEARCHED_GAMES)
         }
     }
 
@@ -636,6 +638,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val REVIEWED_GAMES = 20
+        private const val SEARCHED_GAMES = 100
         private val verdictMap = MapSerializer(String.serializer(), Verdict.serializer())
         private val puzzleList = ListSerializer(Puzzle.serializer())
         private val recordMap = MapSerializer(String.serializer(), PuzzleRecord.serializer())
