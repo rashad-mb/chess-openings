@@ -388,11 +388,12 @@ final class AppModel {
         await verdict(on: move, in: position)?.cost ?? 0
     }
 
-    func verdict(on move: Move, in position: Position) async -> Verdict? {
-        if let known = verdicts[Verdict.id(move, in: position)] { return known }
+    func verdict(on move: Move, in position: Position, doubt: Double = Mistake.threshold) async -> Verdict? {
+        // A saved verdict between the two may come from the quick search only.
+        if let known = verdicts[Verdict.id(move, in: position)], !(doubt..<Mistake.threshold ~= known.cost) { return known }
         openRequests += 1
         defer { openRequests -= 1 }
-        return await Engine.shared.judge(move, in: position)
+        return await Engine.shared.judge(move, in: position, doubt: doubt)
     }
 
     /// What the engine said about a move while looking for mistakes.

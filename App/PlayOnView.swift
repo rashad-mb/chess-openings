@@ -112,7 +112,7 @@ final class PlayOnSession: Identifiable {
         path.append(move)
         phase = .checking
         task = Task {
-            let verdict = await model.verdict(on: move, in: position)
+            let verdict = await model.verdict(on: move, in: position, doubt: PlayOn.tolerance)
             if Task.isCancelled { return }
             if let verdict, verdict.best != move, verdict.cost >= PlayOn.threshold {
                 let slip = Slip(path: before, position: position, move: move, better: verdict.best)

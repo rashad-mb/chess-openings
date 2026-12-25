@@ -57,11 +57,12 @@ final class Engine: Sendable {
     }
 
     /// Compares a move with the best one. A quick search overrates space and center control, so moves that
-    /// look bad are searched again more carefully before they count as mistakes.
-    func judge(_ move: Move, in position: Position) async -> Verdict? {
+    /// look bad are searched again more carefully before they count as mistakes. `doubt` is the cost from which
+    /// that happens.
+    func judge(_ move: Move, in position: Position, doubt: Double = Mistake.threshold) async -> Verdict? {
         if let verdict = await judgeInCloud(move, in: position) { return verdict }
         guard let verdict = await compare(move, in: position, depth: Engine.quick) else { return nil }
-        guard verdict.cost >= Mistake.threshold else { return verdict }
+        guard verdict.cost >= doubt else { return verdict }
         return await compare(move, in: position, depth: Engine.careful)
     }
 
