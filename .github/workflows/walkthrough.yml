@@ -6,13 +6,16 @@ on:
       username:
         description: chess.com username to load
         required: true
+      runner:
+        description: Another macOS runner, when the usual one has long queues
+        default: macos-26
 
 permissions:
   contents: write
 
 jobs:
   walkthrough:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
