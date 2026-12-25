@@ -30,7 +30,11 @@ final class WalkthroughTests: XCTestCase {
 
         // Mistakes
         // The first cell is the section header.
-        XCTAssertTrue(app.cells.element(boundBy: 1).waitForExistence(timeout: 300), "no mistakes after syncing")
+        // chess.com sometimes turns GitHub's machines away for a while.
+        for _ in 0..<12 where !app.cells.element(boundBy: 1).waitForExistence(timeout: 30) {
+            if app.buttons["Try again"].exists { app.buttons["Try again"].tap() }
+        }
+        XCTAssertTrue(app.cells.element(boundBy: 1).exists, "no mistakes after syncing")
         sleep(5)
         snap("2-mistakes")
         app.cells.element(boundBy: 1).tap()
