@@ -43,6 +43,8 @@ struct GameReview: Identifiable, Hashable, Sendable {
     let end: [Move]
     /// The first move that really hurt. Nil if there was none.
     let slip: Slip?
+    /// White's winning chance after the slip, or where the opening ends without one. In percent.
+    let whiteChance: Double
 
     /// Winning chance a move must give away to count here. Higher than for repeated mistakes, because this is
     /// about the one moment that mattered.
@@ -51,14 +53,18 @@ struct GameReview: Identifiable, Hashable, Sendable {
     /// Nil while some of the moves before the first slip haven't been judged.
     init?(_ game: Game, book: OpeningBook, verdicts: [String: Verdict]) {
         var slip: Slip?
+        var chance = 50.0
         for item in game.ownMoves {
             guard let verdict = verdicts[item.id] else { return nil }
+            let own = Verdict.winChance(verdict.playedScore)
+            chance = game.side == .white ? own : 100 - own
             if verdict.best != item.move, verdict.cost >= GameReview.threshold {
                 slip = Slip(path: Array(game.moves.prefix(item.ply)), position: item.position, move: item.move, verdict: verdict)
                 break
             }
         }
         self.slip = slip
+        whiteChance = chance
         id = game.id
         side = game.side
         opponent = game.opponent
@@ -118,7 +124,7 @@ struct MissedChance: Identifiable, Hashable, Sendable {
         .sorted { ($0.weight, $1.id) > ($1.weight, $0.id) }
     }
 
-    private var weight: Double { Double(games.count) * verdict.cost }
+    var weight: Double { Double(games.count) * verdict.cost }
 
     /// Learned once the position was solved after the last time the chance was missed.
     func isLearned(_ records: [String: PuzzleRecord]) -> Bool {

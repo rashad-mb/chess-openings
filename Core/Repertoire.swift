@@ -85,6 +85,16 @@ struct Repertoire: Codable, Sendable {
         return true
     }
 
+    /// Whether a line only plays moves of the player that are stored, or where nothing is stored yet.
+    func agrees(with line: [Move]) -> Bool {
+        var position = Position.start
+        for move in line {
+            if position.turn == side, !answers(at: position.key).isEmpty, !contains(move, at: position.key) { return false }
+            position = position.after(move)
+        }
+        return true
+    }
+
     // MARK: Editing
 
     /// Adds every move of a line from the starting position. A last move by the opponent is left out, unless the

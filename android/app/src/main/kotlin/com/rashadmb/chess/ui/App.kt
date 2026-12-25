@@ -18,8 +18,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.CallSplit
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.TrackChanges
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -53,7 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rashadmb.chess.AppModel
 import com.rashadmb.chess.R
-import com.rashadmb.chess.core.GameReview
+import com.rashadmb.chess.core.Fix
 import com.rashadmb.chess.core.Lesson
 import com.rashadmb.chess.core.MissedChance
 import com.rashadmb.chess.core.Move
@@ -61,24 +61,25 @@ import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.label
 
 enum class Tab(val label: String, val icon: ImageVector) {
-    MISTAKES("Mistakes", Icons.Outlined.WarningAmber),
+    OPENINGS("Openings", Icons.AutoMirrored.Outlined.MenuBook),
+    GAMES("Games", Icons.Outlined.Checklist),
+    PUZZLES("Puzzles", Icons.Outlined.TrackChanges),
     TREE("Tree", Icons.AutoMirrored.Outlined.CallSplit),
-    REPERTOIRE("Repertoire", Icons.AutoMirrored.Outlined.MenuBook),
-    TRAIN("Train", Icons.Outlined.TrackChanges),
 }
 
 /** A screen opened on top of a tab. It holds its own state, so that the state survives going deeper and back. */
 sealed class Screen {
     class Explorer(val state: ExplorerState) : Screen()
     class LessonDetail(val state: LessonState) : Screen()
-    class FindingList(val state: FindingState) : Screen()
-    class Review(val review: GameReview) : Screen()
+    class Plan(val side: Side, val name: String) : Screen()
+    class Lines(val side: Side, val name: String) : Screen()
+    class Review(val state: ReviewState) : Screen()
     class Chance(val chance: MissedChance) : Screen()
 }
 
 /** Where the user is. */
 class Navigator {
-    var tab by mutableStateOf(Tab.MISTAKES)
+    var tab by mutableStateOf(Tab.OPENINGS)
     private val stacks = Tab.entries.associateWith { mutableStateListOf<Screen>() }
     val stack get() = stacks.getValue(tab)
 
@@ -86,6 +87,36 @@ class Navigator {
     var training by mutableStateOf<TrainingSession?>(null)
     var puzzles by mutableStateOf<PuzzleSession?>(null)
     var playOn by mutableStateOf<PlayOnSession?>(null)
+
+    /** The opening whose steps are being gone through. */
+    var course by mutableStateOf<Course?>(null)
+        private set
+
+    fun start(course: Course, step: Step) {
+        close()
+        if (course.open(step, this)) this.course = course
+    }
+
+    /** Goes on to the next step of the course, if there is one. */
+    fun goOn() {
+        val course = course ?: return close()
+        val next = Step.entries.getOrNull(course.step.ordinal + 1) ?: return close()
+        start(course, next)
+    }
+
+    /** Back from training. */
+    fun close() {
+        course = null
+        puzzles = null
+        training = null
+        playOn = null
+    }
+
+    fun open(fix: Fix) = when (val source = fix.source) {
+        is Fix.Source.Repeated -> open(source.lesson)
+        is Fix.Source.Missed -> open(Screen.Chance(source.chance))
+        is Fix.Source.Unanswered -> open(fix.puzzle.side, fix.puzzle.path)
+    }
 
     fun open(side: Side, line: List<Move>) {
         stack.add(Screen.Explorer(ExplorerState(side, line)))
@@ -118,27 +149,24 @@ fun App(model: AppModel, nav: Navigator) = Surface(Modifier.fillMaxSize(), color
     val states = rememberSaveableStateHolder()
     val training = nav.training
     if (training != null) {
-        TrainingView(model, training, onPlayOn = {
-            nav.training = null
-            nav.playOn = PlayOnSession(model, training.side, mapOf("" to training.lines))
-        }) { nav.training = null }
+        TrainingView(model, training, nav::goOn, nav::close)
         return@Surface
     }
     val puzzles = nav.puzzles
     if (puzzles != null) {
-        PuzzleView(model, puzzles) { nav.puzzles = null }
+        PuzzleView(model, puzzles, nav::goOn, nav::close)
         return@Surface
     }
 
     val playOn = nav.playOn
     if (playOn != null) {
-        PlayOnView(model, playOn) { nav.playOn = null }
+        PlayOnView(model, playOn, nav.course, nav::close)
         return@Surface
     }
 
     val screen = nav.stack.lastOrNull()
     BackHandler(screen != null, nav::back)
-    BackHandler(screen == null && nav.tab != Tab.MISTAKES) { nav.tab = Tab.MISTAKES }
+    BackHandler(screen == null && nav.tab != Tab.OPENINGS) { nav.tab = Tab.OPENINGS }
     Scaffold(
         containerColor = Color.Black,
         bottomBar = {
@@ -157,15 +185,16 @@ fun App(model: AppModel, nav: Navigator) = Surface(Modifier.fillMaxSize(), color
                     Explorer(model, nav, screen.state)
                 }
                 is Screen.LessonDetail -> LessonView(model, nav, screen.state)
-                is Screen.FindingList -> FindingView(model, nav, screen.state)
-                is Screen.Review -> ReviewView(model, nav, screen.review)
+                is Screen.Plan -> PlanView(model, nav, screen.side, screen.name)
+                is Screen.Lines -> LinesView(model, nav, screen.side, screen.name)
+                is Screen.Review -> ReviewView(model, nav, screen.state)
                 is Screen.Chance -> ChanceView(model, nav, screen.chance)
                 null -> states.SaveableStateProvider(nav.tab.name) {
                     when (nav.tab) {
-                        Tab.MISTAKES -> MistakesView(model, nav)
+                        Tab.OPENINGS -> OpeningsView(model, nav)
+                        Tab.GAMES -> GamesView(model, nav)
+                        Tab.PUZZLES -> PuzzlesView(model, nav)
                         Tab.TREE -> TreeView(model, nav)
-                        Tab.REPERTOIRE -> RepertoireView(model, nav)
-                        Tab.TRAIN -> TrainView(model, nav)
                     }
                 }
             }

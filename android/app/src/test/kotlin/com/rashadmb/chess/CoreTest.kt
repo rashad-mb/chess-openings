@@ -102,9 +102,9 @@ class CoreTest {
         assertEquals(1, count(Outcome.WIN, -300))
     }
 
-    @Test fun weakOpenings() {
+    @Test fun openingResults() {
         val book = OpeningBook("${moves("1. e4 e5").position.epd}\tC20\tKing's Pawn Game: Test\n")
-        val weak = GameTree(Side.WHITE, (0..2).map { game("1. e4 e5 2. Nf3", Outcome.LOSS, it) }).weakOpenings(book, 3).single()
+        val weak = GameTree(Side.WHITE, (0..2).map { game("1. e4 e5 2. Nf3", Outcome.LOSS, it) }).openingResults(book).single()
         assertEquals("King's Pawn Game", weak.name)
         assertEquals(2, weak.path.size)
     }
@@ -268,14 +268,6 @@ class CoreTest {
         assertEquals("then the one solved longest ago", 2, answer(true))
     }
 
-    @Test fun instructivePositions() {
-        val last = move("e4d5")
-        assertFalse(Puzzle.isInstructive(move("d8d5"), 0, -200, last))
-        assertTrue(Puzzle.isInstructive(move("g8f6"), 0, -200, last))
-        assertFalse(Puzzle.isInstructive(move("g8f6"), 0, -20, last))
-        assertFalse(Puzzle.isInstructive(move("g8f6"), 900, 0, last))
-    }
-
     @Test fun linesToMove12AreNotShort() {
         val text = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Nb8 10. d4 Nbd7 11. Nbd2 Bb7 12. Bc2 Re8"
         for (side in Side.entries) {
@@ -313,6 +305,7 @@ class CoreTest {
         val slip = GameReview.of(game, book, verdicts)!!.slip!!
         assertEquals("Nc3", slip.position.san(slip.move))
         assertEquals(4, slip.path.size)
+        assertEquals(Verdict.winChance(100), GameReview.of(game, book, verdicts)!!.whiteChance, 0.01)
 
         val steps = mapOf(game.url to ids)
         val chance = MissedChance.find(listOf(game, game("1. e4 e5", Outcome.WIN, 1)), steps, verdicts).single()
@@ -334,10 +327,71 @@ class CoreTest {
         assertNull(PlayOn.reply(emptyList(), emptyList(), 0.5))
     }
 
-    @Test fun familiarLines() {
+    @Test fun frequentPositions() {
         val shared = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6"
         val tree = GameTree(Side.WHITE, listOf("$shared 4. Ba4", "$shared 4. Bxc6", "1. d4").map { game(it, Outcome.WIN) })
-        assertEquals(listOf(shared), tree.familiarLines().map { it.notation })
+        assertEquals(listOf(shared), tree.frequentPositions().map { it.notation })
+    }
+
+    // Openings
+
+    @Test fun fixesAreTheCostliestFewAndEachPositionCountsOnce() {
+        val book = OpeningBook("${moves("1. e4 e5").position.epd}\tC20\tKing's Pawn Game\n${moves("1. e4 c5").position.epd}\tB20\tSicilian Defense\n")
+        val games = (0..5).map { game("1. e4 e5 2. Qh5 Nc6", Outcome.LOSS, it) } + (6..9).map { game("1. e4 c5 2. a3", Outcome.LOSS, it) }
+        val tree = GameTree(Side.WHITE, games)
+        val habits = tree.habits(2).filter { it.move.uci == "d1h5" }
+        val bad = mistakes(habits, habits.associate { it.id to Verdict(move("g1f3"), 60, -60) }, Repertoire(Side.WHITE))
+        val lessons = Lesson.group(bad, book, mapOf(Side.WHITE to tree))
+        val gaps = Repertoire(Side.WHITE).adding(moves("1. e4 g6 2. d4")).gaps(tree, 2)
+        assertEquals(listOf("e5", "c5"), gaps.map { it.path.dropLast(1).position.san(it.path.last()) })
+        val answers = gaps.associate { it.path.position.epd to move("g1f3") }
+
+        val fixes = Fix.find(lessons, emptyList(), gaps, answers, emptyMap(), book)
+        assertEquals("1. e4 e5 is a mistake already, so it isn't unanswered too", 2, fixes.size)
+        assertEquals(setOf(6, 4), fixes.map { it.count }.toSet())
+        assertEquals("no answer yet", 1, Fix.find(lessons, emptyList(), gaps, emptyMap(), emptyMap(), book).size)
+        val solved = mapOf(lessons[0].main.habit.position.epd to PuzzleRecord(1, 0, Long.MAX_VALUE))
+        assertEquals("Sicilian Defense", Fix.find(lessons, emptyList(), gaps, answers, solved, book).single().opening)
+
+        val plans = OpeningPlan.all(Side.WHITE, tree.openingResults(book), List(5) { fixes[0] }, mapOf("Pirc Defense" to listOf(moves("1. e4 d6"))))
+        assertEquals(fixes[0].opening, plans[0].name)
+        assertEquals(3, plans[0].fixes.size)
+        assertEquals(3, plans.size)
+    }
+
+    @Test fun agreesUnlessAnotherMoveIsStored() {
+        val r = Repertoire(Side.BLACK).adding(moves("1. e4 e5 2. Nf3 Nc6"))
+        assertTrue(r.agrees(moves("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6")))
+        assertTrue(r.agrees(moves("1. d4 d5 2. c4")))
+        assertFalse(r.agrees(moves("1. e4 e5 2. Nf3 f6 3. Nxe5")))
+    }
+
+    @Test fun linesThroughAFixComeFirst() {
+        val a = moves("1. e4 e5 2. Nf3 Nc6 3. Bb5")
+        val b = moves("1. e4 c5 2. Nf3")
+        val c = moves("1. e4 e6 2. d4")
+        var r = Repertoire(Side.WHITE)
+        for (line in listOf(a, b, c)) r = r.adding(line)
+        val tree = GameTree(Side.WHITE, (0..3).map { game("1. e4 e5 2. Nf3 Nc6", Outcome.WIN, it) })
+        assertEquals(a, r.linesToPlay(r.lines(), tree, emptySet()).first())
+        assertEquals(c, r.linesToPlay(r.lines(), tree, setOf(c.dropLast(1).position.key)).first())
+        assertEquals(2, r.linesToPlay(r.lines(), tree, emptySet(), 2).size)
+        for (item in r.answersIn(a)) r = r.reviewed(item.move, Position.of(item.epd)!!.key, true)
+        assertEquals("known lines come last", a, r.linesToPlay(r.lines(), tree, emptySet()).last())
+    }
+
+    @Test fun answersComeFromTheRepertoireThenHabitsUnlessBad() {
+        val tree = GameTree(Side.BLACK, (0..2).map { game("1. e4 d5 2. exd5", Outcome.WIN, it, Side.BLACK) })
+        val habit = tree.habits(2).single()
+        val fine = mapOf(habit.id to Verdict(move("e7e5"), -20, -50))
+        val bad = mapOf(habit.id to Verdict(move("e7e5"), -20, -300))
+        val none = Repertoire(Side.BLACK)
+        assertEquals("d7d5", answerPuzzles(listOf(habit), fine, none).single().best.uci)
+        assertNull(answerPuzzles(listOf(habit), fine, none).single().mistake)
+        assertEquals("e7e5", answerPuzzles(listOf(habit), bad, none).single().best.uci)
+        assertEquals("d7d5", answerPuzzles(listOf(habit), bad, none).single().mistake?.uci)
+        assertEquals("c7c5", answerPuzzles(listOf(habit), emptyMap(), none.adding(moves("1. e4 c5"))).single().best.uci)
+        assertEquals(emptyList<Puzzle>(), answerPuzzles(listOf(habit), emptyMap(), none))
     }
 
     /** The format of https://lichess.org/api/cloud-eval, with castling as the king taking its rook. */

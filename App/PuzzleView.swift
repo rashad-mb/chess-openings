@@ -1,13 +1,15 @@
 import SwiftUI
 
-/// Asks for the best move in positions from the player's own games.
+/// Asks for the best move in positions from the player's own games: given ones until each was right, or answers to
+/// frequent moves for as long as the player likes.
 @MainActor @Observable
 final class PuzzleSession: Identifiable {
     enum Phase: Equatable {
         case asking
         /// The engine is looking at a move that isn't the expected one.
         case checking(Move)
-        case answered(Move, isRight: Bool)
+        /// The move is nil when the player asked for the answer. `isKept` when it is now in the repertoire.
+        case answered(Move?, isRight: Bool, isKept: Bool)
         case finished
     }
 
@@ -22,10 +24,16 @@ final class PuzzleSession: Identifiable {
     private var queue: [Puzzle]?
     private let side: Side
     private var recent: [String] = []
+    /// Whether these are the player's own mistakes, rather than any frequent position.
+    let isFixing: Bool
+    /// Whether this is a step of a course.
+    let isCourse: Bool
 
     init(model: AppModel, side: Side) {
         self.model = model
         self.side = side
+        isFixing = false
+        isCourse = false
         next()
     }
 
@@ -33,14 +41,18 @@ final class PuzzleSession: Identifiable {
     init(model: AppModel, lesson: Lesson) {
         self.model = model
         side = lesson.side
+        isFixing = true
+        isCourse = false
         queue = lesson.mistakes.map(Puzzle.init)
         next()
     }
 
     /// Practises some positions until each was right.
-    init(model: AppModel, side: Side, puzzles: [Puzzle]) {
+    init(model: AppModel, side: Side, puzzles: [Puzzle], isCourse: Bool = false) {
         self.model = model
         self.side = side
+        self.isCourse = isCourse
+        isFixing = true
         queue = puzzles
         next()
     }
@@ -50,13 +62,17 @@ final class PuzzleSession: Identifiable {
         if queue != nil {
             puzzle = queue!.isEmpty ? nil : queue!.removeFirst()
         } else {
-            puzzle = model.puzzles(side).next(records: model.puzzleRecords, recent: recent)
+            puzzle = (model.puzzles[side] ?? []).next(records: model.puzzleRecords, recent: recent)
         }
         if let puzzle { recent.append(puzzle.id) }
         phase = puzzle == nil ? .finished : .asking
     }
 
     func showHint() { hint = puzzle?.best.from }
+
+    func showAnswer() {
+        if let puzzle, phase == .asking { finish(puzzle, nil, isRight: false) }
+    }
 
     func answer(_ move: Move) {
         guard let puzzle, phase == .asking else { return }
@@ -72,8 +88,9 @@ final class PuzzleSession: Identifiable {
         }
     }
 
-    private func finish(_ puzzle: Puzzle, _ move: Move, isRight: Bool) {
-        phase = .answered(move, isRight: isRight)
+    private func finish(_ puzzle: Puzzle, _ move: Move?, isRight: Bool) {
+        let isKept = isFixing && isRight && move.map { model.keep($0, for: puzzle) } == true
+        phase = .answered(move, isRight: isRight, isKept: isKept)
         if isRight { right += 1 } else { wrong += 1 }
         // Solved with a hint, it comes back like a missed one.
         model.reviewPuzzle(puzzle, correct: isRight && hint == nil)
@@ -85,19 +102,23 @@ struct PuzzleView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State var session: PuzzleSession
+    /// Called at the end instead of showing a summary.
+    var onDone: (() -> Void)?
 
     var body: some View {
         NavigationStack {
             Group {
-                if let puzzle = session.puzzle { page(puzzle).id(puzzle.id) } else { summary }
+                if let puzzle = session.puzzle { page(puzzle).id(puzzle.id) } else if session.isCourse { Color.clear } else { summary }
             }
             .navigationTitle(session.right + session.wrong == 0 ? "Puzzles" : "\(session.right) of \(session.right + session.wrong) right")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if session.isCourse { ToolbarItem(placement: .principal) { StepBar(step: .fix) } }
                 ToolbarItem(placement: .topBarLeading) { Button("Close", systemImage: "xmark") { dismiss() } }
             }
         }
         .tint(.brand)
+        .onChange(of: session.phase) { if session.phase == .finished { onDone?() } }
         .sensoryFeedback(.success, trigger: session.right)
         .sensoryFeedback(.error, trigger: session.wrong)
     }
@@ -105,12 +126,8 @@ struct PuzzleView: View {
     private func page(_ puzzle: Puzzle) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(model.book.name(of: puzzle.path)?.name ?? "Opening").font(.headline)
-                    Text(origin(puzzle)).font(.subheadline).foregroundStyle(.secondary)
-                }
                 switch session.phase {
-                case .answered(let move, let isRight): answer(puzzle, move, isRight)
+                case .answered(let move, let isRight, let isKept): answer(puzzle, move, isRight, isKept)
                 default: question(puzzle)
                 }
             }
@@ -126,15 +143,29 @@ struct PuzzleView: View {
         }
     }
 
-    private func origin(_ puzzle: Puzzle) -> String {
-        let move = "Move \(puzzle.path.count / 2 + 1)"
-        if puzzle.isChance == true { return "\(move), your opponent has just made a mistake" }
-        return puzzle.mistake == nil ? "\(move), a typical position from your games" : "\(move), you went wrong here before"
+    /// What is asked, above the board.
+    private func prompt(_ puzzle: Puzzle) -> (title: String, text: String) {
+        guard let last = puzzle.path.last else { return ("Your first move", "What do you play?") }
+        let name = Array(puzzle.path.dropLast()).position.san(last)
+        if puzzle.isChance { return ("\(name) was a mistake", "How do you punish it?") }
+        if session.isFixing, let mistake = puzzle.mistake {
+            let wrong = puzzle.position.san(mistake)
+            return (puzzle.games > 1 ? "You usually play \(wrong) here" : "You played \(wrong) here", "What is better?")
+        }
+        let title = "\(puzzle.side.other.name) played \(name)"
+        if session.isFixing { return (title, "You have no answer to this yet. What is best?") }
+        let games = "\(counted(puzzle.games, "game")) of yours"
+        return (title, model.book.name(of: puzzle.path).map { "\($0.name), \(games)" } ?? games)
     }
 
     @ViewBuilder
     private func question(_ puzzle: Puzzle) -> some View {
         let position = puzzle.position
+        let prompt = prompt(puzzle)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(prompt.title).font(.title2.bold())
+            Text(prompt.text).foregroundStyle(.secondary)
+        }
         if case .checking(let move) = session.phase {
             BoardView(position: position.after(move), side: puzzle.side, lastMove: move)
             HStack(spacing: 10) {
@@ -143,30 +174,46 @@ struct PuzzleView: View {
             }
             .frame(minHeight: 44)
         } else {
-            BoardView(position: position, side: puzzle.side, lastMove: puzzle.path.last, hint: session.hint) { session.answer($0) }
+            let wrong = session.isFixing && !puzzle.isChance ? puzzle.mistake : nil
+            BoardView(
+                position: position, side: puzzle.side, lastMove: puzzle.path.last,
+                arrows: wrong.map { [Arrow(move: $0, color: .loss)] } ?? [], hint: session.hint) { session.answer($0) }
             HStack {
-                Text("Find the best move for \(puzzle.side.name)").font(.title3.weight(.medium))
+                Text("Your move").font(.title3.weight(.medium))
                 Spacer()
-                Button("Hint", systemImage: "lightbulb") { session.showHint() }
-                    .buttonStyle(.glass)
-                    .disabled(session.hint != nil)
+                if session.hint == nil {
+                    Button("Hint", systemImage: "lightbulb") { session.showHint() }.buttonStyle(.glass)
+                } else {
+                    Button("Show me", systemImage: "eye") { session.showAnswer() }.buttonStyle(.glass)
+                }
             }
             .frame(minHeight: 44)
         }
     }
 
     @ViewBuilder
-    private func answer(_ puzzle: Puzzle, _ move: Move, _ isRight: Bool) -> some View {
+    private func answer(_ puzzle: Puzzle, _ move: Move?, _ isRight: Bool, _ isKept: Bool) -> some View {
         let position = puzzle.position
-        let name = position.san(move), best = position.san(puzzle.best)
-        Text(!isRight ? "\(name) isn't it. Play \(best)." : move == puzzle.best ? "\(best) is right" : "\(name) works too. \(best) is the first choice.")
-            .font(.title3.bold())
-            .foregroundStyle(isRight ? Color.win : Color.loss)
+        let best = position.san(puzzle.best)
+        VStack(alignment: .leading, spacing: 4) {
+            Group {
+                if let move {
+                    let name = position.san(move)
+                    Text(!isRight ? "\(name) isn't it. Play \(best)." : move == puzzle.best ? "\(best) is right" : "\(name) works too. \(best) is the first choice.")
+                        .foregroundStyle(isRight ? Color.win : Color.loss)
+                } else {
+                    Text("Play \(best)")
+                }
+            }
+            .font(.title2.bold())
+            if isKept { Text("Now it is in your line.").foregroundStyle(.secondary) }
+        }
         // After a right answer, the comparison is with what went wrong in the player's games.
-        let worse = isRight ? puzzle.mistake : move
+        let isFromGames = isRight || move == nil
+        let worse = isFromGames ? puzzle.mistake : move
         CompareView(
             position: position, path: puzzle.path, played: worse == puzzle.best ? nil : worse, better: puzzle.best,
-            note: isRight ? worse.flatMap { model.playableNote($0, better: puzzle.best, in: position) } : nil)
+            note: isFromGames ? worse.flatMap { model.playableNote($0, better: puzzle.best, in: position) } : nil)
     }
 
     private var summary: some View {
@@ -174,7 +221,7 @@ struct PuzzleView: View {
             Spacer()
             Image(systemName: "checkmark.circle.fill").font(.system(size: 64)).foregroundStyle(.tint)
             Text("Done").font(.largeTitle.bold())
-            Text("If it goes wrong in a game again, it comes back to Mistakes.").foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text("If it goes wrong in a game again, it comes back to its opening.").foregroundStyle(.secondary).multilineTextAlignment(.center)
             Spacer()
             Button { dismiss() } label: { Text("Finish").frame(maxWidth: .infinity).padding(.vertical, 6) }
                 .prominent()

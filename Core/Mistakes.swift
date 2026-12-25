@@ -97,21 +97,17 @@ extension GameTree {
     }
 }
 
-struct OpeningResult: Identifiable, Hashable, Sendable {
+struct OpeningResult: Hashable, Sendable {
     let side: Side
     let name: String
     let tally: Tally
     /// Shortest way into the opening.
     let path: [Move]
-
-    var id: String { "\(side.rawValue)\(name)" }
-    /// Points lost compared with scoring 50%.
-    var pointsLost: Double { (0.5 - tally.score) * Double(tally.total) }
 }
 
 extension GameTree {
-    /// Openings with a score under 50%, those that cost the most points first.
-    func weakOpenings(book: OpeningBook, minimum: Int) -> [OpeningResult] {
+    /// How the player does in each opening family, most played first.
+    func openingResults(book: OpeningBook) -> [OpeningResult] {
         var found: [String: (tally: Tally, path: [Move])] = [:]
         for game in games {
             var position = Position.start
@@ -131,7 +127,6 @@ extension GameTree {
         }
         return found
             .map { OpeningResult(side: side, name: $0.key, tally: $0.value.tally, path: $0.value.path) }
-            .filter { $0.tally.total >= minimum && $0.pointsLost > 0 }
-            .sorted { ($0.pointsLost, $1.name) > ($1.pointsLost, $0.name) }
+            .sorted { ($0.tally.total, $1.name) > ($1.tally.total, $0.name) }
     }
 }

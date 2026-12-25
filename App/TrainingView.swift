@@ -1,141 +1,5 @@
 import SwiftUI
 
-struct TrainView: View {
-    @Environment(AppModel.self) private var model
-    @State private var side = Side.white
-    @State private var session: TrainingSession?
-    @State private var puzzles: PuzzleSession?
-    @State private var playOn: PlayOnSession?
-
-    var body: some View {
-        NavigationStack {
-            List {
-                playOnSection
-                puzzleSection
-                openingSection
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .principal) { SidePicker(side: $side) } }
-            .fullScreenCover(item: $session) { TrainingView(session: $0) }
-            .fullScreenCover(item: $puzzles) { PuzzleView(session: $0) }
-            .fullScreenCover(item: $playOn) { PlayOnView(session: $0) }
-        }
-    }
-
-    private var playOnSection: some View {
-        let starts = model.playOnStarts(side)
-        let first = starts.max { ($0.value.count, $1.key) < ($1.value.count, $0.key) }?.value.first
-        return Section {
-            Button { playOn = PlayOnSession(model: model, side: side, starts: starts) } label: {
-                HStack(spacing: 14) {
-                    if let first { BoardView(position: first.position, side: side).frame(width: 84) }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Play on").font(.headline).foregroundStyle(Color.primary)
-                        Text(starts.isEmpty ? "Needs a few games or a repertoire" : "Find \(PlayOn.moves) good moves from where your lines end")
-                            .font(.subheadline).foregroundStyle(starts.isEmpty ? Color.secondary : Color.primary)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "play.fill")
-                }
-                .padding(.vertical, 4)
-            }
-            .disabled(starts.isEmpty)
-        }
-    }
-
-    private var puzzleSection: some View {
-        let all = model.puzzles(side)
-        let solved = all.filter { (model.puzzleRecords[$0.id]?.streak ?? 0) > 0 }.count
-        return Section {
-            Button { puzzles = PuzzleSession(model: model, side: side) } label: {
-                HStack(spacing: 14) {
-                    if let first = all.first {
-                        BoardView(position: first.position, side: side).frame(width: 84)
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Puzzles").font(.headline).foregroundStyle(Color.primary)
-                        Text("Find the best move in positions from your games").font(.subheadline).foregroundStyle(Color.primary)
-                        Text(all.isEmpty ? "Looking for positions" : "\(solved) of \(all.count) solved").font(.subheadline).foregroundStyle(Color.secondary)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "play.fill")
-                }
-                .padding(.vertical, 4)
-            }
-            .disabled(all.isEmpty)
-        }
-    }
-
-    @ViewBuilder
-    private var openingSection: some View {
-        let openings = model.openings(side)
-        if openings.isEmpty {
-            Section("Openings") {
-                Button("Add moves to your \(side.name) repertoire first") { model.tab = .repertoire }
-            }
-        } else {
-            ExtendSection(side: side)
-            Section("Openings") {
-                row("All \(side.name) openings", openings.flatMap(\.lines))
-                ForEach(openings) { row($0.name, $0.lines) }
-            }
-        }
-    }
-
-    private func row(_ name: String, _ lines: [[Move]]) -> some View {
-        let progress = model.progress(side, lines)
-        return Button { session = TrainingSession(model: model, side: side, lines: lines) } label: {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(name).font(.headline).foregroundStyle(Color.primary)
-                    ProgressView(value: Double(progress.known), total: Double(max(1, progress.total)))
-                    Text("\(progress.known) of \(counted(progress.total, "move")) known, \(counted(lines.count, "line"))")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.secondary)
-                }
-                Image(systemName: "play.fill")
-            }
-            .padding(.vertical, 4)
-        }
-    }
-}
-
-/// Offers to carry short lines on to move 12, and shows how far that is.
-struct ExtendSection: View {
-    @Environment(AppModel.self) private var model
-    let side: Side
-
-    var body: some View {
-        if let extending = model.extending {
-            Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Extending your \(extending.side.name) lines to move 12")
-                    ProgressView(value: Double(extending.done), total: Double(max(1, extending.total)))
-                }
-                .padding(.vertical, 4)
-            }
-        } else {
-            let short = model.repertoire(side).shortLines().count
-            if short > 0 {
-                Section {
-                    Button("Extend \(counted(short, "line")) to move 12", systemImage: "arrow.right.to.line") { model.extendLines(side) }
-                } footer: {
-                    Text("Also adds the other move orders your opponents use.")
-                }
-            }
-        }
-    }
-}
-
-extension AppModel {
-    /// The player's own moves in some lines, and how many of them they got right last time.
-    func progress(_ side: Side, _ lines: [[Move]]) -> (known: Int, total: Int) {
-        let repertoire = repertoire(side)
-        let items = Set(lines.flatMap { repertoire.answers(in: $0) })
-        return (items.filter { $0.card!.isKnown }.count, items.count)
-    }
-}
-
 /// Drills repertoire lines from move 1 until each was played to its end without a miss. Lines with unknown moves come first.
 @MainActor @Observable
 final class TrainingSession: Identifiable {
@@ -294,24 +158,24 @@ struct TrainingView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var model
     @State var session: TrainingSession
-    @State private var playOn: PlayOnSession?
+    /// Called once every line was played.
+    let onDone: () -> Void
 
     var body: some View {
         NavigationStack {
-            Group {
-                if session.phase == .finished { summary } else { board }
-            }
-            .navigationTitle(session.phase == .finished ? "" : session.side.name)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Close", systemImage: "xmark") { dismiss() }
+            board
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .principal) { StepBar(step: .lines) }
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Close", systemImage: "xmark") { dismiss() }
+                    }
                 }
-            }
         }
         .tint(.brand)
         .onAppear { session.start() }
         .onDisappear { session.stop() }
+        .onChange(of: session.phase) { if session.phase == .finished { onDone() } }
         .sensoryFeedback(.success, trigger: session.right)
         .sensoryFeedback(.error, trigger: session.wrong)
     }
@@ -361,25 +225,5 @@ struct TrainingView: View {
     }
     private var prompt: String {
         session.note ?? (session.phase == .asking ? "Your move" : " ")
-    }
-
-    private var summary: some View {
-        VStack(spacing: 12) {
-            Spacer()
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 64)).foregroundStyle(.tint)
-            Text("Done").font(.largeTitle.bold())
-            Text(session.wrong == 0 ? "You played \(counted(session.lines.count, "line")) without a mistake." : "\(counted(session.lines.count, "line")) finished, \(counted(session.wrong, "move")) missed on the way.")
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Spacer()
-            Button { dismiss() } label: { Text("Finish").frame(maxWidth: .infinity).padding(.vertical, 6) }
-                .prominent()
-            Button {
-                playOn = PlayOnSession(model: model, side: session.side, starts: ["": session.lines])
-            } label: { Text("Play on from here").frame(maxWidth: .infinity).padding(.vertical, 6) }
-                .buttonStyle(.glass)
-        }
-        .padding(28)
-        .fullScreenCover(item: $playOn) { PlayOnView(session: $0) }
     }
 }

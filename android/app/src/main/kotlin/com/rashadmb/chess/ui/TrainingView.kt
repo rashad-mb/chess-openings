@@ -34,7 +34,6 @@ import com.rashadmb.chess.core.Puzzle
 import com.rashadmb.chess.core.RepertoireMove
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.Square
-import com.rashadmb.chess.core.label
 import com.rashadmb.chess.core.position
 import kotlinx.coroutines.delay
 
@@ -187,7 +186,7 @@ class TrainingSession(private val model: AppModel, val side: Side, val lines: Li
 }
 
 @Composable
-fun TrainingView(model: AppModel, session: TrainingSession, onPlayOn: () -> Unit, onClose: () -> Unit) {
+fun TrainingView(model: AppModel, session: TrainingSession, onDone: () -> Unit, onClose: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     BackHandler(onBack = onClose)
     LaunchedEffect(session, session.phase) {
@@ -199,9 +198,8 @@ fun TrainingView(model: AppModel, session: TrainingSession, onPlayOn: () -> Unit
 
     val isFinished = session.phase == TrainingSession.Phase.Finished
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-        CloseBar(if (isFinished) "" else session.side.label, onClose)
-        if (!isFinished) Drill(model, session)
-        else DoneView(summary(session), onClose) { PlainButton("Play on from here", Modifier.fillMaxWidth(), onClick = onPlayOn) }
+        CloseBar(onClose) { StepBar(Step.LINES) }
+        if (isFinished) LaunchedEffect(Unit) { onDone() } else Drill(model, session)
     }
 }
 
@@ -237,10 +235,4 @@ private fun Drill(model: AppModel, session: TrainingSession) {
             }
         }
     }
-}
-
-private fun summary(session: TrainingSession): String {
-    val lines = counted(session.lines.size, "line")
-    return if (session.wrong == 0) "You played $lines without a mistake."
-    else "$lines finished, ${counted(session.wrong, "move")} missed on the way."
 }

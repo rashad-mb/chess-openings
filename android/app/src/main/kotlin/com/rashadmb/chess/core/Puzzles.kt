@@ -1,10 +1,8 @@
 package com.rashadmb.chess.core
 
-import kotlin.math.abs
 import kotlinx.serialization.Serializable
 
-/** A position from the player's games in which one move is clearly best. */
-@Serializable
+/** A position from the player's games with the move to find in it. */
 data class Puzzle(
     val side: Side,
     /** Moves that lead to the position. */
@@ -29,17 +27,8 @@ data class Puzzle(
     val position: Position get() = Position.of(id)!!
 
     companion object {
-        /** Winning chance by which the best move must beat every other move. */
-        const val MARGIN = 6.0
-
         /** Another move that gives away less than this is accepted too. */
         const val TOLERANCE = 3.0
-
-        /** Whether a position makes a good puzzle: one move stands out, the game is still open, and it isn't just taking back. */
-        fun isInstructive(best: Move, score: Int, second: Int?, lastMove: Move?): Boolean {
-            if (second == null || abs(score) > 400 || best.to == lastMove?.to) return false
-            return Verdict.winChance(score) - Verdict.winChance(second) >= MARGIN
-        }
     }
 }
 
@@ -72,36 +61,4 @@ fun List<Puzzle>.next(records: Map<String, PuzzleRecord>, recent: List<String>):
     (new.firstOrNull { (it.mistake != null) == wantsMistake } ?: new.firstOrNull())?.let { return it }
 
     return open.minWithOrNull(oldestFirst) ?: firstOrNull()
-}
-
-/** A position that may become a puzzle. [played] is the player's most frequent move there. */
-class Candidate(val path: List<Move>, val position: Position, val played: Move, val games: Int)
-
-/**
- * Positions with the player to move from the openings they play most, most frequent first. They start at
- * move 4, where openings begin to differ, and end at move 15.
- */
-fun GameTree.puzzleCandidates(book: OpeningBook, openings: Int = 5): List<Candidate> {
-    val families = games.map { book.name(it.moves)?.family }
-    val top = families.filterNotNull().groupingBy { it }.eachCount().entries
-        .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
-        .take(openings).mapTo(HashSet()) { it.key }
-
-    val result = ArrayList<Candidate>()
-    val seen = HashSet<Long>()
-    for (index in games.indices.reversed()) {
-        if (families[index] !in top) continue
-        val moves = games[index].moves
-        var position = Position.START
-        moves.forEachIndexed { ply, move ->
-            if (ply >= 6 && position.turn == side && seen.add(position.key)) {
-                val node = this[position.key]
-                val favourite = node?.branches?.firstOrNull()
-                if (favourite != null) result.add(Candidate(moves.take(ply), position, favourite.move, node.tally.total))
-            }
-            position = position.after(move)
-        }
-    }
-    // Equal counts keep the newest games first.
-    return result.sortedByDescending { it.games }
 }

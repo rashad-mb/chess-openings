@@ -108,10 +108,10 @@ final class GameTests: XCTestCase {
         XCTAssertEqual(mistakes(.win, played: -300), 1)
     }
 
-    func testWeakOpenings() {
+    func testOpeningResults() {
         let book = OpeningBook(tsv: "\(GameTests.moves("1. e4 e5").position.epd)\tC20\tKing's Pawn Game: Test\n")
         let tree = GameTree(side: .white, games: (0..<3).map { Self.game("1. e4 e5 2. Nf3", .loss, day: $0) })
-        let weak = tree.weakOpenings(book: book, minimum: 3)
+        let weak = tree.openingResults(book: book)
         XCTAssertEqual(weak.map(\.name), ["King's Pawn Game"])
         XCTAssertEqual(weak.first?.path.count, 2)
     }
@@ -318,15 +318,6 @@ final class LessonTests: XCTestCase {
         XCTAssertEqual(answer(true), 2, "then the one solved longest ago")
     }
 
-    func testInstructivePositions() {
-        let position = GameTests.moves("1. e4 d5 2. exd5").position
-        let take = Move(uci: "d8d5")!, other = Move(uci: "g8f6")!, last = Move(uci: "e4d5")!
-        XCTAssertFalse(Puzzle.isInstructive(position, best: take, score: 0, second: -200, lastMove: last))
-        XCTAssertTrue(Puzzle.isInstructive(position, best: other, score: 0, second: -200, lastMove: last))
-        XCTAssertFalse(Puzzle.isInstructive(position, best: other, score: 0, second: -20, lastMove: last))
-        XCTAssertFalse(Puzzle.isInstructive(position, best: other, score: 900, second: 0, lastMove: last))
-    }
-
     func testMoveOrders() {
         var r = Repertoire(side: .black)
         r.add(GameTests.moves("1. d4 Nf6 2. c4 e6 3. Nf3 d5"))
@@ -363,6 +354,7 @@ final class ReviewTests: XCTestCase {
         let review = GameReview(game, book: OpeningBook(tsv: ""), verdicts: verdicts)
         XCTAssertEqual(review?.slip?.position.san(review!.slip!.move), "Nc3")
         XCTAssertEqual(review?.slip?.path.count, 4)
+        XCTAssertEqual(review?.whiteChance ?? 0, Verdict.winChance(100), accuracy: 0.01)
 
         let chances = MissedChance.find(in: [game, GameTests.game("1. e4 e5", .win)], steps: [game.id: ids], verdicts: verdicts)
         XCTAssertEqual(chances.count, 1)
@@ -384,10 +376,10 @@ final class ReviewTests: XCTestCase {
         XCTAssertNil(PlayOn.reply(played: [], engine: [], chance: 0.5))
     }
 
-    func testFamiliarLines() {
+    func testFrequentPositions() {
         let shared = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6"
         let tree = GameTree(side: .white, games: ["\(shared) 4. Ba4", "\(shared) 4. Bxc6", "1. d4"].map { GameTests.game($0, .win) })
-        XCTAssertEqual(tree.familiarLines().map(\.notation), [shared])
+        XCTAssertEqual(tree.frequentPositions().map(\.notation), [shared])
     }
 
     /// The format of https://lichess.org/api/cloud-eval, with castling as the king taking its rook.
@@ -401,5 +393,75 @@ final class ReviewTests: XCTestCase {
         let mate = #"{"depth":40,"pvs":[{"moves":"f8c5 e1h1","mate":-3}]}"#
         let before = GameTests.moves("1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 4. d3").position
         XCTAssertEqual(try JSONDecoder().decode(CloudEvaluation.self, from: Data(mate.utf8)).moves(in: before).first?.score, 9994)
+    }
+}
+
+final class PlanTests: XCTestCase {
+    func testFixesAreTheCostliestFewAndEachPositionCountsOnce() {
+        let book = OpeningBook(tsv: "\(GameTests.moves("1. e4 e5").position.epd)\tC20\tKing's Pawn Game\n\(GameTests.moves("1. e4 c5").position.epd)\tB20\tSicilian Defense\n")
+        let games = (0..<6).map { GameTests.game("1. e4 e5 2. Qh5 Nc6", .loss, day: $0) } + (6..<10).map { GameTests.game("1. e4 c5 2. a3", .loss, day: $0) }
+        let tree = GameTree(side: .white, games: games)
+        let habits = tree.habits(minimum: 2).filter { $0.move.uci == "d1h5" }
+        let better = Move(uci: "g1f3")!
+        let verdicts = Dictionary(uniqueKeysWithValues: habits.map { ($0.id, Verdict(best: better, bestScore: 60, playedScore: -60)) })
+        let bad = tree.mistakes(habits: habits, verdicts: verdicts, repertoire: Repertoire(side: .white))
+        let lessons = Lesson.group(bad, book: book, trees: [.white: tree])
+        var repertoire = Repertoire(side: .white)
+        repertoire.add(GameTests.moves("1. e4 g6 2. d4"))
+        let gaps = repertoire.gaps(in: tree, minimum: 2)
+        XCTAssertEqual(gaps.map(\.path.notation), ["1. e4 e5", "1. e4 c5"])
+        let answers = Dictionary(uniqueKeysWithValues: gaps.map { ($0.path.position.epd, better) })
+
+        let fixes = Fix.find(lessons: lessons, chances: [], gaps: gaps, answers: answers, records: [:], book: book)
+        XCTAssertEqual(fixes.count, 2, "1. e4 e5 is a mistake already, so it isn't unanswered too")
+        XCTAssertEqual(Set(fixes.map(\.count)), [6, 4])
+        XCTAssertEqual(Fix.find(lessons: lessons, chances: [], gaps: gaps, answers: [:], records: [:], book: book).count, 1, "no answer yet")
+        let solved = [lessons[0].main.habit.position.epd: PuzzleRecord(streak: 1, misses: 0, last: .distantFuture)]
+        XCTAssertEqual(Fix.find(lessons: lessons, chances: [], gaps: gaps, answers: answers, records: solved, book: book).map(\.opening), ["Sicilian Defense"])
+
+        let plans = OpeningPlan.all(
+            side: .white, results: tree.openingResults(book: book), fixes: Array(repeating: fixes[0], count: 5),
+            lines: ["Pirc Defense": [GameTests.moves("1. e4 d6")]])
+        XCTAssertEqual(plans.map(\.name).first, fixes[0].opening)
+        XCTAssertEqual(plans[0].fixes.count, 3)
+        XCTAssertEqual(plans.count, 3)
+    }
+
+    func testAgreesUnlessAnotherMoveIsStored() {
+        var r = Repertoire(side: .black)
+        r.add(GameTests.moves("1. e4 e5 2. Nf3 Nc6"))
+        XCTAssertTrue(r.agrees(with: GameTests.moves("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6")))
+        XCTAssertTrue(r.agrees(with: GameTests.moves("1. d4 d5 2. c4")))
+        XCTAssertFalse(r.agrees(with: GameTests.moves("1. e4 e5 2. Nf3 f6 3. Nxe5")))
+    }
+
+    func testLinesThroughAFixComeFirst() {
+        let a = GameTests.moves("1. e4 e5 2. Nf3 Nc6 3. Bb5"), c = GameTests.moves("1. e4 e6 2. d4")
+        var r = Repertoire(side: .white)
+        for line in [a, GameTests.moves("1. e4 c5 2. Nf3"), c] { r.add(line) }
+        let tree = GameTree(side: .white, games: (0..<4).map { GameTests.game("1. e4 e5 2. Nf3 Nc6", .win, day: $0) })
+        XCTAssertEqual(r.linesToPlay(r.lines(), tree: tree, through: []).first, a)
+        XCTAssertEqual(r.linesToPlay(r.lines(), tree: tree, through: [Array(c.dropLast()).position.key]).first, c)
+        XCTAssertEqual(r.linesToPlay(r.lines(), tree: tree, through: [], count: 2).count, 2)
+        for item in r.answers(in: a) { r.review(item.move, at: Position(fen: item.epd)!.key, correct: true) }
+        XCTAssertEqual(r.linesToPlay(r.lines(), tree: tree, through: []).last, a, "known lines come last")
+    }
+
+    func testAnswersComeFromTheRepertoireThenHabitsUnlessBad() {
+        let tree = GameTree(side: .black, games: (0..<3).map { GameTests.game("1. e4 d5 2. exd5", .win, day: $0, side: .black) })
+        let habits = tree.habits(minimum: 2)
+        XCTAssertEqual(habits.count, 1)
+        func verdict(_ score: Int) -> [String: Verdict] { [habits[0].id: Verdict(best: Move(uci: "e7e5")!, bestScore: -20, playedScore: score)] }
+        let none = Repertoire(side: .black)
+        var sicilian = none
+        sicilian.add(GameTests.moves("1. e4 c5"))
+        let fine = answerPuzzles(habits: habits, verdicts: verdict(-50), repertoire: none)
+        XCTAssertEqual(fine.map(\.best.uci), ["d7d5"])
+        XCTAssertNil(fine[0].mistake)
+        let bad = answerPuzzles(habits: habits, verdicts: verdict(-300), repertoire: none)
+        XCTAssertEqual(bad.map(\.best.uci), ["e7e5"])
+        XCTAssertEqual(bad[0].mistake?.uci, "d7d5")
+        XCTAssertEqual(answerPuzzles(habits: habits, verdicts: [:], repertoire: sicilian).map(\.best.uci), ["c7c5"])
+        XCTAssertEqual(answerPuzzles(habits: habits, verdicts: [:], repertoire: none), [])
     }
 }

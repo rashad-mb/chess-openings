@@ -19,6 +19,8 @@ final class PlayOnSession: Identifiable {
     let side: Side
     /// Lines to start from, by opening.
     let starts: [String: [[Move]]]
+    /// Whether these are positions from games rather than the ends of lines.
+    let isFrequent: Bool
     /// Nil for all of them.
     var opening: String? { didSet { if opening != oldValue { upcoming = []; newGame() } } }
 
@@ -45,10 +47,11 @@ final class PlayOnSession: Identifiable {
     private var upcoming: [[Move]] = []
     @ObservationIgnored private var task: Task<Void, Never>?
 
-    init(model: AppModel, side: Side, starts: [String: [[Move]]]) {
+    init(model: AppModel, side: Side, starts: [String: [[Move]]], isFrequent: Bool = false) {
         self.model = model
         self.side = side
         self.starts = starts
+        self.isFrequent = isFrequent
     }
 
     var position: Position { path.position }
@@ -155,6 +158,8 @@ struct PlayOnView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State var session: PlayOnSession
+    /// The opening whose last step this is.
+    var course: String?
 
     var body: some View {
         NavigationStack {
@@ -168,6 +173,7 @@ struct PlayOnView: View {
             .navigationTitle("Play on")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if course != nil { ToolbarItem(placement: .principal) { StepBar(step: .playOn) } }
                 ToolbarItem(placement: .topBarLeading) { Button("Close", systemImage: "xmark") { dismiss() } }
                 if session.starts.count > 1 {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -201,7 +207,7 @@ struct PlayOnView: View {
             HStack(spacing: 10) {
                 switch session.phase {
                 case .asking:
-                    Text(session.path.count <= session.given + 1 ? "Your line ends here. What now?" : "Your move").font(.title3.weight(.medium))
+                    Text(session.path.count > session.given + 1 ? "Your move" : session.isFrequent ? "You often get here. What now?" : "Your line ends here. What now?").font(.title3.weight(.medium))
                     Spacer()
                     Button("Hint", systemImage: "lightbulb") { session.showHint() }
                         .buttonStyle(.glass)
@@ -264,8 +270,15 @@ struct PlayOnView: View {
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 8) {
-                Button { session.newGame() } label: { Text("Next position").frame(maxWidth: .infinity).padding(.vertical, 6) }
-                    .prominent()
+                if let course {
+                    Button { dismiss() } label: { Text("Finish \(course)").lineLimit(1).frame(maxWidth: .infinity).padding(.vertical, 6) }
+                        .prominent()
+                    Button { session.newGame() } label: { Text("Next position").frame(maxWidth: .infinity).padding(.vertical, 6) }
+                        .buttonStyle(.glass)
+                } else {
+                    Button { session.newGame() } label: { Text("Next position").frame(maxWidth: .infinity).padding(.vertical, 6) }
+                        .prominent()
+                }
                 Button { session.replay() } label: { Text("Play this one again").frame(maxWidth: .infinity).padding(.vertical, 6) }
                     .buttonStyle(.glass)
             }

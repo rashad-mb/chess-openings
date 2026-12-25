@@ -78,6 +78,16 @@ class Repertoire private constructor(val side: Side, private val moves: Map<Long
         return true
     }
 
+    /** Whether a line only plays moves of the player that are stored, or where nothing is stored yet. */
+    fun agrees(line: List<Move>): Boolean {
+        var position = Position.START
+        for (move in line) {
+            if (position.turn == side && answers(position.key).let { it.isNotEmpty() && it.none { item -> item.move == move } }) return false
+            position = position.after(move)
+        }
+        return true
+    }
+
     // Editing
 
     /**

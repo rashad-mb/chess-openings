@@ -141,7 +141,7 @@ fun CompareView(model: AppModel, position: Position, path: List<Move>, played: M
 }
 
 @Composable
-private fun Reason(icon: ImageVector, color: Color, text: String) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+fun Reason(icon: ImageVector, color: Color, text: String) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     Icon(icon, null, Modifier.padding(top = 2.dp).size(20.dp), color)
     Text(text, Modifier.weight(1f))
 }

@@ -1,8 +1,11 @@
+# Tests pull requests. A new number in VERSION on main releases both apps: this builds the iPhone app, android.yml the other.
 name: Build IPA
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "UITests/**", ".github/workflows/walkthrough.yml", "android/**", ".github/workflows/android.yml"]
+    paths: [VERSION]
+  pull_request:
+    paths: ["Core/**", "Tests/**", Package.swift, .github/workflows/build.yml]
   workflow_dispatch:
     inputs:
       runner:
@@ -26,7 +29,7 @@ jobs:
 
   codemagic:
     needs: test
-    if: (inputs.runner || 'codemagic') == 'codemagic'
+    if: github.event_name != 'pull_request' && (inputs.runner || 'codemagic') == 'codemagic'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -48,7 +51,7 @@ jobs:
   # Only when Codemagic can't do it. These machines sometimes have long queues.
   github:
     needs: [test, codemagic]
-    if: ${{ !cancelled() && needs.test.result == 'success' && (needs.codemagic.result == 'skipped' || (needs.codemagic.result == 'success' && !needs.codemagic.outputs.built)) }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.test.result == 'success' && (needs.codemagic.result == 'skipped' || (needs.codemagic.result == 'success' && !needs.codemagic.outputs.built)) }}
     runs-on: ${{ (inputs.runner && inputs.runner != 'codemagic') && inputs.runner || 'macos-26' }}
     timeout-minutes: 30
     steps:
@@ -64,10 +67,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: ipa }
       - env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: 1.0.${{ github.run_number }}
-        run: gh release create "v$VERSION" Openings.ipa --target "$GITHUB_SHA" --title "Openings $VERSION" --notes "Download Openings.ipa below and install it with iLoader."
+        run: |
+          VERSION=$(cat VERSION)
+          gh release create "v$VERSION" Openings.ipa --target "$GITHUB_SHA" --title "Openings $VERSION" --notes "Download Openings.ipa below and install it with iLoader."
