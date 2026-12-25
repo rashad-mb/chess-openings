@@ -47,30 +47,30 @@ final class WalkthroughTests: XCTestCase {
     }
 
     /// The lists that need the moves of whole games. They fill up in the background.
-    private func checkFindings() {
+    private func checkFindings(_ stage: String) {
         app.buttons["Games"].firstMatch.tap()
         let game = app.cells.element(boundBy: 1)
         XCTAssertTrue(game.waitForExistence(timeout: 300), "no games reviewed")
         sleep(1)
-        snap("7a-games")
+        snap("\(stage)-7a-games")
         let slip = app.cells.containing(.image, identifier: "arrow.right").firstMatch
         (slip.exists ? slip : game).tap()
         sleep(6)
-        snap("7b-game")
+        snap("\(stage)-7b-game")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.buttons["Moves"].firstMatch.tap()
         for title in ["Missed chances", "Where you hesitate", "Weak openings"] {
             let row = app.staticTexts[title].firstMatch
             for _ in 0..<25 where !(row.exists && row.isHittable) { app.swipeUp() }
-            snap("7c-\(title)-row")
+            snap("\(stage)-7c-\(title)-row")
             guard row.exists, row.isHittable else { continue }
             row.tap()
             sleep(1)
             sleep(1)
-            snap("7d-\(title)")
+            snap("\(stage)-7d-\(title)")
             app.cells.element(boundBy: 1).tap()
             sleep(6)
-            snap("7e-\(title)-detail")
+            snap("\(stage)-7e-\(title)-detail")
             app.navigationBars.buttons.element(boundBy: 0).tap()
             sleep(1)
             app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -80,11 +80,11 @@ final class WalkthroughTests: XCTestCase {
     }
 
     /// Plays pawn moves until the engine objects to one or all eight are done.
-    private func checkPlayOn() {
+    private func checkPlayOn(_ stage: String) {
         app.buttons.containing(.staticText, identifier: "Play on").firstMatch.tap()
         XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 30), "playing on did not start")
         sleep(1)
-        snap("10a-play-on")
+        snap("\(stage)-10a-play-on")
         let hint = app.buttons["Hint"], again = app.buttons["Try again"], done = app.buttons["Next position"]
         search: for file in ["a", "h", "b", "g", "c", "f"] {
             for (from, to) in [("2", "3"), ("3", "4"), ("4", "5"), ("5", "6")] {
@@ -96,13 +96,13 @@ final class WalkthroughTests: XCTestCase {
             }
         }
         sleep(6)
-        snap("10b-play-on-later")
+        snap("\(stage)-10b-play-on-later")
         if again.exists {
             again.tap()
             XCTAssertTrue(hint.waitForExistence(timeout: 10), "the mistake was not taken back")
         }
         sleep(1)
-        snap("10c-play-on-again")
+        snap("\(stage)-10c-play-on-again")
         app.buttons["Close"].tap()
         sleep(1)
     }
@@ -127,6 +127,11 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(first.exists || none.exists, "no games after syncing")
         // Small accounts may not have any.
         if first.exists { checkMistakes() }
+
+        // Once while the moves are still being checked, and once at the end.
+        checkFindings("early")
+        app.tabBars.buttons["Train"].tap()
+        checkPlayOn("early")
 
         // Tree
         app.tabBars.buttons["Tree"].tap()
@@ -174,7 +179,7 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["Moves"].firstMatch.tap()
         sleep(2)
         snap("7-all-mistakes")
-        checkFindings()
+        checkFindings("late")
 
         app.tabBars.buttons["Tree"].tap()
         app.buttons["Add line"].tap()
@@ -184,7 +189,7 @@ final class WalkthroughTests: XCTestCase {
         app.tabBars.buttons["Train"].tap()
         sleep(1)
         snap("10-train-white")
-        checkPlayOn()
+        checkPlayOn("late")
         let puzzles = app.buttons.containing(.staticText, identifier: "Puzzles").firstMatch
         expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: puzzles)
         waitForExpectations(timeout: 600)
