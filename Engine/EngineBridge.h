@@ -16,6 +16,12 @@ typedef struct {
 /// Returns how many lines were written. Blocks, and must not be called concurrently.
 int engine_analyse(const char *fen, const char *onlyMove, int depth, int maxLines, EngineLine *lines);
 
+/// Makes the next searches run at low priority, which phones do on their slower, much cooler cores.
+void engine_set_background(int isBackground);
+
+/// Called by the engine on its own thread before each search, because only a thread itself can change its priority.
+void engine_thread_will_search(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -71,8 +71,12 @@ final class AppModel {
     private var continuations: [String: Continuation] = [:]
     /// Positions that were already looked at for puzzles.
     private var searchedForPuzzles: Set<String>
+    /// How many positions were looked at for puzzles since the app started.
+    @ObservationIgnored private var puzzleSearches: [Side: Int] = [:]
     /// Engine questions from the screens that are still being answered.
     @ObservationIgnored private var openRequests = 0
+    /// Downloaded games that aren't in the trees yet.
+    @ObservationIgnored private var hasUnshownGames = false
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var syncTask: Task<Void, Never>?
 
@@ -114,6 +118,7 @@ final class AppModel {
         Store.save(archive, "games")
         foundPuzzles = []
         searchedForPuzzles = []
+        puzzleSearches = [:]
         savePuzzles()
         refresh()
         sync()
@@ -134,10 +139,12 @@ final class AppModel {
                 try await download()
                 try Task.checkCancellation()
                 archive.synced = .now
+                // Left over from a sync that was interrupted.
+                if hasUnshownGames { refresh() }
             } catch {
                 // A newer sync has taken over.
                 if Task.isCancelled { return }
-                refresh()
+                if hasUnshownGames { refresh() }
                 syncError = (error as? ChessCom.Failure)?.message ?? "Couldn't reach chess.com. Check your connection and try again."
             }
             Store.save(archive, "games")
@@ -148,19 +155,25 @@ final class AppModel {
     private func download() async throws {
         let name = username
         let months = try await ChessCom.months(of: name).filter { $0.end > range.start && !archive.isComplete($0) }
+        var isFirst = true
         for (index, month) in months.enumerated() {
             syncStatus = "Loading \(month.title)"
             let games = try await ChessCom.games(of: name, in: month)
             try Task.checkCancellation()
-            archive.replace(month, with: games)
+            // Most syncs bring nothing new, and then all results still hold.
+            if archive.replace(month, with: games) { hasUnshownGames = true }
             // Show the newest games at once, and the rest when everything is in.
-            if index == 0 || index == months.count - 1 { refresh() }
+            if hasUnshownGames, isFirst || index == months.count - 1 {
+                refresh()
+                isFirst = false
+            }
         }
     }
 
     // MARK: Trees and mistakes
 
     private func refresh() {
+        hasUnshownGames = false
         refreshTask?.cancel()
         let games = archive.games, start = range.start, timeClass = timeClass, book = book
         refreshTask = Task {
@@ -199,16 +212,40 @@ final class AppModel {
             .filter { verdicts[$0.id] == nil }
             .sorted { $0.tally.total > $1.tally.total }
         unchecked = waiting.count
+        var found: [String: Verdict] = [:]
         for (index, habit) in waiting.enumerated() {
             await letScreensGoFirst()
-            let verdict = await Engine.shared.judge(habit.move, in: habit.position)
-            if Task.isCancelled { return }
-            verdicts[habit.id] = verdict
-            unchecked = waiting.count - index - 1
-            if index % 10 == 9 || unchecked == 0 {
-                updateMistakes()
+            found[habit.id] = await inBackground { await Engine.shared.judge(habit.move, in: habit.position) }
+            // In groups, because every change redraws the screens.
+            let isLast = index == waiting.count - 1
+            if index % 10 == 9 || isLast || Task.isCancelled {
+                verdicts.merge(found) { $1 }
+                found = [:]
                 Store.save(verdicts, "verdicts")
+                if Task.isCancelled { return }
+                unchecked = waiting.count - index - 1
+                updateMistakes()
             }
+        }
+    }
+
+    /// Runs engine work that nobody is waiting for, then rests as long as it took, or longer when the phone is
+    /// warm or saving power. When it is hot, the work waits until it has cooled down.
+    private func inBackground<Value: Sendable>(_ work: () async -> Value) async -> Value {
+        await coolDown()
+        let phone = ProcessInfo.processInfo
+        let start = ContinuousClock.now
+        let value = await Engine.$isBackground.withValue(true) { await work() }
+        let isStrained = phone.thermalState != .nominal || phone.isLowPowerModeEnabled
+        try? await Task.sleep(for: (ContinuousClock.now - start) * (isStrained ? 4 : 1))
+        return value
+    }
+
+    /// Waits while the phone is hot.
+    private func coolDown() async {
+        let phone = ProcessInfo.processInfo
+        while phone.thermalState == .serious || phone.thermalState == .critical, !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(5))
         }
     }
 
@@ -238,22 +275,25 @@ final class AppModel {
         Store.save(searchedForPuzzles, "puzzles-searched")
     }
 
-    /// Keeps a stock of new puzzles for both colors.
+    /// Keeps a small stock of new puzzles for both colors. Each start of the app only looks at some positions,
+    /// because most of them make no puzzle and the engine is what warms up the phone.
     private func findPuzzles() async {
+        func isStocked(_ side: Side) -> Bool {
+            foundPuzzles.filter { $0.side == side && puzzleRecords[$0.id] == nil }.count >= 15 || puzzleSearches[side, default: 0] >= 60
+        }
+        if Side.allCases.allSatisfy({ isStocked($0) }) { return }
         let trees = trees, book = book
         let candidates = await Task.detached(priority: .utility) { trees.mapValues { $0.puzzleCandidates(book: book) } }.value
         for side in Side.allCases {
-            var searched = 0
             for candidate in candidates[side] ?? [] where !searchedForPuzzles.contains(candidate.position.epd) {
-                let new = foundPuzzles.filter { $0.side == side && puzzleRecords[$0.id] == nil }.count
-                if new >= 30 || searched >= 400 { break }
+                if isStocked(side) { break }
                 await letScreensGoFirst()
-                let puzzle = await makePuzzle(candidate, side)
+                let puzzle = await inBackground { await makePuzzle(candidate, side) }
                 if Task.isCancelled { return }
-                searched += 1
+                puzzleSearches[side, default: 0] += 1
                 searchedForPuzzles.insert(candidate.position.epd)
                 if let puzzle { foundPuzzles.append(puzzle) }
-                if puzzle != nil || searched % 20 == 0 { savePuzzles() }
+                if puzzle != nil || puzzleSearches[side]! % 20 == 0 { savePuzzles() }
             }
         }
         savePuzzles()
@@ -360,6 +400,7 @@ final class AppModel {
             openRequests += 1
             for (index, start) in short.enumerated() {
                 var line = start
+                await coolDown()
                 while line.count < Repertoire.depth {
                     let position = line.position
                     // It has come back to a position with an answer.

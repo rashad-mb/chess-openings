@@ -30,9 +30,12 @@ struct GameArchive: Codable, Sendable {
         (fetched[month.path] ?? .distantPast) > month.end.addingTimeInterval(86_400)
     }
 
-    mutating func replace(_ month: Month, with games: [Game]) {
+    /// Returns whether the month has changed.
+    mutating func replace(_ month: Month, with games: [Game]) -> Bool {
+        let hasChanged = months[month.path]?.map(\.id) != games.map(\.id)
         months[month.path] = games
         fetched[month.path] = .now
+        return hasChanged
     }
 }
 

@@ -15,9 +15,14 @@ final class Engine: Sendable {
     private static let quick: Int32 = 14
     private static let careful: Int32 = 17
 
+    /// Set for work that nobody is waiting for. It runs slower but keeps the phone cool.
+    @TaskLocal static var isBackground = false
+
     private func search(_ fen: String, only: Move? = nil, depth: Int32 = quick, count: Int = 1) async -> [EngineMove] {
-        await withCheckedContinuation { done in
+        let isBackground = Engine.isBackground
+        return await withCheckedContinuation { done in
             queue.async {
+                engine_set_background(isBackground ? 1 : 0)
                 var lines = [EngineLine](repeating: EngineLine(), count: count)
                 let found = engine_analyse(fen, only?.uci, depth, Int32(count), &lines)
                 done.resume(returning: lines.prefix(Int(found)).compactMap { line in

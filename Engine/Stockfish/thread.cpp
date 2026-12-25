@@ -24,6 +24,7 @@
 #include "movegen.h"
 #include "search.h"
 #include "thread.h"
+#include "../EngineBridge.h"
 #include "uci.h"
 #include "syzygy/tbprobe.h"
 #include "tt.h"
@@ -126,6 +127,7 @@ void Thread::idle_loop() {
 
       lk.unlock();
 
+      engine_thread_will_search(); // Openings app: see EngineBridge.h
       search();
   }
 }

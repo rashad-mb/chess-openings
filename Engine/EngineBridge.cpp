@@ -1,5 +1,6 @@
 #include "EngineBridge.h"
 
+#include <atomic>
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -12,7 +13,21 @@
 #include "Stockfish/tt.h"
 #include "Stockfish/uci.h"
 
+#ifdef __APPLE__
+#include <pthread/qos.h>
+#endif
+
 namespace PSQT { void init(); }
+
+static std::atomic<bool> background{false};
+
+void engine_set_background(int isBackground) { background = isBackground != 0; }
+
+void engine_thread_will_search(void) {
+#ifdef __APPLE__
+    pthread_set_qos_class_self_np(background ? QOS_CLASS_UTILITY : QOS_CLASS_USER_INITIATED, 0);
+#endif
+}
 
 /// Stockfish 11 counts in much smaller pawns than today's engines and chess sites (+0.8 for White at the
 /// start instead of about +0.4). This divisor brings its scores close to the familiar scale.
