@@ -146,6 +146,8 @@ struct Hesitation: Identifiable, Hashable, Sendable {
 
     /// A 25th of the starting time: 7 seconds in a 3 minute game, 24 seconds in a 10 minute game.
     static let threshold = 0.04
+    /// In bullet that share is only a moment, so it takes this many seconds as well.
+    static let seconds = 5.0
     /// Only the latest visits count, so that it goes away once the player knows what to do.
     static let visits = 10
 }
@@ -168,12 +170,12 @@ extension GameTree {
                 times.append((thinking[ply / 2], thinking[ply / 2] * base))
             }
             guard times.count >= minimum, let usual = node.branches.first else { continue }
-            let share = median(times.map(\.share))
-            guard share >= Hesitation.threshold else { continue }
+            let share = median(times.map(\.share)), seconds = median(times.map(\.seconds))
+            guard share >= Hesitation.threshold, seconds >= Hesitation.seconds else { continue }
             let path = path(to: node)
             result.append(Hesitation(
                 side: side, path: path, position: path.position, usual: usual.move, choices: node.branches.count,
-                seconds: median(times.map(\.seconds)), share: share, games: times.count))
+                seconds: seconds, share: share, games: times.count))
         }
         return result.sorted { ($0.share * Double($0.games), $1.id) > ($1.share * Double($1.games), $0.id) }
     }

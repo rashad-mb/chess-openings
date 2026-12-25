@@ -26,10 +26,19 @@ final class PlayOnSession: Identifiable {
     private(set) var path: [Move] = []
     private(set) var good = 0
     private(set) var slips: [Slip] = []
+    /// Moves that were playable, when there was something clearly better.
+    private(set) var inaccuracies: [Slip] = []
     private(set) var hint: Square?
     /// The player's winning chance after their first and their latest move.
     private(set) var chances: (first: Double, last: Double)?
     private(set) var isGameOver = false
+
+    /// Said about the player's last move.
+    var note: String? {
+        guard lastWasInaccurate, let last = inaccuracies.last else { return nil }
+        return "\(last.position.san(last.move)) is playable, but \(last.position.san(last.better)) was better."
+    }
+    private var lastWasInaccurate = false
 
     private let model: AppModel
     private var start: [Move] = []
@@ -61,8 +70,10 @@ final class PlayOnSession: Identifiable {
         path = start
         good = 0
         slips = []
+        inaccuracies = []
         chances = nil
         isGameOver = false
+        lastWasInaccurate = false
         advance()
     }
 
@@ -76,7 +87,7 @@ final class PlayOnSession: Identifiable {
             return
         }
         if position.turn == side {
-            phase = good >= PlayOn.moves ? .finished : .asking
+            phase = good >= PlayOn.moves || good + inaccuracies.count >= PlayOn.limit ? .finished : .asking
             return
         }
         phase = .replying
@@ -113,7 +124,13 @@ final class PlayOnSession: Identifiable {
                 let chance = Verdict.winChance(verdict.playedScore)
                 chances = (chances?.first ?? chance, chance)
             }
-            good += 1
+            if let verdict, verdict.best != move, verdict.cost >= PlayOn.tolerance {
+                inaccuracies.append(Slip(path: before, position: position, move: move, better: verdict.best))
+                lastWasInaccurate = true
+            } else {
+                good += 1
+                lastWasInaccurate = false
+            }
             advance()
         }
     }
@@ -184,7 +201,7 @@ struct PlayOnView: View {
             HStack(spacing: 10) {
                 switch session.phase {
                 case .asking:
-                    Text(session.path.count <= session.given + 1 && session.good == 0 ? "Your line ends here. What now?" : "Your move").font(.title3.weight(.medium))
+                    Text(session.path.count <= session.given + 1 ? "Your line ends here. What now?" : "Your move").font(.title3.weight(.medium))
                     Spacer()
                     Button("Hint", systemImage: "lightbulb") { session.showHint() }
                         .buttonStyle(.glass)
@@ -198,6 +215,7 @@ struct PlayOnView: View {
             }
             .frame(minHeight: 44)
             .padding(.horizontal)
+            if let note = session.note { Text(note).foregroundStyle(.secondary).padding(.horizontal) }
             Spacer()
             VStack(alignment: .leading, spacing: 8) {
                 ProgressView(value: Double(session.good), total: Double(PlayOn.moves))
@@ -236,6 +254,10 @@ struct PlayOnView: View {
                     Text("What went wrong").font(.headline)
                     ForEach(session.slips.indices, id: \.self) { slip(session.slips[$0]) }
                 }
+                if !session.inaccuracies.isEmpty {
+                    Text("What was playable, but not best").font(.headline)
+                    ForEach(session.inaccuracies.indices, id: \.self) { slip(session.inaccuracies[$0]) }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
@@ -254,7 +276,8 @@ struct PlayOnView: View {
 
     private var title: String {
         if session.isGameOver { return session.position.isCheck ? "Checkmate" : "Stalemate" }
-        return session.slips.isEmpty ? "\(counted(session.good, "good move")) in a row" : "Done, with \(counted(session.slips.count, "mistake")) on the way"
+        if !session.slips.isEmpty { return "Done, with \(counted(session.slips.count, "mistake")) on the way" }
+        return session.inaccuracies.isEmpty ? "\(counted(session.good, "good move")) in a row" : "\(session.good) of \(counted(session.good + session.inaccuracies.count, "move")) were good"
     }
 
     private func slip(_ slip: PlayOnSession.Slip) -> some View {

@@ -72,6 +72,7 @@ struct AccountView: View {
     @State private var isImporting = false
     @State private var importResult: String?
     @State private var lichess: (asked: Int, found: Int)?
+    @State private var lichessProblem: String?
 
     var body: some View {
         NavigationStack {
@@ -87,11 +88,11 @@ struct AccountView: View {
                         if let date = model.archive.synced { Text(date, format: .relative(presentation: .named)) } else { Text("Never") }
                     }
                 }
-                if let lichess, lichess.asked > 0 {
+                if let lichess, lichess.asked > 0 || lichessProblem != nil {
                     Section {
                         LabeledContent("Found on Lichess", value: "\(lichess.found) of \(counted(lichess.asked, "position"))")
                     } footer: {
-                        Text("Since the app was opened. Your phone works out the rest.")
+                        Text("Since the app was opened. Your phone works out the rest.\(lichessProblem.map { " " + $0 } ?? "")")
                     }
                 }
                 Section {
@@ -132,7 +133,10 @@ struct AccountView: View {
             name = model.username
             backup = model.backup()
         }
-        .task { lichess = await Lichess.shared.usage }
+        .task {
+            lichess = await Lichess.shared.usage
+            lichessProblem = await Lichess.shared.problem
+        }
         .presentationDetents([.medium, .large])
     }
 }

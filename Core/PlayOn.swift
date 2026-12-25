@@ -6,6 +6,10 @@ enum PlayOn {
     static let moves = 8
     /// Winning chance a move must give away to stop the game.
     static let threshold = 8.0
+    /// A move that gives away this much is playable, but doesn't count as good.
+    static let tolerance = 3.0
+    /// The game ends after this many moves, good or not.
+    static let limit = 16
 
     /// Picks the opponent's move: usually one that real opponents have played here, otherwise a good one from the
     /// engine. `chance` is a random number from 0 to 1.
