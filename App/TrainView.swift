@@ -5,10 +5,12 @@ struct TrainView: View {
     @State private var side = Side.white
     @State private var session: TrainingSession?
     @State private var puzzles: PuzzleSession?
+    @State private var playOn: PlayOnSession?
 
     var body: some View {
         NavigationStack {
             List {
+                playOnSection
                 puzzleSection
                 openingSection
             }
@@ -16,6 +18,28 @@ struct TrainView: View {
             .toolbar { ToolbarItem(placement: .principal) { SidePicker(side: $side) } }
             .fullScreenCover(item: $session) { TrainingView(session: $0) }
             .fullScreenCover(item: $puzzles) { PuzzleView(session: $0) }
+            .fullScreenCover(item: $playOn) { PlayOnView(session: $0) }
+        }
+    }
+
+    private var playOnSection: some View {
+        let starts = model.playOnStarts(side)
+        let first = starts.max { ($0.value.count, $1.key) < ($1.value.count, $0.key) }?.value.first
+        return Section {
+            Button { playOn = PlayOnSession(model: model, side: side, starts: starts) } label: {
+                HStack(spacing: 14) {
+                    if let first { BoardView(position: first.position, side: side).frame(width: 84) }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Play on").font(.headline).foregroundStyle(Color.primary)
+                        Text(starts.isEmpty ? "Needs a few games or a repertoire" : "Find \(PlayOn.moves) good moves from where your lines end")
+                            .font(.subheadline).foregroundStyle(starts.isEmpty ? Color.secondary : Color.primary)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "play.fill")
+                }
+                .padding(.vertical, 4)
+            }
+            .disabled(starts.isEmpty)
         }
     }
 
@@ -270,6 +294,7 @@ struct TrainingView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var model
     @State var session: TrainingSession
+    @State private var playOn: PlayOnSession?
 
     var body: some View {
         NavigationStack {
@@ -349,7 +374,12 @@ struct TrainingView: View {
             Spacer()
             Button { dismiss() } label: { Text("Finish").frame(maxWidth: .infinity).padding(.vertical, 6) }
                 .prominent()
+            Button {
+                playOn = PlayOnSession(model: model, side: session.side, starts: ["": session.lines])
+            } label: { Text("Play on from here").frame(maxWidth: .infinity).padding(.vertical, 6) }
+                .buttonStyle(.glass)
         }
         .padding(28)
+        .fullScreenCover(item: $playOn) { PlayOnView(session: $0) }
     }
 }

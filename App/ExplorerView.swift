@@ -28,6 +28,7 @@ struct ExplorerView: View {
     @State private var ply: Int
     @State private var engine: [EngineMove] = []
     @State private var removal: Removal?
+    @State private var playOn: PlayOnSession?
 
     private struct Removal: Identifiable {
         let move: Move
@@ -54,6 +55,7 @@ struct ExplorerView: View {
             moves(position)
         }
         .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(item: $playOn) { PlayOnView(session: $0) }
         .task(id: position) {
             engine = []
             // Skip positions that are only passed through.
@@ -93,6 +95,8 @@ struct ExplorerView: View {
                     Button("Start", systemImage: "backward.end.fill") { ply = 0 }.disabled(ply == 0)
                     Button("Back", systemImage: "chevron.left") { ply -= 1 }.disabled(ply == 0)
                     Button("Forward", systemImage: "chevron.right") { ply += 1 }.disabled(ply == line.count)
+                    Button("Play on from here", systemImage: "play.fill") { playOn = PlayOnSession(model: model, side: side, starts: ["": [path]]) }
+                        .disabled(ply == 0)
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.glass)

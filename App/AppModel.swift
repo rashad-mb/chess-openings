@@ -57,6 +57,11 @@ final class AppModel {
     /// Set while lines are being made longer.
     private(set) var extending: (side: Side, done: Int, total: Int)?
     private(set) var weakOpenings: [OpeningResult] = []
+    /// The latest games, as far as they have been looked at.
+    private(set) var reviews: [GameReview] = []
+    private(set) var chances: [MissedChance] = []
+    /// Latest games still waiting for the engine.
+    private(set) var unreviewed = 0
     /// Moves still waiting for the engine.
     private(set) var unchecked = 0
     /// False until saved games have been read into the trees.
@@ -66,6 +71,8 @@ final class AppModel {
 
     let book: OpeningBook
     private var habits: [Side: [Habit]] = [:]
+    /// Verdict keys of the player's own moves, for each game.
+    private var steps: [String: [String]] = [:]
     private var verdicts: [String: Verdict]
     private var suggestions: [String: [EngineMove]] = [:]
     private var continuations: [String: Continuation] = [:]
@@ -189,14 +196,20 @@ final class AppModel {
                     habits[side] = Array(tree.habits(minimum: tree.games.count < 30 ? 1 : 2).prefix(300))
                     weak += tree.weakOpenings(book: book, minimum: tree.games.count < 30 ? 2 : 5)
                 }
-                return (trees, habits, weak.sorted { $0.pointsLost > $1.pointsLost })
+                let steps = Dictionary(shown.map { ($0.id, $0.ownMoves.map(\.id)) }) { first, _ in first }
+                return (trees, habits, weak.sorted { $0.pointsLost > $1.pointsLost }, steps)
             }
             let result = await work.value
             if Task.isCancelled { return }
-            (trees, habits, weakOpenings) = result
+            (trees, habits, weakOpenings, steps) = result
             isReady = true
             updateMistakes()
-            await checkHabits()
+            updateReviews()
+            unchecked = uncheckedHabits.count
+            // The first check of all moves takes long, so a few games come before it.
+            await reviewGames(5)
+            if !Task.isCancelled { await checkHabits() }
+            if !Task.isCancelled { await reviewGames(AppModel.reviewedGames) }
             if !Task.isCancelled { await findPuzzles() }
         }
     }
@@ -206,11 +219,45 @@ final class AppModel {
         lessons = Lesson.group(mistakes, book: book, trees: trees)
     }
 
+    // MARK: Latest games
+
+    static let reviewedGames = 20
+
+    private func latestGames(_ count: Int) -> [Game] {
+        Array(trees.values.flatMap { $0.games.suffix(count) }.sorted { $0.date > $1.date }.prefix(count))
+    }
+
+    private func updateReviews() {
+        let latest = latestGames(AppModel.reviewedGames)
+        reviews = latest.compactMap { GameReview($0, book: book, verdicts: verdicts) }
+        unreviewed = latest.count - reviews.count
+        chances = MissedChance.find(in: trees.values.flatMap(\.games), steps: steps, verdicts: verdicts)
+    }
+
+    /// Judges every move of the latest games up to the first that really hurt.
+    private func reviewGames(_ count: Int) async {
+        for game in latestGames(count) where GameReview(game, book: book, verdicts: verdicts) == nil {
+            for item in game.ownMoves {
+                if verdicts[item.id] == nil {
+                    await letScreensGoFirst()
+                    let verdict = await inBackground { await Engine.shared.judge(item.move, in: item.position) }
+                    if Task.isCancelled { return }
+                    guard let verdict else { break }
+                    verdicts[item.id] = verdict
+                }
+                if let verdict = verdicts[item.id], verdict.best != item.move, verdict.cost >= GameReview.threshold { break }
+            }
+            Store.save(verdicts, "verdicts")
+            updateReviews()
+        }
+        updateReviews()
+    }
+
+    private var uncheckedHabits: [Habit] { habits.values.flatMap { $0 }.filter { verdicts[$0.id] == nil } }
+
     /// Asks the engine about the most played moves first.
     private func checkHabits() async {
-        let waiting = habits.values.flatMap { $0 }
-            .filter { verdicts[$0.id] == nil }
-            .sorted { $0.tally.total > $1.tally.total }
+        let waiting = uncheckedHabits.sorted { $0.tally.total > $1.tally.total }
         unchecked = waiting.count
         var found: [String: Verdict] = [:]
         for (index, habit) in waiting.enumerated() {
@@ -338,10 +385,15 @@ final class AppModel {
 
     /// Winning chance that a move gives away, in percentage points.
     func cost(of move: Move, in position: Position) async -> Double {
-        if let known = verdicts["\(position.epd)|\(move.uci)"] { return known.cost }
+        await verdict(on: move, in: position)?.cost ?? 0
+    }
+
+    func verdict(on move: Move, in position: Position, doubt: Double = Mistake.threshold) async -> Verdict? {
+        // A saved verdict between the two may come from the quick search only.
+        if let known = verdicts[Verdict.id(move, in: position)], !(doubt..<Mistake.threshold ~= known.cost) { return known }
         openRequests += 1
         defer { openRequests -= 1 }
-        return await Engine.shared.judge(move, in: position)?.cost ?? 0
+        return await Engine.shared.judge(move, in: position, doubt: doubt)
     }
 
     /// What the engine said about a move while looking for mistakes.
@@ -429,6 +481,13 @@ final class AppModel {
         Dictionary(grouping: repertoire(side).lines()) { book.name(of: $0)?.family ?? "Other" }
             .map { Opening(side: side, name: $0.key, lines: $0.value) }
             .sorted { ($0.lines.count, $1.name) > ($1.lines.count, $0.name) }
+    }
+
+    /// Places to play on from: where the repertoire's lines end, or where the player's games stop being familiar.
+    func playOnStarts(_ side: Side) -> [String: [[Move]]] {
+        let lines = repertoire(side).lines().filter { $0.count >= 6 }
+        let starts = (lines.isEmpty ? tree(side).familiarLines() : lines).filter { !$0.position.legalMoves().isEmpty }
+        return Dictionary(grouping: starts) { book.name(of: $0)?.family ?? "Other" }
     }
 
     /// Writes both repertoires to a file that can be shared.

@@ -8,7 +8,7 @@ struct EngineMove: Hashable, Sendable {
     let line: [Move]
 }
 
-/// Stockfish, one search at a time.
+/// Evaluations from the Lichess cloud where it has the position, otherwise from Stockfish on the phone, one search at a time.
 final class Engine: Sendable {
     static let shared = Engine()
     private let queue = DispatchQueue(label: "engine", qos: .userInitiated)
@@ -35,28 +35,44 @@ final class Engine: Sendable {
     }
 
     func best(in position: Position, count: Int, carefully: Bool = false) async -> [EngineMove] {
-        await search(position.fen, depth: carefully ? Engine.careful : Engine.quick, count: count)
+        if let found = await Lichess.shared.evaluate(position, count: count) { return found }
+        return await search(position.fen, depth: carefully ? Engine.careful : Engine.quick, count: count)
     }
 
     /// The next few moves after `move`, with best play from both sides.
     func follow(_ move: Move, in position: Position) async -> Continuation {
         var moves = [move]
-        if let found = await search(position.fen, only: move, depth: Engine.careful).first { moves = found.line }
+        if let reply = await Lichess.shared.evaluate(position.after(move), count: 1)?.first {
+            moves += reply.line
+        } else if let found = await search(position.fen, only: move, depth: Engine.careful).first {
+            moves = found.line
+        }
         var line = Continuation(start: position, moves: moves)
         // The engine sometimes cuts its line short, so ask again from where it stopped, until things have settled.
         while line.moves.count < 16, line.settled(minimum: 8).moves.count == line.moves.count {
-            guard let more = await search(line.position(after: line.moves.count).fen).first else { break }
+            guard let more = await best(in: line.position(after: line.moves.count), count: 1).first else { break }
             line = Continuation(start: position, moves: line.moves + more.line)
         }
         return line.settled(minimum: 8)
     }
 
     /// Compares a move with the best one. A quick search overrates space and center control, so moves that
-    /// look bad are searched again more carefully before they count as mistakes.
-    func judge(_ move: Move, in position: Position) async -> Verdict? {
+    /// look bad are searched again more carefully before they count as mistakes. `doubt` is the cost from which
+    /// that happens.
+    func judge(_ move: Move, in position: Position, doubt: Double = Mistake.threshold) async -> Verdict? {
+        if let verdict = await judgeInCloud(move, in: position) { return verdict }
         guard let verdict = await compare(move, in: position, depth: Engine.quick) else { return nil }
-        guard verdict.cost >= Mistake.threshold else { return verdict }
+        guard verdict.cost >= doubt else { return verdict }
         return await compare(move, in: position, depth: Engine.careful)
+    }
+
+    /// Nil unless Lichess knows both the position and what the move leads to: its scores and those of the engine
+    /// on the phone are on different scales, so one can't be compared with the other.
+    private func judgeInCloud(_ move: Move, in position: Position) async -> Verdict? {
+        guard let best = await Lichess.shared.evaluate(position, count: 1)?.first else { return nil }
+        if best.move == move { return Verdict(best: move, bestScore: best.score, playedScore: best.score) }
+        guard let reply = await Lichess.shared.evaluate(position.after(move), count: 1)?.first else { return nil }
+        return Verdict(best: best.move, bestScore: best.score, playedScore: -reply.score)
     }
 
     private func compare(_ move: Move, in position: Position, depth: Int32) async -> Verdict? {

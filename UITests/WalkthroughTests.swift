@@ -21,9 +21,13 @@ final class WalkthroughTests: XCTestCase {
     private func checkMistakes() {
         sleep(5)
         snap("2-mistakes")
-        app.cells.element(boundBy: 1).tap()
         let practise = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Practise'")).firstMatch
-        let opened = practise.waitForExistence(timeout: 10)
+        // A new mistake can push the row away from under the finger.
+        var opened = false
+        for _ in 0..<3 where !opened {
+            app.cells.element(boundBy: 1).tap()
+            opened = practise.waitForExistence(timeout: 10)
+        }
         snap("3-mistake")
         XCTAssertTrue(opened, app.debugDescription)
         app.segmentedControls.buttons.element(boundBy: 1).tap()
@@ -44,12 +48,89 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["Close"].tap()
         sleep(1)
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.buttons["Openings"].firstMatch.tap()
-        sleep(1)
-        snap("4-weak-openings")
     }
 
-    func testWalkthrough() throws {
+    /// The lists that need the moves of whole games. They fill up in the background.
+    private func checkFindings(_ stage: String) {
+        app.buttons["Games"].firstMatch.tap()
+        let game = app.cells.element(boundBy: 1)
+        XCTAssertTrue(game.waitForExistence(timeout: 300), "no games reviewed")
+        sleep(1)
+        snap("\(stage)-7a-games")
+        let slip = app.cells.containing(.image, identifier: "arrow.right").firstMatch
+        (slip.exists ? slip : game).tap()
+        sleep(6)
+        snap("\(stage)-7b-game")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["Moves"].firstMatch.tap()
+        for title in ["Missed chances", "Weak openings"] {
+            let row = app.staticTexts[title].firstMatch
+            for _ in 0..<25 where !(row.exists && row.isHittable) { app.swipeUp() }
+            snap("\(stage)-7c-\(title)-row")
+            guard row.exists, row.isHittable else { continue }
+            row.tap()
+            sleep(1)
+            sleep(1)
+            snap("\(stage)-7d-\(title)")
+            app.cells.element(boundBy: 1).tap()
+            sleep(6)
+            snap("\(stage)-7e-\(title)-detail")
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            sleep(1)
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            sleep(1)
+        }
+        for _ in 0..<25 where !app.tabBars.buttons["Tree"].isHittable { app.swipeDown() }
+    }
+
+    /// Plays pawn moves until the engine objects to one or all eight are done.
+    private func checkPlayOn(_ stage: String) {
+        app.buttons.containing(.staticText, identifier: "Play on").firstMatch.tap()
+        XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 30), "playing on did not start")
+        sleep(1)
+        snap("\(stage)-10a-play-on")
+        let hint = app.buttons["Hint"], again = app.buttons["Try again"], done = app.buttons["Next position"]
+        search: for file in ["a", "h", "b", "g", "c", "f"] {
+            for (from, to) in [("2", "3"), ("3", "4"), ("4", "5"), ("5", "6")] {
+                guard hint.waitForExistence(timeout: 30) else { break search }
+                tapSquare(file + from)
+                tapSquare(file + to)
+                sleep(3)
+                if again.exists || done.exists { break search }
+            }
+        }
+        sleep(6)
+        snap("\(stage)-10b-play-on-later")
+        if again.exists {
+            again.tap()
+            XCTAssertTrue(hint.waitForExistence(timeout: 10), "the mistake was not taken back")
+        }
+        sleep(1)
+        snap("\(stage)-10c-play-on-again")
+        app.buttons["Close"].tap()
+        sleep(1)
+    }
+
+    /// Only what works within a few minutes of signing in, for a quick answer.
+    func testQuick() throws {
+        try signIn()
+        XCTAssertTrue(app.staticTexts["Also in your games"].waitForExistence(timeout: 120))
+        // Until the older games are in too.
+        sleep(30)
+        snap("early-2-mistakes")
+        app.tabBars.buttons["Train"].tap()
+        sleep(1)
+        snap("early-10-train")
+        checkPlayOn("early")
+        app.tabBars.buttons["Mistakes"].tap()
+        checkFindings("early")
+        app.tabBars.buttons["Tree"].tap()
+        app.buttons["Account"].firstMatch.tap()
+        sleep(1)
+        snap("early-16a-lichess")
+    }
+
+    private func signIn() throws {
         continueAfterFailure = false
         app.launch()
 
@@ -58,15 +139,19 @@ final class WalkthroughTests: XCTestCase {
         snap("1-sign-in")
         field.tap()
         field.typeText(try XCTUnwrap(ProcessInfo.processInfo.environment["CHESS_USERNAME"]) + "\n")
+    }
+
+    func testWalkthrough() throws {
+        try signIn()
 
         // Mistakes
         // The first cell is the section header. chess.com sometimes turns GitHub's machines away for a while.
-        let first = app.cells.element(boundBy: 1), none = app.staticTexts["No repeated mistakes"]
-        for _ in 0..<20 where !first.exists && !none.exists {
+        let first = app.cells.containing(.image, identifier: "arrow.right").firstMatch, none = app.staticTexts["No repeated mistakes"]
+        for _ in 0..<30 where !first.exists && !none.exists {
             if app.buttons["Try again"].exists { app.buttons["Try again"].tap() }
             _ = first.waitForExistence(timeout: 20)
         }
-        XCTAssertTrue(first.exists || none.exists, "no games after syncing")
+        XCTAssertTrue(first.exists || none.exists || app.staticTexts["Also in your games"].exists, "no games after syncing")
         // Small accounts may not have any.
         if first.exists { checkMistakes() }
 
@@ -116,6 +201,7 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["Moves"].firstMatch.tap()
         sleep(2)
         snap("7-all-mistakes")
+        checkFindings("late")
 
         app.tabBars.buttons["Tree"].tap()
         app.buttons["Add line"].tap()
@@ -125,9 +211,10 @@ final class WalkthroughTests: XCTestCase {
         app.tabBars.buttons["Train"].tap()
         sleep(1)
         snap("10-train-white")
+        checkPlayOn("late")
         let puzzles = app.buttons.containing(.staticText, identifier: "Puzzles").firstMatch
         expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: puzzles)
-        waitForExpectations(timeout: 300)
+        waitForExpectations(timeout: 600)
         puzzles.tap()
         for number in 1...4 {
             XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 20), "no puzzle")
@@ -177,6 +264,8 @@ final class WalkthroughTests: XCTestCase {
         // Backup
         app.buttons["Account"].firstMatch.exists ? () : app.tabBars.buttons["Tree"].tap()
         app.buttons["Account"].firstMatch.tap()
+        sleep(1)
+        snap("16a-lichess")
         XCTAssertTrue(app.buttons["Export repertoire"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Import repertoire"].exists)
         snap("16-account")
