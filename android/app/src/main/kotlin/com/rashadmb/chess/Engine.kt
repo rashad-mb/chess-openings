@@ -1,11 +1,17 @@
 package com.rashadmb.chess
 
+import android.os.Process
+import android.util.Log
 import com.rashadmb.chess.core.Continuation
 import com.rashadmb.chess.core.Mistake
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.Position
 import com.rashadmb.chess.core.Verdict
+import java.io.File
+import java.io.IOException
 import java.util.concurrent.Executors
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 
@@ -31,8 +37,39 @@ object Engine {
     @JvmStatic
     private external fun analyse(fen: String, onlyMove: String?, depth: Int, count: Int): Array<String>
 
+    /** Set for work that nobody is waiting for. It runs slower but keeps the phone cool. */
+    object Background : AbstractCoroutineContextElement(Key) {
+        object Key : CoroutineContext.Key<Background>
+    }
+
+    private var priority = Process.THREAD_PRIORITY_DEFAULT
+
+    /**
+     * Phones run threads of background priority on their slower, much cooler cores. Stockfish searches on a thread of
+     * its own, which got the name "engine" from the one that started it.
+     */
+    private fun setPriority(wanted: Int) {
+        if (wanted == priority) return
+        val threads = File("/proc/self/task").listFiles().orEmpty().filter {
+            try {
+                File(it, "comm").readText().trim() == "engine"
+            } catch (_: IOException) {
+                false // It ended in the meantime.
+            }
+        }
+        try {
+            for (item in threads) Process.setThreadPriority(item.name.toInt(), wanted)
+        } catch (e: RuntimeException) {
+            Log.w("Engine", "Could not change the priority", e)
+        }
+        // Stockfish starts its thread with the first search, so there may be only one until then.
+        if (threads.size > 1) priority = wanted
+    }
+
     private suspend fun search(fen: String, only: Move? = null, depth: Int = QUICK, count: Int = 1): List<EngineMove> =
         withContext(thread) {
+            val isBackground = coroutineContext[Background.Key] != null
+            setPriority(if (isBackground) Process.THREAD_PRIORITY_BACKGROUND else Process.THREAD_PRIORITY_DEFAULT)
             analyse(fen, only?.uci, depth, count).mapNotNull { text ->
                 val parts = text.split(' ')
                 val moves = parts.drop(1).mapNotNull(Move::of)

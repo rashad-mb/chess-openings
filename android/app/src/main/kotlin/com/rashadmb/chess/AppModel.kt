@@ -3,6 +3,9 @@ package com.rashadmb.chess
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
 import android.util.AtomicFile
 import android.util.Log
 import androidx.compose.runtime.getValue
@@ -40,7 +43,6 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
@@ -129,6 +131,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Positions that were already looked at for puzzles. */
     private var searchedForPuzzles = emptySet<String>()
 
+    /** How many positions were looked at for puzzles since the app started. */
+    private val puzzleSearches = HashMap<Side, Int>()
+
+    /** Downloaded games that aren't in the trees yet. */
+    private var hasUnshownGames = false
+
+    /** Set while the app is on the screen. Android lets it run on without, but the engine shouldn't. */
+    var isVisible = false
+
     /** Engine questions from the screens that are still being answered. */
     private var openRequests = 0
     private var refreshJob: Job? = null
@@ -191,6 +202,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             store.save("games", GameArchive.serializer(), archive)
             foundPuzzles = emptyList()
             searchedForPuzzles = emptySet()
+            puzzleSearches.clear()
             savePuzzles()
             refresh()
             sync()
@@ -215,10 +227,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             try {
                 download()
                 archive = archive.synced()
+                // Left over from a sync that was interrupted.
+                if (hasUnshownGames) refresh()
             } catch (e: CancellationException) {
                 throw e // A newer sync has taken over.
             } catch (e: Exception) {
-                refresh()
+                if (hasUnshownGames) refresh()
                 syncError = when (e) {
                     is ChessCom.Failure -> e.message
                     is IOException -> "Couldn't reach chess.com. Check your connection and try again."
@@ -233,17 +247,25 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private suspend fun download() {
         val name = username
         val months = source.months(name).filter { it.end > range.start && !archive.isComplete(it) }
+        var isFirst = true
         months.forEachIndexed { index, month ->
             syncStatus = "Loading ${month.title}"
-            archive = archive.replacing(month, source.games(name, month))
+            val games = source.games(name, month)
+            // Most syncs bring nothing new, and then all results still hold.
+            if (archive.isNews(month, games)) hasUnshownGames = true
+            archive = archive.replacing(month, games)
             // Show the newest games at once, and the rest when everything is in.
-            if (index == 0 || index == months.size - 1) refresh()
+            if (hasUnshownGames && (isFirst || index == months.size - 1)) {
+                refresh()
+                isFirst = false
+            }
         }
     }
 
     // Trees and mistakes
 
     private fun refresh() {
+        hasUnshownGames = false
         refreshJob?.cancel()
         val archive = archive
         val start = range.start.epochSecond
@@ -280,16 +302,46 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private suspend fun checkHabits() {
         val waiting = habits.values.flatten().filter { it.id !in verdicts }.sortedByDescending { it.tally.total }
         unchecked = waiting.size
-        waiting.forEachIndexed { index, habit ->
-            letScreensGoFirst()
-            Engine.judge(habit.move, habit.position)?.let { verdicts = verdicts + (habit.id to it) }
-            viewModelScope.ensureActive()
-            unchecked = waiting.size - index - 1
-            if (index % 10 == 9 || unchecked == 0) {
-                updateMistakes()
+        // In groups, because every change redraws the screens.
+        for ((index, group) in waiting.chunked(10).withIndex()) {
+            val found = HashMap<String, Verdict>()
+            try {
+                for (habit in group) {
+                    letScreensGoFirst()
+                    inBackground { Engine.judge(habit.move, habit.position)?.let { found[habit.id] = it } }
+                }
+            } finally {
+                // Also when newer games interrupt this.
+                verdicts = verdicts + found
                 store.save("verdicts", verdictMap, verdicts)
             }
+            unchecked = maxOf(0, waiting.size - (index + 1) * 10)
+            updateMistakes()
         }
+    }
+
+    /**
+     * Runs engine work that nobody is waiting for, then rests as long as it took, or longer when the phone is warm or
+     * saving power. When it is hot, or the app isn't on the screen, the work waits.
+     */
+    private suspend fun <T> inBackground(work: suspend () -> T): T {
+        while (!isVisible) delay(1000)
+        coolDown()
+        val start = SystemClock.elapsedRealtime()
+        val value = withContext(Engine.Background) { work() }
+        val isStrained = heat > PowerManager.THERMAL_STATUS_NONE || power.isPowerSaveMode
+        delay((SystemClock.elapsedRealtime() - start) * if (isStrained) 4 else 1)
+        return value
+    }
+
+    private val power get() = getApplication<Application>().getSystemService(PowerManager::class.java)
+
+    /** Android tells how warm the phone is since version 10. */
+    private val heat get() = if (Build.VERSION.SDK_INT >= 29) power.currentThermalStatus else 0
+
+    /** Waits while the phone is hot. */
+    private suspend fun coolDown() {
+        while (heat >= PowerManager.THERMAL_STATUS_SEVERE) delay(5000)
     }
 
     /** Someone may be waiting for the engine on a screen. */
@@ -319,20 +371,24 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         store.save("puzzles-searched", idSet, searchedForPuzzles)
     }
 
-    /** Keeps a stock of new puzzles for both colors. */
+    /**
+     * Keeps a small stock of new puzzles for both colors. Each start of the app only looks at some positions, because
+     * most of them make no puzzle and the engine is what warms up the phone.
+     */
     private suspend fun findPuzzles() {
+        fun isStocked(side: Side) = (puzzleSearches[side] ?: 0) >= 60 ||
+            foundPuzzles.count { it.side == side && it.id !in puzzleRecords } >= 15
+        if (Side.entries.all(::isStocked)) return
         val trees = trees
         val book = book
         val candidates = withContext(Dispatchers.Default) { trees.mapValues { it.value.puzzleCandidates(book) } }
         for ((side, positions) in candidates) {
-            var searched = 0
             for (candidate in positions) {
                 if (candidate.position.epd in searchedForPuzzles) continue
-                val new = foundPuzzles.count { it.side == side && it.id !in puzzleRecords }
-                if (new >= 30 || searched >= 400) break
+                if (isStocked(side)) break
                 letScreensGoFirst()
-                val puzzle = makePuzzle(candidate, side)
-                searched++
+                val puzzle = inBackground { makePuzzle(candidate, side) }
+                val searched = puzzleSearches.merge(side, 1, Int::plus)!!
                 searchedForPuzzles = searchedForPuzzles + candidate.position.epd
                 if (puzzle != null) foundPuzzles = foundPuzzles + puzzle
                 if (puzzle != null || searched % 20 == 0) savePuzzles()
@@ -434,6 +490,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             askEngine {
                 short.forEachIndexed { index, start ->
+                    coolDown()
                     val line = extended(start, side, tree, bad)
                     edit(side) { it.adding(line) }
                     extending = Extension(side, index + 1, short.size)

@@ -62,6 +62,8 @@ def snap(name):
     (folder / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
 
 
+# The emulator's own home screen sometimes hangs while it starts, and the message about it covers the app.
+adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
 adb("install", "-r", apk)
 adb("logcat", "-c")
 adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
@@ -75,6 +77,14 @@ wait("Costliest first|No repeated mistakes|more move", 600)
 tap("^Filter$")
 tap("^All games$")
 wait("^(Once|\\d+ times).*, scoring", 900)
+# Checking the other moves must run at low priority, or it heats up the phone.
+for _ in range(30):
+    threads = adb("shell", f"ps -T -p $(pidof {APP}) -o TID,NI,CMD").decode()
+    if len(re.findall(r"\s10 engine", threads)) > 1:
+        break
+    time.sleep(1)
+else:
+    sys.exit(f"The engine doesn't run at low priority:\n{threads}")
 snap("2-mistakes")
 tap("^(Once|\\d+ times).*, scoring")
 wait("^Play .*, not ")
