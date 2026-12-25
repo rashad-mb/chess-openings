@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.rashadmb.chess.core.Game
@@ -135,6 +136,13 @@ class ScreensTest {
         snap("4-play-it-out")
         app.onNodeWithContentDescription("Forward one move").performClick()
         app.onNodeWithContentDescription("Play again").performClick()
+        // The two lines can differ in length, so switch at the end of each.
+        for (page in listOf("After Qe7", "After fxe5", "After Qe7")) {
+            val forward = app.onNodeWithContentDescription("Forward one move")
+            while (SemanticsProperties.Disabled !in forward.fetchSemanticsNode().config) forward.performClick()
+            tap(page)
+            waitFor(hasContentDescription("Forward one move") and isEnabled())
+        }
 
         // Solving the position moves the mistake to the practised ones.
         tap("Practise this position")
