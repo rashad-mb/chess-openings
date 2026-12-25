@@ -30,9 +30,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.rashadmb.chess.AppModel
 import com.rashadmb.chess.Opening
+import com.rashadmb.chess.core.Move
+import com.rashadmb.chess.core.PlayOn
 import com.rashadmb.chess.core.Puzzle
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.label
+import com.rashadmb.chess.core.position
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -41,11 +44,15 @@ fun TrainView(model: AppModel, nav: Navigator) {
     val repertoire = model.repertoire(side)
     val openings = remember(repertoire, model.book) { model.openings(side) }
     val puzzles = model.puzzles(side)
+    val tree = model.tree(side)
+    val starts = remember(repertoire, tree, model.book) { model.playOnStarts(side) }
     Column(Modifier.fillMaxSize()) {
         CenterAlignedTopAppBar(
             title = { SidePicker(side) { side = it } },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black))
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 16.dp)) {
+            card(listOf(starts), { if (it.isNotEmpty()) nav.playOn = PlayOnSession(model, side, it) }) { PlayOnCard(side, it) }
+            item { Spacer(Modifier.height(16.dp)) }
             card(listOf(puzzles), { if (it.isNotEmpty()) nav.puzzles = PuzzleSession(model, side) }) { PuzzleCard(model, side, it) }
             if (openings.isEmpty()) {
                 header("Openings")
@@ -59,6 +66,21 @@ fun TrainView(model: AppModel, nav: Navigator) {
                 card(listOf(all) + openings, { nav.training = TrainingSession(model, side, it.lines) }) { OpeningProgress(model, side, it) }
             }
         }
+    }
+}
+
+@Composable
+private fun PlayOnCard(side: Side, starts: Map<String, List<List<Move>>>) {
+    val first = starts.values.maxByOrNull { it.size }?.first()
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (first != null) BoardView(remember(first) { first.position }, side, Modifier.width(84.dp))
+        Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+            Text("Play on", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (first == null) "Needs a few games or a repertoire" else "Find ${PlayOn.MOVES} good moves from where your lines end",
+                style = MaterialTheme.typography.bodyMedium, color = if (first == null) Palette.dim else Color.White)
+        }
+        if (first != null) Icon(Icons.Filled.PlayArrow, "Play", tint = Palette.brand)
     }
 }
 

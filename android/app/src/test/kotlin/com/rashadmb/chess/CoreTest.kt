@@ -297,4 +297,59 @@ class CoreTest {
         val bad = "${moves("1. d4 Nf6 2. Nf3").position.epd}|e7e6"
         assertEquals(emptyList<List<Move>>(), r.moveOrders(tree, setOf(bad)))
     }
+
+    // Reviews and playing on
+
+    @Test fun firstSlipAndMissedChance() {
+        // 2... g5 allows mate, and White misses it.
+        val book = OpeningBook("")
+        val game = game("1. e4 f6 2. d4 g5 3. Nc3 a6", Outcome.LOSS)
+        val ids = game.ownMoves.map { it.id }
+        assertEquals(3, ids.size)
+        val verdicts = hashMapOf(ids[0] to Verdict(move("e2e4"), 30, 30), ids[1] to Verdict(move("d2d4"), 90, 90))
+        assertNull("the third move hasn't been judged", GameReview.of(game, book, verdicts))
+        verdicts[ids[2]] = Verdict(move("d1h5"), 9999, 100)
+
+        val slip = GameReview.of(game, book, verdicts)!!.slip!!
+        assertEquals("Nc3", slip.position.san(slip.move))
+        assertEquals(4, slip.path.size)
+
+        val steps = mapOf(game.url to ids)
+        val chance = MissedChance.find(listOf(game, game("1. e4 e5", Outcome.WIN, 1)), steps, verdicts).single()
+        assertEquals("1. e4 f6 2. d4 g5", chance.path.notation)
+        assertEquals("Qh5#", chance.position.san(chance.verdict.best))
+
+        // An advantage that was there before isn't due to the opponent's last move.
+        verdicts[ids[1]] = Verdict(move("d2d4"), 9999, 9999)
+        assertEquals(emptyList<MissedChance>(), MissedChance.find(listOf(game), steps, verdicts))
+    }
+
+    @Test fun replies() {
+        val tree = GameTree(Side.WHITE, listOf("e5", "e5", "e5", "c5").map { game("1. e4 $it", Outcome.WIN) })
+        val played = tree[moves("1. e4").position.key]!!.branches
+        for (chance in listOf(0.0, 0.5, 0.99)) assertEquals("e7e5", PlayOn.reply(played, emptyList(), chance)?.uci)
+        val engine = listOf(ScoredMove(move("e7e5"), -20), ScoredMove(move("c7c5"), -30), ScoredMove(move("g7g5"), -200))
+        assertEquals("e7e5", PlayOn.reply(emptyList(), engine, 0.0)?.uci)
+        assertEquals("c7c5", PlayOn.reply(emptyList(), engine, 0.99)?.uci)
+        assertNull(PlayOn.reply(emptyList(), emptyList(), 0.5))
+    }
+
+    @Test fun familiarLines() {
+        val shared = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6"
+        val tree = GameTree(Side.WHITE, listOf("$shared 4. Ba4", "$shared 4. Bxc6", "1. d4").map { game(it, Outcome.WIN) })
+        assertEquals(listOf(shared), tree.familiarLines().map { it.notation })
+    }
+
+    /** The format of https://lichess.org/api/cloud-eval, with castling as the king taking its rook. */
+    @Test fun cloudEvaluation() {
+        fun read(text: String, position: Position) =
+            Json { ignoreUnknownKeys = true }.decodeFromString<CloudEvaluation>(text).moves(position)
+        val before = moves("1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 4. d3").position
+        val found = read(
+            """{"fen":"x","knodes":1,"depth":40,"pvs":[{"moves":"e8h8 e1h1 d7d6","cp":25},{"moves":"f8c5 e1g1","mate":-3}]}""",
+            moves("1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 4. d3 Bc5 5. c3").position).single() // f8c5 isn't legal here
+        assertEquals(listOf("e8g8", "e1g1", "d7d6"), found.line.map { it.uci })
+        assertEquals(-25, found.score)
+        assertEquals(9994, read("""{"depth":40,"pvs":[{"moves":"f8c5 e1h1","mate":-3}]}""", before).single().score)
+    }
 }

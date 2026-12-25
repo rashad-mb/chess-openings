@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -186,7 +187,7 @@ class TrainingSession(private val model: AppModel, val side: Side, val lines: Li
 }
 
 @Composable
-fun TrainingView(model: AppModel, session: TrainingSession, onClose: () -> Unit) {
+fun TrainingView(model: AppModel, session: TrainingSession, onPlayOn: () -> Unit, onClose: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     BackHandler(onBack = onClose)
     LaunchedEffect(session, session.phase) {
@@ -199,7 +200,8 @@ fun TrainingView(model: AppModel, session: TrainingSession, onClose: () -> Unit)
     val isFinished = session.phase == TrainingSession.Phase.Finished
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         CloseBar(if (isFinished) "" else session.side.label, onClose)
-        if (isFinished) DoneView(summary(session), onClose) else Drill(model, session)
+        if (!isFinished) Drill(model, session)
+        else DoneView(summary(session), onClose) { PlainButton("Play on from here", Modifier.fillMaxWidth(), onClick = onPlayOn) }
     }
 }
 

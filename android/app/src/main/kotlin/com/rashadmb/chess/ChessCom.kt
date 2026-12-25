@@ -1,7 +1,9 @@
 package com.rashadmb.chess
 
+import android.util.Log
 import com.rashadmb.chess.core.Game
 import com.rashadmb.chess.core.MonthlyArchive
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -75,6 +77,10 @@ object ChessCom : GameSource {
                     429 -> {}
                     else -> throw Failure("chess.com isn't responding properly. Try again later.")
                 }
+            } catch (e: IOException) {
+                // Connections drop now and then. Only the kind is logged, because the message can hold the username.
+                Log.w("ChessCom", "No answer: ${e.javaClass.name}")
+                if (attempt > 0) throw e
             } finally {
                 connection.disconnect()
             }

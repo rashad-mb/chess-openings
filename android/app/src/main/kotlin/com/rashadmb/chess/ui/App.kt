@@ -53,7 +53,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rashadmb.chess.AppModel
 import com.rashadmb.chess.R
+import com.rashadmb.chess.core.GameReview
 import com.rashadmb.chess.core.Lesson
+import com.rashadmb.chess.core.MissedChance
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.label
@@ -69,6 +71,9 @@ enum class Tab(val label: String, val icon: ImageVector) {
 sealed class Screen {
     class Explorer(val state: ExplorerState) : Screen()
     class LessonDetail(val state: LessonState) : Screen()
+    class FindingList(val state: FindingState) : Screen()
+    class Review(val review: GameReview) : Screen()
+    class Chance(val chance: MissedChance) : Screen()
 }
 
 /** Where the user is. */
@@ -80,6 +85,7 @@ class Navigator {
     /** Covers everything else while it runs. */
     var training by mutableStateOf<TrainingSession?>(null)
     var puzzles by mutableStateOf<PuzzleSession?>(null)
+    var playOn by mutableStateOf<PlayOnSession?>(null)
 
     fun open(side: Side, line: List<Move>) {
         stack.add(Screen.Explorer(ExplorerState(side, line)))
@@ -87,6 +93,10 @@ class Navigator {
 
     fun open(lesson: Lesson) {
         stack.add(Screen.LessonDetail(LessonState(lesson)))
+    }
+
+    fun open(screen: Screen) {
+        stack.add(screen)
     }
 
     fun back() {
@@ -99,15 +109,19 @@ class Navigator {
 }
 
 @Composable
-fun App(model: AppModel) = Surface(Modifier.fillMaxSize(), color = Color.Black) {
+fun App(model: AppModel, nav: Navigator) = Surface(Modifier.fillMaxSize(), color = Color.Black) {
     if (model.username.isEmpty()) {
         SignIn(model)
         return@Surface
     }
-    val nav = remember { Navigator() }
+    // Remembered here, so that the tabs look the same after training.
+    val states = rememberSaveableStateHolder()
     val training = nav.training
     if (training != null) {
-        TrainingView(model, training) { nav.training = null }
+        TrainingView(model, training, onPlayOn = {
+            nav.training = null
+            nav.playOn = PlayOnSession(model, training.side, mapOf("" to training.lines))
+        }) { nav.training = null }
         return@Surface
     }
     val puzzles = nav.puzzles
@@ -116,15 +130,20 @@ fun App(model: AppModel) = Surface(Modifier.fillMaxSize(), color = Color.Black) 
         return@Surface
     }
 
+    val playOn = nav.playOn
+    if (playOn != null) {
+        PlayOnView(model, playOn) { nav.playOn = null }
+        return@Surface
+    }
+
     val screen = nav.stack.lastOrNull()
-    val states = rememberSaveableStateHolder()
     BackHandler(screen != null, nav::back)
     BackHandler(screen == null && nav.tab != Tab.MISTAKES) { nav.tab = Tab.MISTAKES }
     Scaffold(
         containerColor = Color.Black,
         bottomBar = {
-            // A lesson has its own button there.
-            if (screen !is Screen.LessonDetail) NavigationBar(containerColor = Palette.card) {
+            // The other screens have their own button there.
+            if (screen == null || screen is Screen.Explorer) NavigationBar(containerColor = Palette.card) {
                 for (tab in Tab.entries) {
                     NavigationBarItem(tab == nav.tab, { nav.select(tab) }, { Icon(tab.icon, null) }, label = { Text(tab.label) })
                 }
@@ -135,13 +154,16 @@ fun App(model: AppModel) = Surface(Modifier.fillMaxSize(), color = Color.Black) 
             when (screen) {
                 is Screen.Explorer -> Column {
                     BackBar(screen.state.side.label, nav::back)
-                    Explorer(model, screen.state)
+                    Explorer(model, nav, screen.state)
                 }
                 is Screen.LessonDetail -> LessonView(model, nav, screen.state)
+                is Screen.FindingList -> FindingView(model, nav, screen.state)
+                is Screen.Review -> ReviewView(model, nav, screen.review)
+                is Screen.Chance -> ChanceView(model, nav, screen.chance)
                 null -> states.SaveableStateProvider(nav.tab.name) {
                     when (nav.tab) {
                         Tab.MISTAKES -> MistakesView(model, nav)
-                        Tab.TREE -> TreeView(model)
+                        Tab.TREE -> TreeView(model, nav)
                         Tab.REPERTOIRE -> RepertoireView(model, nav)
                         Tab.TRAIN -> TrainView(model, nav)
                     }
@@ -151,10 +173,15 @@ fun App(model: AppModel) = Surface(Modifier.fillMaxSize(), color = Color.Black) 
     }
 }
 
+@Composable
+fun BackBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) = BackBar(onBack, actions) {
+    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BackBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) = CenterAlignedTopAppBar(
-    title = { Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+fun BackBar(onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, title: @Composable () -> Unit) = CenterAlignedTopAppBar(
+    title = title,
     navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
     actions = actions,
     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black))

@@ -16,10 +16,15 @@ data class Puzzle(
     val games: Int,
     /** The position, so that every way of reaching it is the same puzzle. */
     val id: String = path.position.epd,
+    /** Set when the opponent has just made a mistake that the player didn't punish. */
+    val isChance: Boolean = false,
 ) {
     constructor(mistake: Mistake) : this(
         mistake.habit.side, mistake.habit.path, mistake.better, mistake.habit.move, mistake.habit.tally.total,
         mistake.habit.position.epd)
+
+    constructor(chance: MissedChance) : this(
+        chance.side, chance.path, chance.verdict.best, chance.move, chance.games.size, chance.position.epd, isChance = true)
 
     val position: Position get() = Position.of(id)!!
 

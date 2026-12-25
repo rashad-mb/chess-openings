@@ -10,6 +10,9 @@ data class Verdict(val best: Move, val bestScore: Int, val playedScore: Int) {
     val cost get() = maxOf(0.0, winChance(bestScore) - winChance(playedScore))
 
     companion object {
+        /** The key under which the verdict on a move is saved. */
+        fun id(move: Move, position: Position) = "${position.epd}|${move.uci}"
+
         fun winChance(centipawns: Int) = 100 / (1 + exp(-0.00368208 * centipawns))
     }
 }
@@ -24,7 +27,7 @@ data class Habit(
     val games: List<Int>,
 ) {
     /** Same on every launch; also the key of the saved verdict. */
-    val id = "${position.epd}|${move.uci}"
+    val id = Verdict.id(move, position)
 
     /** A slightly inferior move that has kept winning over many games is a style, not a failure. */
     fun worksInPractice(verdict: Verdict) =
