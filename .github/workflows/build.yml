@@ -72,6 +72,4 @@ jobs:
         with: { name: ipa }
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          VERSION=$(cat VERSION)
-          gh release create "v$VERSION" Openings.ipa --target "$GITHUB_SHA" --title "Openings $VERSION" --notes "Download Openings.ipa below and install it with iLoader."
+        run: tools/release.sh Openings.ipa

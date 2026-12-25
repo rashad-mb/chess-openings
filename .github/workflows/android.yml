@@ -97,6 +97,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          tools/release.sh Openings.apk
+          # The download link that never changes.
           notes="Version $(cat VERSION), built from $GITHUB_SHA. Open Openings.apk on your phone to install it, or to update the app without losing anything."
           if gh release view android >/dev/null 2>&1; then
             gh release upload android Openings.apk --clobber
