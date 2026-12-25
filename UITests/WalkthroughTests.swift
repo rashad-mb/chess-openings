@@ -21,9 +21,13 @@ final class WalkthroughTests: XCTestCase {
     private func checkMistakes() {
         sleep(5)
         snap("2-mistakes")
-        app.cells.element(boundBy: 1).tap()
         let practise = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Practise'")).firstMatch
-        let opened = practise.waitForExistence(timeout: 10)
+        // A new mistake can push the row away from under the finger.
+        var opened = false
+        for _ in 0..<3 where !opened {
+            app.cells.element(boundBy: 1).tap()
+            opened = practise.waitForExistence(timeout: 10)
+        }
         snap("3-mistake")
         XCTAssertTrue(opened, app.debugDescription)
         app.segmentedControls.buttons.element(boundBy: 1).tap()
@@ -110,9 +114,16 @@ final class WalkthroughTests: XCTestCase {
     /// Only what works within a few minutes of signing in, for a quick answer.
     func testQuick() throws {
         try signIn()
-        checkFindings("early")
+        XCTAssertTrue(app.staticTexts["Also in your games"].waitForExistence(timeout: 120))
+        // Until the older games are in too.
+        sleep(30)
+        snap("early-2-mistakes")
         app.tabBars.buttons["Train"].tap()
+        sleep(1)
+        snap("early-10-train")
         checkPlayOn("early")
+        app.tabBars.buttons["Mistakes"].tap()
+        checkFindings("early")
         app.tabBars.buttons["Tree"].tap()
         app.buttons["Account"].firstMatch.tap()
         sleep(1)
@@ -128,6 +139,10 @@ final class WalkthroughTests: XCTestCase {
         snap("1-sign-in")
         field.tap()
         field.typeText(try XCTUnwrap(ProcessInfo.processInfo.environment["CHESS_USERNAME"]) + "\n")
+    }
+
+    func testWalkthrough() throws {
+        try signIn()
 
         // Mistakes
         // The first cell is the section header. chess.com sometimes turns GitHub's machines away for a while.
@@ -139,10 +154,6 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(first.exists || none.exists || app.staticTexts["Also in your games"].exists, "no games after syncing")
         // Small accounts may not have any.
         if first.exists { checkMistakes() }
-    }
-
-    func testWalkthrough() throws {
-        try signIn()
 
         // Tree
         app.tabBars.buttons["Tree"].tap()
