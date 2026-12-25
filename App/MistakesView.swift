@@ -146,7 +146,7 @@ struct LessonView: View {
                     Text("\(counted(habit.tally.total, "game")), scoring \(habit.tally.percent)").foregroundStyle(.secondary)
                 }
                 if lesson.mistakes.count > 1 { pager }
-                CompareView(position: habit.position, path: habit.path, played: habit.move, better: mistake.better, note: note(mistake))
+                CompareView(position: habit.position, path: habit.path, played: habit.move, better: mistake.better, note: model.playableNote(habit.move, better: mistake.better, in: habit.position))
                     .id(mistake.id)
                 games(habit)
             }
@@ -179,14 +179,6 @@ struct LessonView: View {
         }
         .navigationDestination(item: $explored) { ExplorerView(side: $0.side, line: $0.line) }
         .fullScreenCover(item: $session) { PuzzleView(session: $0) }
-    }
-
-    /// A move that only differs from the repertoire isn't wrong in itself.
-    private func note(_ mistake: Mistake) -> String? {
-        guard case .leftRepertoire(let expected) = mistake.reason else { return nil }
-        let habit = mistake.habit
-        guard (model.verdictCost(habit) ?? 0) < Mistake.threshold else { return nil }
-        return "\(habit.position.san(habit.move)) is playable, but your repertoire has \(habit.position.san(expected)) here."
     }
 
     private var pager: some View {

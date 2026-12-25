@@ -221,7 +221,9 @@ final class AppModel {
 
     /// Puzzles from the player's mistakes, and from positions of the openings they play most.
     func puzzles(_ side: Side) -> [Puzzle] {
-        let own = lessons.filter { $0.side == side }.flatMap(\.mistakes).map(Puzzle.init)
+        // Leaving the repertoire with a good move isn't wrong, so it makes no puzzle.
+        let own = lessons.filter { $0.side == side }.flatMap(\.mistakes)
+            .filter { !isPlayable($0.habit.move, in: $0.habit.position) }.map(Puzzle.init)
         let known = Set(own.map(\.id))
         return own + foundPuzzles.filter { $0.side == side && !known.contains($0.id) }
     }
@@ -307,7 +309,16 @@ final class AppModel {
         verdicts["\(position.epd)|\(move.uci)"]?.playedScore
     }
 
-    func verdictCost(_ habit: Habit) -> Double? { verdicts[habit.id]?.cost }
+    /// Whether the engine has nothing serious against a move that isn't in the repertoire.
+    func isPlayable(_ move: Move, in position: Position) -> Bool {
+        (verdicts["\(position.epd)|\(move.uci)"]?.cost ?? 0) < Mistake.threshold
+    }
+
+    /// Said instead of an explanation when a move only differs from the repertoire.
+    func playableNote(_ move: Move, better: Move, in position: Position) -> String? {
+        guard repertoire(position.turn).contains(better, at: position.key), isPlayable(move, in: position) else { return nil }
+        return "\(position.san(move)) is playable, but your repertoire has \(position.san(better)) here."
+    }
 
     // MARK: Repertoire
 

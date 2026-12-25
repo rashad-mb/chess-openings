@@ -155,7 +155,9 @@ struct PuzzleView: View {
             .foregroundStyle(isRight ? Color.win : Color.loss)
         // After a right answer, the comparison is with what went wrong in the player's games.
         let worse = isRight ? puzzle.mistake : move
-        CompareView(position: position, path: puzzle.path, played: worse == puzzle.best ? nil : worse, better: puzzle.best)
+        CompareView(
+            position: position, path: puzzle.path, played: worse == puzzle.best ? nil : worse, better: puzzle.best,
+            note: isRight ? worse.flatMap { model.playableNote($0, better: puzzle.best, in: position) } : nil)
     }
 
     private var summary: some View {

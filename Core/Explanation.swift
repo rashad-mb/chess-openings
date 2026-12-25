@@ -92,7 +92,7 @@ struct Explanation: Hashable, Sendable {
                 ? "\(side.other.name)'s best answer to \(playedName) is \(reply)."
                 : "\(playedName) allows \(reply), which \(ideas.joined(separator: " and ")).")
         }
-        sentences.append(played.drawback(comparedWith: better) ?? "\(side.other.name) gets the better position.")
+        sentences.append(played.drawback(comparedWith: better) ?? "It leaves you worse off than \(betterName) does.")
         problem = sentences.joined(separator: " ")
 
         let ideas = start.ideas(of: better.moves[0], reader: side)
