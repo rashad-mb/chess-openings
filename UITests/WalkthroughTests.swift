@@ -107,7 +107,19 @@ final class WalkthroughTests: XCTestCase {
         sleep(1)
     }
 
-    func testWalkthrough() throws {
+    /// Only what works within a few minutes of signing in, for a quick answer.
+    func testQuick() throws {
+        try signIn()
+        checkFindings("early")
+        app.tabBars.buttons["Train"].tap()
+        checkPlayOn("early")
+        app.tabBars.buttons["Tree"].tap()
+        app.buttons["Account"].firstMatch.tap()
+        sleep(1)
+        snap("early-16a-lichess")
+    }
+
+    private func signIn() throws {
         continueAfterFailure = false
         app.launch()
 
@@ -127,11 +139,10 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(first.exists || none.exists || app.staticTexts["Also in your games"].exists, "no games after syncing")
         // Small accounts may not have any.
         if first.exists { checkMistakes() }
+    }
 
-        // Once while the moves are still being checked, and once at the end.
-        checkFindings("early")
-        app.tabBars.buttons["Train"].tap()
-        checkPlayOn("early")
+    func testWalkthrough() throws {
+        try signIn()
 
         // Tree
         app.tabBars.buttons["Tree"].tap()
