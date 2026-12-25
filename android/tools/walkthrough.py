@@ -81,6 +81,14 @@ tap("^Username$")
 adb("shell", "input", "text", username)
 adb("shell", "input", "keyevent", "KEYCODE_ENTER")
 
+# The connection of an emulator that has just started isn't always there yet.
+for _ in range(5):
+    wait("Costliest first|No repeated mistakes|more move|^Try again$", 600)
+    if not any(text == "Try again" for text, _ in nodes()):
+        break
+    print(adb("logcat", "-d", "-s", "ChessCom").decode())
+    time.sleep(15)
+    tap("^Try again$")
 wait("Costliest first|No repeated mistakes|more move", 600)
 tap("^Filter$")
 tap("^All games$")
