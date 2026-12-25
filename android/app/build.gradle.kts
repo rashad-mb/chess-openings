@@ -104,6 +104,7 @@ tasks.withType<Test>().configureEach {
     systemProperty("fixtures", File(shared, "Tests/Fixtures").path)
     systemProperty("screenshots", layout.buildDirectory.dir("screenshots").get().asFile.path)
     systemProperty("robolectric.graphicsMode", "NATIVE")
+    systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
     maxHeapSize = "3g"
 }
 

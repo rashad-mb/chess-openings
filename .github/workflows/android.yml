@@ -57,6 +57,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          [ -d screenshots ] || exit 0
           zip -qrj android-screenshots.zip screenshots
           gh release view android-walkthrough >/dev/null 2>&1 || gh release create android-walkthrough --draft --title "Android screenshots" --notes "From the latest walkthrough."
           gh release upload android-walkthrough android-screenshots.zip --clobber
