@@ -15,6 +15,11 @@ struct Game: Codable, Identifiable, Sendable {
     let outcome: Outcome
     let opponent: String
     let moves: [Move]
+    /// Thinking time for each of the player's own moves, as a share of the time they started the game with.
+    /// Nil when the clock is unknown, or days long.
+    var thinking: [Double]?
+    /// Seconds each player started with.
+    var baseTime: Double?
 }
 
 /// The chess.com "games by month" response.
@@ -28,6 +33,8 @@ struct MonthlyArchive: Decodable {
         let pgn: String?
         let end_time: Double
         let time_class: String
+        /// "180", "180+2", or "1/86400" for daily games.
+        let time_control: String?
         let rules: String
         let white: Player
         let black: Player
@@ -52,6 +59,29 @@ extension Game {
             outcome: me.result == "win" ? .win : them.result == "win" ? .loss : .draw,
             opponent: them.username,
             moves: moves)
+        let clock = (entry.time_control ?? "").split(separator: "+").map { Double($0) }
+        if let first = clock.first, let base = first, base > 0 {
+            baseTime = base
+            thinking = thinkingTimes(pgn: pgn, side: side, base: base, increment: clock.count > 1 ? clock[1] ?? 0 : 0, count: moves.count)
+                .map { $0.map { $0 / base } }
+        }
+    }
+}
+
+/// Seconds spent on each of one side's moves, from the clock comments of a PGN: "{[%clk 0:02:59.9]}".
+/// Nil unless every one of the first `count` moves has a clock.
+func thinkingTimes(pgn: String, side: Side, base: Double, increment: Double, count: Int) -> [Double]? {
+    var clocks: [Double] = []
+    for part in pgn.components(separatedBy: "[%clk ").dropFirst().prefix(count) {
+        let units = part.prefix { $0 != "]" }.split(separator: ":").map { Double($0) }
+        guard !units.isEmpty, !units.contains(nil) else { return nil }
+        clocks.append(units.reduce(0) { $0 * 60 + $1! })
+    }
+    guard clocks.count == count else { return nil }
+    var left = base
+    return stride(from: side.rawValue, to: count, by: 2).map { ply in
+        defer { left = clocks[ply] }
+        return max(0, left + increment - clocks[ply])
     }
 }
 

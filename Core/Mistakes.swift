@@ -8,6 +8,9 @@ struct Verdict: Codable, Hashable, Sendable {
 
     static func winChance(_ centipawns: Int) -> Double { 100 / (1 + exp(-0.00368208 * Double(centipawns))) }
 
+    /// The key under which the verdict on a move is saved.
+    static func id(_ move: Move, in position: Position) -> String { "\(position.epd)|\(move.uci)" }
+
     /// Percentage points of winning chance given away.
     var cost: Double { max(0, Verdict.winChance(bestScore) - Verdict.winChance(playedScore)) }
 }

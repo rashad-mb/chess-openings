@@ -49,6 +49,68 @@ final class WalkthroughTests: XCTestCase {
         snap("4-weak-openings")
     }
 
+    /// The lists that need the moves of whole games. They fill up in the background.
+    private func checkFindings() {
+        app.buttons["Games"].firstMatch.tap()
+        let game = app.cells.element(boundBy: 1)
+        XCTAssertTrue(game.waitForExistence(timeout: 300), "no games reviewed")
+        sleep(1)
+        snap("7a-games")
+        let slip = app.cells.containing(.image, identifier: "arrow.right").firstMatch
+        (slip.exists ? slip : game).tap()
+        sleep(6)
+        snap("7b-game")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["Moves"].firstMatch.tap()
+        for title in ["Missed chances", "Where you hesitate"] {
+            let row = app.staticTexts[title].firstMatch
+            for _ in 0..<25 where !(row.exists && row.isHittable) { app.swipeUp() }
+            snap("7c-\(title)-row")
+            guard row.exists, row.isHittable else { continue }
+            row.tap()
+            sleep(1)
+            if app.cells.count < 2 { app.buttons["Black"].firstMatch.tap() }
+            sleep(1)
+            snap("7d-\(title)")
+            app.cells.element(boundBy: 1).tap()
+            sleep(6)
+            snap("7e-\(title)-detail")
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            sleep(1)
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            sleep(1)
+        }
+        for _ in 0..<25 where !app.tabBars.buttons["Tree"].isHittable { app.swipeDown() }
+    }
+
+    /// Plays pawn moves until the engine objects to one or all eight are done.
+    private func checkPlayOn() {
+        app.buttons.containing(.staticText, identifier: "Play on").firstMatch.tap()
+        XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 30), "playing on did not start")
+        sleep(1)
+        snap("10a-play-on")
+        let hint = app.buttons["Hint"], again = app.buttons["Try again"], done = app.buttons["Next position"]
+        search: for file in ["a", "h", "b", "g", "c", "f"] {
+            for (from, to) in [("2", "3"), ("3", "4"), ("4", "5"), ("5", "6")] {
+                guard hint.waitForExistence(timeout: 30) else { break search }
+                tapSquare(file + from)
+                tapSquare(file + to)
+                sleep(3)
+                if again.exists || done.exists { break search }
+            }
+        }
+        sleep(6)
+        snap("10b-play-on-later")
+        if again.exists {
+            again.tap()
+            XCTAssertTrue(hint.waitForExistence(timeout: 10), "the mistake was not taken back")
+        }
+        sleep(1)
+        snap("10c-play-on-again")
+        app.buttons["Close"].tap()
+        sleep(1)
+    }
+
     func testWalkthrough() throws {
         continueAfterFailure = false
         app.launch()
@@ -116,6 +178,7 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["Moves"].firstMatch.tap()
         sleep(2)
         snap("7-all-mistakes")
+        checkFindings()
 
         app.tabBars.buttons["Tree"].tap()
         app.buttons["Add line"].tap()
@@ -125,9 +188,10 @@ final class WalkthroughTests: XCTestCase {
         app.tabBars.buttons["Train"].tap()
         sleep(1)
         snap("10-train-white")
+        checkPlayOn()
         let puzzles = app.buttons.containing(.staticText, identifier: "Puzzles").firstMatch
         expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: puzzles)
-        waitForExpectations(timeout: 300)
+        waitForExpectations(timeout: 600)
         puzzles.tap()
         for number in 1...4 {
             XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 20), "no puzzle")
@@ -177,6 +241,8 @@ final class WalkthroughTests: XCTestCase {
         // Backup
         app.buttons["Account"].firstMatch.exists ? () : app.tabBars.buttons["Tree"].tap()
         app.buttons["Account"].firstMatch.tap()
+        sleep(1)
+        snap("16a-lichess")
         XCTAssertTrue(app.buttons["Export repertoire"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Import repertoire"].exists)
         snap("16-account")

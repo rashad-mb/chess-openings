@@ -10,6 +10,8 @@ struct Puzzle: Codable, Identifiable, Hashable, Sendable {
     let mistake: Move?
     /// How many games reached the position.
     let games: Int
+    /// Set when the opponent has just made a mistake that the player didn't punish.
+    var isChance: Bool?
 
     /// The position, so that every way of reaching it is the same puzzle.
     let id: String
@@ -27,6 +29,11 @@ struct Puzzle: Codable, Identifiable, Hashable, Sendable {
     init(_ mistake: Mistake) {
         let habit = mistake.habit
         self.init(side: habit.side, path: habit.path, best: mistake.better, mistake: habit.move, games: habit.tally.total)
+    }
+
+    init(_ chance: MissedChance) {
+        self.init(side: chance.side, path: chance.path, best: chance.verdict.best, mistake: chance.move, games: chance.games.count)
+        isChance = true
     }
 
     /// Winning chance by which the best move must beat every other move.

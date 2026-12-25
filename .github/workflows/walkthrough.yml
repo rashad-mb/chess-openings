@@ -16,7 +16,7 @@ permissions:
 jobs:
   walkthrough:
     runs-on: ${{ inputs.runner || 'macos-26' }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen

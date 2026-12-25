@@ -37,6 +37,14 @@ final class PuzzleSession: Identifiable {
         next()
     }
 
+    /// Practises some positions until each was right.
+    init(model: AppModel, side: Side, puzzles: [Puzzle]) {
+        self.model = model
+        self.side = side
+        queue = puzzles
+        next()
+    }
+
     func next() {
         hint = nil
         if queue != nil {
@@ -120,6 +128,7 @@ struct PuzzleView: View {
 
     private func origin(_ puzzle: Puzzle) -> String {
         let move = "Move \(puzzle.path.count / 2 + 1)"
+        if puzzle.isChance == true { return "\(move), your opponent has just made a mistake" }
         return puzzle.mistake == nil ? "\(move), a typical position from your games" : "\(move), you went wrong here before"
     }
 

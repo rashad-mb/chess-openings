@@ -22,6 +22,19 @@ struct GameArchive: Codable, Sendable {
     private var months: [String: [Game]] = [:]
     private var fetched: [String: Date] = [:]
     var synced: Date?
+    /// Raised when games keep more than before, so that they are downloaded again.
+    private static let currentFormat = 2
+    private var format: Int?
+
+    init() { format = GameArchive.currentFormat }
+
+    /// Games from an older version stay until they have been downloaded again.
+    mutating func upgrade() {
+        guard format != GameArchive.currentFormat else { return }
+        format = GameArchive.currentFormat
+        fetched = [:]
+        synced = nil
+    }
 
     var games: [Game] { months.values.flatMap { $0 } }
 
@@ -32,7 +45,8 @@ struct GameArchive: Codable, Sendable {
 
     /// Returns whether the month has changed.
     mutating func replace(_ month: Month, with games: [Game]) -> Bool {
-        let hasChanged = months[month.path]?.map(\.id) != games.map(\.id)
+        let old = months[month.path]
+        let hasChanged = old?.map(\.id) != games.map(\.id) || old?.map(\.thinking) != games.map(\.thinking)
         months[month.path] = games
         fetched[month.path] = .now
         return hasChanged

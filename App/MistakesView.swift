@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct MistakesView: View {
-    private enum Page: String, CaseIterable { case moves = "Moves", openings = "Openings" }
+    private enum Page: String, CaseIterable { case moves = "Moves", games = "Games", openings = "Openings" }
 
     @Environment(AppModel.self) private var model
     @State private var page = Page.moves
@@ -19,10 +19,19 @@ struct MistakesView: View {
                         ForEach(Page.allCases, id: \.self) { Text($0.rawValue) }
                     }
                     .pickerStyle(.segmented)
-                    .frame(maxWidth: 200)
+                    .frame(maxWidth: 230)
                 }
             }
             .navigationDestination(for: Lesson.self) { LessonView(lesson: $0) }
+            .navigationDestination(for: Finding.self) { finding in
+                switch finding {
+                case .chances: ChancesView()
+                case .hesitations: HesitationsView()
+                }
+            }
+            .navigationDestination(for: GameReview.self) { ReviewView(review: $0) }
+            .navigationDestination(for: MissedChance.self) { ChanceView(chance: $0) }
+            .navigationDestination(for: Hesitation.self) { HesitationView(hesitation: $0) }
             .navigationDestination(for: Spot.self) { ExplorerView(side: $0.side, line: $0.line) }
         }
     }
@@ -54,6 +63,31 @@ struct MistakesView: View {
                         ForEach(learned) { lesson in
                             NavigationLink(value: lesson) { LessonRow(lesson: lesson, isLearned: true) }
                         }
+                    }
+                }
+                if !model.chances.isEmpty || !model.hesitations.isEmpty {
+                    Section("Also in your games") {
+                        if !model.chances.isEmpty {
+                            NavigationLink(value: Finding.chances) { FindingRow(title: "Missed chances", icon: "scope", count: model.chances.count) }
+                        }
+                        if !model.hesitations.isEmpty {
+                            NavigationLink(value: Finding.hesitations) { FindingRow(title: "Where you hesitate", icon: "hourglass", count: model.hesitations.count) }
+                        }
+                    }
+                }
+            case .games:
+                Section {
+                    ForEach(model.reviews) { review in
+                        NavigationLink(value: review) { ReviewRow(review: review) }
+                    }
+                } header: {
+                    if model.unreviewed > 0 {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("Checking \(counted(model.unreviewed, "more game"))")
+                        }
+                    } else {
+                        Text("The first move that really hurt")
                     }
                 }
             case .openings:

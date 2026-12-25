@@ -345,3 +345,89 @@ final class LessonTests: XCTestCase {
         XCTAssertEqual(fresh.moveOrders(in: tree, bad: [bad]), [])
     }
 }
+
+final class ReviewTests: XCTestCase {
+    /// 180 seconds, 2 seconds added per move.
+    func testThinkingTimes() {
+        let pgn = "1. e4 {[%clk 0:03:01]} 1... c5 {[%clk 0:03:02]} 2. Nf3 {[%clk 0:02:43.5]} 2... d6 {[%clk 0:03:00]}"
+        XCTAssertEqual(thinkingTimes(pgn: pgn, side: .white, base: 180, increment: 2, count: 4), [1, 19.5])
+        XCTAssertEqual(thinkingTimes(pgn: pgn, side: .black, base: 180, increment: 2, count: 4), [0, 4])
+        XCTAssertNil(thinkingTimes(pgn: "1. e4 c5", side: .white, base: 180, increment: 2, count: 2))
+    }
+
+    private func verdict(_ best: String, _ bestScore: Int, _ playedScore: Int) -> Verdict {
+        Verdict(best: Move(uci: best)!, bestScore: bestScore, playedScore: playedScore)
+    }
+
+    func testFirstSlipAndMissedChance() {
+        // 2... g5 allows mate, and White misses it.
+        let game = GameTests.game("1. e4 f6 2. d4 g5 3. Nc3 a6", .loss)
+        let ids = game.ownMoves.map(\.id)
+        XCTAssertEqual(ids.count, 3)
+        var verdicts = [ids[0]: verdict("e2e4", 30, 30), ids[1]: verdict("d2d4", 90, 90)]
+        XCTAssertNil(GameReview(game, book: OpeningBook(tsv: ""), verdicts: verdicts), "the third move hasn't been judged")
+        verdicts[ids[2]] = verdict("d1h5", 9999, 100)
+
+        let review = GameReview(game, book: OpeningBook(tsv: ""), verdicts: verdicts)
+        XCTAssertEqual(review?.slip?.position.san(review!.slip!.move), "Nc3")
+        XCTAssertEqual(review?.slip?.path.count, 4)
+
+        let chances = MissedChance.find(in: [game, GameTests.game("1. e4 e5", .win)], steps: [game.id: ids], verdicts: verdicts)
+        XCTAssertEqual(chances.count, 1)
+        XCTAssertEqual(chances.first?.path.notation, "1. e4 f6 2. d4 g5")
+        XCTAssertEqual(chances.first.map { $0.position.san($0.verdict.best) }, "Qh5#")
+
+        // An advantage that was there before isn't due to the opponent's last move.
+        verdicts[ids[1]] = verdict("d2d4", 9999, 9999)
+        XCTAssertTrue(MissedChance.find(in: [game], steps: [game.id: ids], verdicts: verdicts).isEmpty)
+    }
+
+    func testHesitations() {
+        func game(_ text: String, _ thinking: [Double], day: Int) -> Game {
+            var game = GameTests.game(text, .win, day: day, side: .black)
+            game.thinking = thinking
+            game.baseTime = 180
+            return game
+        }
+        let tree = GameTree(side: .black, games: [
+            game("1. d4 Nf6 2. c4 e6 3. Nc3 Bb4", [0.2, 0.01, 0.10], day: 0),
+            game("1. c4 Nf6 2. d4 e6 3. Nc3 d5", [0.2, 0.01, 0.05], day: 1),
+            game("1. d4 Nf6 2. c4 e6 3. Nc3 Bb4", [0.2, 0.01, 0.06], day: 2),
+        ])
+        let found = tree.hesitations(minimum: 3)
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found[0].path.count, 5)
+        XCTAssertEqual(found[0].share, 0.06)
+        XCTAssertEqual(found[0].seconds, 10.8, accuracy: 0.001)
+        XCTAssertEqual(found[0].choices, 2)
+    }
+
+    func testReplies() {
+        let tree = GameTree(side: .white, games: ["e5", "e5", "e5", "c5"].map { GameTests.game("1. e4 \($0)", .win) })
+        let played = tree[GameTests.moves("1. e4").position.key]!.branches
+        for chance in [0, 0.5, 0.99] { XCTAssertEqual(PlayOn.reply(played: played, engine: [], chance: chance)?.uci, "e7e5") }
+        let engine = [(Move(uci: "e7e5")!, -20), (Move(uci: "c7c5")!, -30), (Move(uci: "g7g5")!, -200)]
+        XCTAssertEqual(PlayOn.reply(played: [], engine: engine, chance: 0)?.uci, "e7e5")
+        XCTAssertEqual(PlayOn.reply(played: [], engine: engine, chance: 0.99)?.uci, "c7c5")
+        XCTAssertNil(PlayOn.reply(played: [], engine: [], chance: 0.5))
+    }
+
+    func testFamiliarLines() {
+        let shared = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6"
+        let tree = GameTree(side: .white, games: ["\(shared) 4. Ba4", "\(shared) 4. Bxc6", "1. d4"].map { GameTests.game($0, .win) })
+        XCTAssertEqual(tree.familiarLines().map(\.notation), [shared])
+    }
+
+    /// The format of https://lichess.org/api/cloud-eval, with castling as the king taking its rook.
+    func testCloudEvaluation() throws {
+        let json = #"{"fen":"x","knodes":1,"depth":40,"pvs":[{"moves":"e8h8 e1h1 d7d6","cp":25},{"moves":"f8c5 e1g1","mate":-3}]}"#
+        let position = GameTests.moves("1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 4. d3 Bc5 5. c3").position
+        let found = try JSONDecoder().decode(CloudEvaluation.self, from: Data(json.utf8)).moves(in: position)
+        XCTAssertEqual(found.first?.line.map(\.uci), ["e8g8", "e1g1", "d7d6"])
+        XCTAssertEqual(found.first?.score, -25)
+        XCTAssertEqual(found.count, 1, "f8c5 isn't legal here")
+        let mate = #"{"depth":40,"pvs":[{"moves":"f8c5 e1h1","mate":-3}]}"#
+        let before = GameTests.moves("1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 4. d3").position
+        XCTAssertEqual(try JSONDecoder().decode(CloudEvaluation.self, from: Data(mate.utf8)).moves(in: before).first?.score, 9994)
+    }
+}

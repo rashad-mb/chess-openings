@@ -71,6 +71,7 @@ struct AccountView: View {
     @State private var backup: URL?
     @State private var isImporting = false
     @State private var importResult: String?
+    @State private var lichess: (asked: Int, found: Int)?
 
     var body: some View {
         NavigationStack {
@@ -86,6 +87,13 @@ struct AccountView: View {
                         if let date = model.archive.synced { Text(date, format: .relative(presentation: .named)) } else { Text("Never") }
                     }
                 }
+                if let lichess, lichess.asked > 0 {
+                    Section {
+                        LabeledContent("Found on Lichess", value: "\(lichess.found) of \(counted(lichess.asked, "position"))")
+                    } footer: {
+                        Text("Since the app was opened. Your phone works out the rest.")
+                    }
+                }
                 Section {
                     if let backup, Side.allCases.contains(where: { !model.repertoire($0).isEmpty }) {
                         ShareLink("Export repertoire", item: backup)
@@ -97,7 +105,7 @@ struct AccountView: View {
                 Section {
                     Link("Source code and licence", destination: URL(string: "https://github.com/rashad-mb/chess-openings")!)
                 } footer: {
-                    Text("Uses Stockfish 11 (GPL v3), pieces by Colin M.L. Burnett (GPL v2+) and opening names from lichess.org.")
+                    Text("Uses Stockfish 11 (GPL v3), pieces by Colin M.L. Burnett (GPL v2+) and opening names and evaluations from lichess.org.")
                 }
             }
             .navigationTitle("Account")
@@ -124,6 +132,7 @@ struct AccountView: View {
             name = model.username
             backup = model.backup()
         }
+        .task { lichess = await Lichess.shared.usage }
         .presentationDetents([.medium, .large])
     }
 }
