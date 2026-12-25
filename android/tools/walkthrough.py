@@ -36,6 +36,10 @@ def wait(pattern, seconds=30):
         for text, box in seen:
             if re.search(pattern, text):
                 return box
+        # The emulator's own home screen sometimes hangs, and the message about it covers the app.
+        if any(re.search("Launcher isn't responding", text) for text, _ in seen):
+            x1, y1, x2, y2 = next(box for text, box in seen if text == "Close app")
+            adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
         if time.time() > end:
             snap("failed")
             crash = adb("logcat", "-d", "-b", "crash").decode()
@@ -70,7 +74,7 @@ def snap(name):
     (folder / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
 
 
-# The emulator's own home screen sometimes hangs while it starts, and the message about it covers the app.
+# Keeps most such messages away, but not those from before.
 adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
 adb("install", "-r", apk)
 adb("logcat", "-c")
