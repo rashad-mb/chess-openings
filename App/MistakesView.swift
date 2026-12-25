@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct MistakesView: View {
-    private enum Page: String, CaseIterable { case moves = "Moves", games = "Games", openings = "Openings" }
+    private enum Page: String, CaseIterable { case moves = "Moves", games = "Games" }
 
     @Environment(AppModel.self) private var model
     @State private var page = Page.moves
@@ -19,7 +19,7 @@ struct MistakesView: View {
                         ForEach(Page.allCases, id: \.self) { Text($0.rawValue) }
                     }
                     .pickerStyle(.segmented)
-                    .frame(maxWidth: 230)
+                    .frame(maxWidth: 200)
                 }
             }
             .navigationDestination(for: Lesson.self) { LessonView(lesson: $0) }
@@ -27,6 +27,7 @@ struct MistakesView: View {
                 switch finding {
                 case .chances: ChancesView()
                 case .hesitations: HesitationsView()
+                case .weakOpenings: WeakOpeningsView()
                 }
             }
             .navigationDestination(for: GameReview.self) { ReviewView(review: $0) }
@@ -65,13 +66,16 @@ struct MistakesView: View {
                         }
                     }
                 }
-                if !model.chances.isEmpty || !model.hesitations.isEmpty {
+                if !model.chances.isEmpty || !model.hesitations.isEmpty || !model.weakOpenings.isEmpty {
                     Section("Also in your games") {
                         if !model.chances.isEmpty {
                             NavigationLink(value: Finding.chances) { FindingRow(title: "Missed chances", icon: "scope", count: model.chances.count) }
                         }
                         if !model.hesitations.isEmpty {
                             NavigationLink(value: Finding.hesitations) { FindingRow(title: "Where you hesitate", icon: "hourglass", count: model.hesitations.count) }
+                        }
+                        if !model.weakOpenings.isEmpty {
+                            NavigationLink(value: Finding.weakOpenings) { FindingRow(title: "Weak openings", icon: "chart.line.downtrend.xyaxis", count: model.weakOpenings.count) }
                         }
                     }
                 }
@@ -90,23 +94,30 @@ struct MistakesView: View {
                         Text("The first move that really hurt")
                     }
                 }
-            case .openings:
-                Section {
-                    ForEach(model.weakOpenings) { opening in
-                        NavigationLink(value: Spot(side: opening.side, line: opening.path)) { OpeningRow(opening: opening) }
-                    }
-                } header: {
-                    if !model.weakOpenings.isEmpty { Text("Below 50%, most points lost first") }
-                }
             }
         }
         .overlay {
             if page == .moves, model.lessons.isEmpty, model.unchecked == 0 {
                 ContentUnavailableView("No repeated mistakes", systemImage: "checkmark.circle", description: Text("Nothing in these games stands out."))
-            } else if page == .openings, model.weakOpenings.isEmpty {
-                ContentUnavailableView("No weak openings", systemImage: "checkmark.circle", description: Text("You score 50% or better in every opening you play often."))
             }
         }
+    }
+}
+
+private struct WeakOpeningsView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        List {
+            Section("Below 50%, most points lost first") {
+                ForEach(model.weakOpenings) { opening in
+                    NavigationLink(value: Spot(side: opening.side, line: opening.path)) { OpeningRow(opening: opening) }
+                }
+            }
+        }
+        .navigationTitle("Weak openings")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(.hidden, for: .tabBar)
     }
 }
 

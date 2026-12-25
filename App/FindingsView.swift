@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Lists that Mistakes links to.
-enum Finding: Hashable { case chances, hesitations }
+enum Finding: Hashable { case chances, hesitations, weakOpenings }
 
 struct FindingRow: View {
     let title: String
@@ -140,6 +140,7 @@ struct ChancesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
         .toolbar { ToolbarItem(placement: .principal) { SidePicker(side: $side) } }
+        .onAppear { if all.isEmpty { side = side.other } }
         .fullScreenCover(item: $session) { PuzzleView(session: $0) }
     }
 
@@ -224,6 +225,7 @@ struct HesitationsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
         .toolbar { ToolbarItem(placement: .principal) { SidePicker(side: $side) } }
+        .onAppear { if shown.isEmpty { side = side.other } }
     }
 }
 

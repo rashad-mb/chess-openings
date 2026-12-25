@@ -44,9 +44,6 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["Close"].tap()
         sleep(1)
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.buttons["Openings"].firstMatch.tap()
-        sleep(1)
-        snap("4-weak-openings")
     }
 
     /// The lists that need the moves of whole games. They fill up in the background.
@@ -62,14 +59,13 @@ final class WalkthroughTests: XCTestCase {
         snap("7b-game")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.buttons["Moves"].firstMatch.tap()
-        for title in ["Missed chances", "Where you hesitate"] {
+        for title in ["Missed chances", "Where you hesitate", "Weak openings"] {
             let row = app.staticTexts[title].firstMatch
             for _ in 0..<25 where !(row.exists && row.isHittable) { app.swipeUp() }
             snap("7c-\(title)-row")
             guard row.exists, row.isHittable else { continue }
             row.tap()
             sleep(1)
-            if app.cells.count < 2 { app.buttons["Black"].firstMatch.tap() }
             sleep(1)
             snap("7d-\(title)")
             app.cells.element(boundBy: 1).tap()
@@ -123,8 +119,8 @@ final class WalkthroughTests: XCTestCase {
 
         // Mistakes
         // The first cell is the section header. chess.com sometimes turns GitHub's machines away for a while.
-        let first = app.cells.element(boundBy: 1), none = app.staticTexts["No repeated mistakes"]
-        for _ in 0..<20 where !first.exists && !none.exists {
+        let first = app.cells.containing(.image, identifier: "arrow.right").firstMatch, none = app.staticTexts["No repeated mistakes"]
+        for _ in 0..<30 where !first.exists && !none.exists {
             if app.buttons["Try again"].exists { app.buttons["Try again"].tap() }
             _ = first.waitForExistence(timeout: 20)
         }

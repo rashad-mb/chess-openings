@@ -210,6 +210,7 @@ final class AppModel {
             isReady = true
             updateMistakes()
             updateReviews()
+            unchecked = uncheckedHabits.count
             // The first check of all moves takes long, so a few games come before it.
             await reviewGames(5)
             if !Task.isCancelled { await checkHabits() }
@@ -257,11 +258,11 @@ final class AppModel {
         updateReviews()
     }
 
+    private var uncheckedHabits: [Habit] { habits.values.flatMap { $0 }.filter { verdicts[$0.id] == nil } }
+
     /// Asks the engine about the most played moves first.
     private func checkHabits() async {
-        let waiting = habits.values.flatMap { $0 }
-            .filter { verdicts[$0.id] == nil }
-            .sorted { $0.tally.total > $1.tally.total }
+        let waiting = uncheckedHabits.sorted { $0.tally.total > $1.tally.total }
         unchecked = waiting.count
         var found: [String: Verdict] = [:]
         for (index, habit) in waiting.enumerated() {
