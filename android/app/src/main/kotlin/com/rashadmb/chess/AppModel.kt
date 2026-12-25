@@ -11,19 +11,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.rashadmb.chess.core.Candidate
 import com.rashadmb.chess.core.Continuation
 import com.rashadmb.chess.core.GameTree
 import com.rashadmb.chess.core.Habit
+import com.rashadmb.chess.core.Lesson
 import com.rashadmb.chess.core.Mistake
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.OpeningBook
 import com.rashadmb.chess.core.OpeningResult
 import com.rashadmb.chess.core.Position
+import com.rashadmb.chess.core.Puzzle
+import com.rashadmb.chess.core.PuzzleRecord
 import com.rashadmb.chess.core.Repertoire
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.Verdict
 import com.rashadmb.chess.core.habits
 import com.rashadmb.chess.core.mistakes
+import com.rashadmb.chess.core.position
+import com.rashadmb.chess.core.puzzleCandidates
 import com.rashadmb.chess.core.weakOpenings
 import java.io.File
 import java.io.IOException
@@ -39,7 +45,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
@@ -83,7 +91,19 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         private set
 
     private var trees by mutableStateOf(Side.entries.associateWith { GameTree(it) })
-    var mistakes by mutableStateOf(emptyList<Mistake>())
+    var lessons by mutableStateOf(emptyList<Lesson>())
+        private set
+
+    /** Positions from the player's games, found in the background. */
+    private var foundPuzzles by mutableStateOf(emptyList<Puzzle>())
+    var puzzleRecords by mutableStateOf(emptyMap<String, PuzzleRecord>())
+        private set
+
+    /** Lines that are being made longer, and how far that is. */
+    class Extension(val side: Side, val done: Int, val total: Int)
+
+    /** Set while lines are being made longer. */
+    var extending by mutableStateOf<Extension?>(null)
         private set
     var weakOpenings by mutableStateOf(emptyList<OpeningResult>())
         private set
@@ -104,6 +124,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private var habits: Map<Side, List<Habit>> = emptyMap()
     private var verdicts by mutableStateOf(emptyMap<String, Verdict>())
     private val suggestions = HashMap<String, List<EngineMove>>()
+    private val continuations = HashMap<String, Continuation>()
+
+    /** Positions that were already looked at for puzzles. */
+    private var searchedForPuzzles = emptySet<String>()
 
     /** Engine questions from the screens that are still being answered. */
     private var openRequests = 0
@@ -112,16 +136,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Reads what an earlier launch saved. Syncing has to wait for it. */
     private val loading = viewModelScope.launch {
-        withContext(Dispatchers.IO) {
-            val saved = store.load("games", GameArchive.serializer())
-            val checked = store.load("verdicts", verdictMap)
-            val names = OpeningBook(app.assets.open("openings.tsv").bufferedReader().use { it.readText() })
-            Triple(saved, checked, names)
-        }.let { (saved, checked, names) ->
-            archive = saved ?: archive
-            verdicts = checked ?: verdicts
-            book = names
+        val saved = withContext(Dispatchers.IO) {
+            object {
+                val archive = store.load("games", GameArchive.serializer())
+                val verdicts = store.load("verdicts", verdictMap)
+                val puzzles = store.load("puzzles", puzzleList)
+                val records = store.load("puzzle-records", recordMap)
+                val searched = store.load("puzzles-searched", idSet)
+                val book = OpeningBook(app.assets.open("openings.tsv").bufferedReader().use { it.readText() })
+            }
         }
+        archive = saved.archive ?: archive
+        verdicts = saved.verdicts ?: verdicts
+        foundPuzzles = saved.puzzles ?: foundPuzzles
+        puzzleRecords = saved.records ?: puzzleRecords
+        searchedForPuzzles = saved.searched ?: searchedForPuzzles
+        book = saved.book
         refresh()
     }
 
@@ -159,6 +189,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             loading.join()
             archive = GameArchive()
             store.save("games", GameArchive.serializer(), archive)
+            foundPuzzles = emptyList()
+            searchedForPuzzles = emptySet()
+            savePuzzles()
             refresh()
             sync()
         }
@@ -234,13 +267,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             isReady = true
             updateMistakes()
             checkHabits()
+            findPuzzles()
         }
     }
 
     private fun updateMistakes() {
-        mistakes = Side.entries
-            .flatMap { mistakes(habits[it].orEmpty(), verdicts, repertoire(it)) }
-            .sortedWith(Mistake.costliestFirst)
+        val mistakes = Side.entries.flatMap { mistakes(habits[it].orEmpty(), verdicts, repertoire(it)) }
+        lessons = Lesson.group(mistakes, book, trees)
     }
 
     /** Asks the engine about the most played moves first. */
@@ -248,8 +281,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val waiting = habits.values.flatten().filter { it.id !in verdicts }.sortedByDescending { it.tally.total }
         unchecked = waiting.size
         waiting.forEachIndexed { index, habit ->
-            // Someone is waiting for the engine on another screen, so let them go first.
-            while (openRequests > 0) delay(100)
+            letScreensGoFirst()
             Engine.judge(habit.move, habit.position)?.let { verdicts = verdicts + (habit.id to it) }
             viewModelScope.ensureActive()
             unchecked = waiting.size - index - 1
@@ -259,6 +291,68 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** Someone may be waiting for the engine on a screen. */
+    private suspend fun letScreensGoFirst() {
+        while (openRequests > 0) delay(100)
+    }
+
+    // Puzzles
+
+    /** Puzzles from the player's mistakes, and from positions of the openings they play most. */
+    fun puzzles(side: Side): List<Puzzle> {
+        // Leaving the repertoire with a good move isn't wrong, so it makes no puzzle.
+        val own = lessons.filter { it.side == side }.flatMap { it.mistakes }
+            .filter { !isPlayable(it.habit.move, it.habit.position) }.map { Puzzle(it) }
+        val known = own.mapTo(HashSet()) { it.id }
+        return own + foundPuzzles.filter { it.side == side && it.id !in known }
+    }
+
+    fun reviewPuzzle(puzzle: Puzzle, correct: Boolean) {
+        val record = puzzleRecords[puzzle.id] ?: PuzzleRecord()
+        puzzleRecords = puzzleRecords + (puzzle.id to record.reviewed(correct, Instant.now().epochSecond))
+        store.save("puzzle-records", recordMap, puzzleRecords)
+    }
+
+    private fun savePuzzles() {
+        store.save("puzzles", puzzleList, foundPuzzles)
+        store.save("puzzles-searched", idSet, searchedForPuzzles)
+    }
+
+    /** Keeps a stock of new puzzles for both colors. */
+    private suspend fun findPuzzles() {
+        val trees = trees
+        val book = book
+        val candidates = withContext(Dispatchers.Default) { trees.mapValues { it.value.puzzleCandidates(book) } }
+        for ((side, positions) in candidates) {
+            var searched = 0
+            for (candidate in positions) {
+                if (candidate.position.epd in searchedForPuzzles) continue
+                val new = foundPuzzles.count { it.side == side && it.id !in puzzleRecords }
+                if (new >= 30 || searched >= 400) break
+                letScreensGoFirst()
+                val puzzle = makePuzzle(candidate, side)
+                searched++
+                searchedForPuzzles = searchedForPuzzles + candidate.position.epd
+                if (puzzle != null) foundPuzzles = foundPuzzles + puzzle
+                if (puzzle != null || searched % 20 == 0) savePuzzles()
+            }
+        }
+        savePuzzles()
+    }
+
+    private suspend fun makePuzzle(candidate: Candidate, side: Side): Puzzle? {
+        // The quick search drops most positions; the careful one confirms the rest.
+        val best = listOf(false, true).map { carefully ->
+            val found = Engine.best(candidate.position, 2, carefully)
+            val first = found.firstOrNull() ?: return null
+            if (!Puzzle.isInstructive(first.move, first.score, found.getOrNull(1)?.score, candidate.path.lastOrNull())) return null
+            first.move
+        }.last()
+        return Puzzle(side, candidate.path, best, candidate.played.takeIf { it != best }, candidate.games)
+    }
+
+    // Engine
 
     private suspend fun <T> askEngine(question: suspend () -> T): T {
         openRequests++
@@ -275,7 +369,24 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             .also { if (it.isNotEmpty()) suggestions[position.epd] = it }
 
     /** What happens after a move with best play from both sides. */
-    suspend fun follow(move: Move, position: Position): Continuation = askEngine { Engine.follow(move, position) }
+    suspend fun follow(move: Move, position: Position): Continuation {
+        val key = "${position.epd}|${move.uci}"
+        return continuations[key] ?: askEngine { Engine.follow(move, position) }.also { continuations[key] = it }
+    }
+
+    /** Winning chance that a move gives away, in percentage points. */
+    suspend fun cost(move: Move, position: Position): Double =
+        (verdicts["${position.epd}|${move.uci}"] ?: askEngine { Engine.judge(move, position) })?.cost ?: 0.0
+
+    /** Whether the engine has nothing serious against a move that isn't in the repertoire. */
+    private fun isPlayable(move: Move, position: Position) =
+        (verdicts["${position.epd}|${move.uci}"]?.cost ?: 0.0) < Mistake.THRESHOLD
+
+    /** Said instead of an explanation when a move only differs from the repertoire. */
+    fun playableNote(move: Move, better: Move, position: Position): String? {
+        if (!repertoire(position.turn).contains(better, position.key) || !isPlayable(move, position)) return null
+        return "${position.san(move)} is playable, but your repertoire has ${position.san(better)} here."
+    }
 
     /** What the engine said about a move while looking for mistakes. */
     fun score(move: Move, position: Position): Int? = verdicts["${position.epd}|${move.uci}"]?.playedScore
@@ -306,6 +417,44 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun buildRepertoire(side: Side) {
         edit(side) { it.adding(tree(side), verdicts, commonGames(side)) }
         updateMistakes()
+        extendLines(side)
+    }
+
+    /**
+     * Adds the opponents' other move orders, and carries short lines on to move 12: with the moves from the
+     * player's games where there are any, otherwise with the engine's.
+     */
+    fun extendLines(side: Side) {
+        if (extending != null) return
+        val tree = tree(side)
+        val bad = verdicts.filterValues { it.cost >= Mistake.THRESHOLD }.keys
+        for (line in repertoire(side).moveOrders(tree, bad).take(30)) edit(side) { it.adding(line) }
+        val short = repertoire(side).shortLines()
+        extending = Extension(side, 0, short.size)
+        viewModelScope.launch {
+            askEngine {
+                short.forEachIndexed { index, start ->
+                    val line = extended(start, side, tree, bad)
+                    edit(side) { it.adding(line) }
+                    extending = Extension(side, index + 1, short.size)
+                }
+            }
+            extending = null
+            updateMistakes()
+        }
+    }
+
+    private suspend fun extended(start: List<Move>, side: Side, tree: GameTree, bad: Set<String>): List<Move> {
+        var line = start
+        while (line.size < Repertoire.DEPTH) {
+            val position = line.position
+            // It has come back to a position with an answer.
+            if (position.turn == side && repertoire(side).answers(position.key).isNotEmpty()) break
+            val played = tree[position.key]?.branches?.firstOrNull()
+                ?.takeIf { it.tally.total >= 2 && "${position.epd}|${it.move.uci}" !in bad }?.move
+            line = line + (played ?: Engine.best(position, 1).firstOrNull()?.move ?: break)
+        }
+        return line
     }
 
     /** Repertoire lines by opening family, the largest first. */
@@ -356,6 +505,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private val verdictMap = MapSerializer(String.serializer(), Verdict.serializer())
+        private val puzzleList = ListSerializer(Puzzle.serializer())
+        private val recordMap = MapSerializer(String.serializer(), PuzzleRecord.serializer())
+        private val idSet = SetSerializer(String.serializer())
 
         /** Tests put their own games here. */
         internal var source: GameSource = ChessCom

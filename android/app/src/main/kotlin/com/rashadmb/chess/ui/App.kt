@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -52,9 +53,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rashadmb.chess.AppModel
 import com.rashadmb.chess.R
-import com.rashadmb.chess.core.Mistake
+import com.rashadmb.chess.core.Lesson
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.Side
+import com.rashadmb.chess.core.label
 
 enum class Tab(val label: String, val icon: ImageVector) {
     MISTAKES("Mistakes", Icons.Outlined.WarningAmber),
@@ -66,7 +68,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
 /** A screen opened on top of a tab. It holds its own state, so that the state survives going deeper and back. */
 sealed class Screen {
     class Explorer(val state: ExplorerState) : Screen()
-    class MistakeDetail(val state: MistakeState) : Screen()
+    class LessonDetail(val state: LessonState) : Screen()
 }
 
 /** Where the user is. */
@@ -77,13 +79,14 @@ class Navigator {
 
     /** Covers everything else while it runs. */
     var training by mutableStateOf<TrainingSession?>(null)
+    var puzzles by mutableStateOf<PuzzleSession?>(null)
 
     fun open(side: Side, line: List<Move>) {
         stack.add(Screen.Explorer(ExplorerState(side, line)))
     }
 
-    fun open(mistake: Mistake) {
-        stack.add(Screen.MistakeDetail(MistakeState(mistake)))
+    fun open(lesson: Lesson) {
+        stack.add(Screen.LessonDetail(LessonState(lesson)))
     }
 
     fun back() {
@@ -107,6 +110,11 @@ fun App(model: AppModel) = Surface(Modifier.fillMaxSize(), color = Color.Black) 
         TrainingView(model, training) { nav.training = null }
         return@Surface
     }
+    val puzzles = nav.puzzles
+    if (puzzles != null) {
+        PuzzleView(model, puzzles) { nav.puzzles = null }
+        return@Surface
+    }
 
     val screen = nav.stack.lastOrNull()
     val states = rememberSaveableStateHolder()
@@ -115,7 +123,8 @@ fun App(model: AppModel) = Surface(Modifier.fillMaxSize(), color = Color.Black) 
     Scaffold(
         containerColor = Color.Black,
         bottomBar = {
-            NavigationBar(containerColor = Palette.card) {
+            // A lesson has its own button there.
+            if (screen !is Screen.LessonDetail) NavigationBar(containerColor = Palette.card) {
                 for (tab in Tab.entries) {
                     NavigationBarItem(tab == nav.tab, { nav.select(tab) }, { Icon(tab.icon, null) }, label = { Text(tab.label) })
                 }
@@ -128,7 +137,7 @@ fun App(model: AppModel) = Surface(Modifier.fillMaxSize(), color = Color.Black) 
                     BackBar(screen.state.side.label, nav::back)
                     Explorer(model, screen.state)
                 }
-                is Screen.MistakeDetail -> MistakeView(model, nav, screen.state)
+                is Screen.LessonDetail -> LessonView(model, nav, screen.state)
                 null -> states.SaveableStateProvider(nav.tab.name) {
                     when (nav.tab) {
                         Tab.MISTAKES -> MistakesView(model, nav)
@@ -144,9 +153,10 @@ fun App(model: AppModel) = Surface(Modifier.fillMaxSize(), color = Color.Black) 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BackBar(title: String, onBack: () -> Unit) = CenterAlignedTopAppBar(
+fun BackBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) = CenterAlignedTopAppBar(
     title = { Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
     navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
+    actions = actions,
     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black))
 
 @Composable

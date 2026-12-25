@@ -41,6 +41,7 @@ import com.rashadmb.chess.core.Piece
 import com.rashadmb.chess.core.Position
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.Square
+import com.rashadmb.chess.core.label
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.floor

@@ -2,6 +2,7 @@ package com.rashadmb.chess.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,19 +17,24 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Replay
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,20 +43,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rashadmb.chess.AppModel
-import com.rashadmb.chess.core.Continuation
+import com.rashadmb.chess.core.Habit
+import com.rashadmb.chess.core.Lesson
 import com.rashadmb.chess.core.Mistake
 import com.rashadmb.chess.core.OpeningResult
 import com.rashadmb.chess.core.Outcome
-import com.rashadmb.chess.core.Position
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlinx.coroutines.delay
 
 private enum class MistakesPage(val label: String) { MOVES("Moves"), OPENINGS("Openings") }
 
@@ -62,19 +66,24 @@ fun MistakesView(model: AppModel, nav: Navigator) {
         val error = model.syncError
         when {
             model.gameCount == 0 -> NoGames(model)
-            page == MistakesPage.MOVES && model.mistakes.isEmpty() && model.unchecked == 0 ->
+            page == MistakesPage.MOVES && model.lessons.isEmpty() && model.unchecked == 0 ->
                 Empty(Icons.Outlined.CheckCircle, "No repeated mistakes", "Nothing in these games stands out.")
             page == MistakesPage.OPENINGS && model.weakOpenings.isEmpty() ->
                 Empty(Icons.Outlined.CheckCircle, "No weak openings", "You score 50% or better in every opening you play often.")
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 16.dp)) {
                 if (error != null) header(error)
                 if (page == MistakesPage.MOVES) {
+                    val (learned, open) = model.lessons.partition { it.isLearned(model.puzzleRecords) }
                     if (model.unchecked > 0) {
                         header("Checking ${counted(model.unchecked, "more move")}", busy = true)
-                    } else {
+                    } else if (open.isNotEmpty()) {
                         header("Costliest first, from ${counted(model.gameCount, "game")}")
                     }
-                    card(model.mistakes, nav::open) { MistakeRow(model, it) }
+                    card(open, nav::open) { LessonRow(it, isLearned = false) }
+                    if (learned.isNotEmpty()) {
+                        header("Practised, and not repeated since")
+                        card(learned, nav::open) { LessonRow(it, isLearned = true) }
+                    }
                 } else {
                     header("Below 50%, most points lost first")
                     card(model.weakOpenings, { nav.open(it.side, it.path) }) { OpeningRow(it) }
@@ -98,187 +107,114 @@ private fun OpeningRow(opening: OpeningResult) = Column(verticalArrangement = Ar
 }
 
 @Composable
-private fun MistakeRow(model: AppModel, mistake: Mistake) {
-    val habit = mistake.habit
+private fun LessonRow(lesson: Lesson, isLearned: Boolean) {
+    val habit = lesson.main.habit
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
         BoardView(habit.position, habit.side, Modifier.width(84.dp), arrows = listOf(Arrow(habit.move, Palette.loss)))
         Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(habit.position.san(habit.move), color = Palette.loss, style = MaterialTheme.typography.titleMedium)
                 Icon(Icons.AutoMirrored.Outlined.ArrowForward, "better:", Modifier.size(14.dp), Palette.dim)
-                Text(habit.position.san(mistake.better), color = Palette.win, style = MaterialTheme.typography.titleMedium)
+                Text(habit.position.san(lesson.main.better), color = Palette.win, style = MaterialTheme.typography.titleMedium)
+                if (isLearned) Icon(Icons.Filled.Verified, "Practised", Modifier.size(18.dp), Palette.brand)
             }
-            Text(
-                model.book.name(habit.path)?.name ?: "Opening",
-                style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val times = if (habit.tally.total == 1) "Once" else "${habit.tally.total} times"
-            Text(
-                when (mistake.reason) {
-                    is Mistake.Reason.BadMove -> "$times, scoring ${habit.tally.percent}"
-                    is Mistake.Reason.LeftRepertoire -> "$times, left your repertoire"
-                },
-                style = MaterialTheme.typography.bodyMedium, color = Palette.dim)
+            Text(lesson.opening, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val tally = lesson.tally
+            val times = if (tally.total == 1) "Once" else "${tally.total} times"
+            val places = if (lesson.mistakes.size == 1) "" else " in ${lesson.mistakes.size} positions"
+            Text("$times$places, scoring ${tally.percent}", style = MaterialTheme.typography.bodyMedium, color = Palette.dim)
         }
         Chevron()
     }
 }
 
-/** An open mistake. */
-class MistakeState(val mistake: Mistake) {
-    enum class Page { OVERVIEW, PLAYED, BETTER }
-
-    var page by mutableStateOf(Page.OVERVIEW)
-    var played by mutableStateOf<Continuation?>(null)
-    var better by mutableStateOf<Continuation?>(null)
-
-    /** How many moves of the shown continuation are on the board. */
-    var step by mutableIntStateOf(0)
-
-    /** Goes up to play the continuation again. */
-    var run by mutableIntStateOf(0)
-
-    val shown
-        get() = when (page) {
-            Page.OVERVIEW -> null
-            Page.PLAYED -> played
-            Page.BETTER -> better
-        }
+/** An open lesson. */
+class LessonState(val lesson: Lesson) {
+    /** Which of the lesson's positions is shown. */
+    var index by mutableIntStateOf(0)
+    var showsGames by mutableStateOf(false)
 }
 
+/** One repeated mistake: why it is wrong, and practice in every position where it happened. */
 @Composable
-fun MistakeView(model: AppModel, nav: Navigator, state: MistakeState) {
-    val mistake = state.mistake
+fun LessonView(model: AppModel, nav: Navigator, state: LessonState) {
+    val lesson = state.lesson
+    val mistake = lesson.mistakes[state.index]
     val habit = mistake.habit
     val playedName = habit.position.san(habit.move)
     val betterName = habit.position.san(mistake.better)
-    val shown = state.shown
-    var isAutomatic by remember(state) { mutableStateOf(true) }
-
-    LaunchedEffect(state) {
-        if (state.played == null) state.played = model.follow(habit.move, habit.position)
-        if (state.better == null) state.better = model.follow(mistake.better, habit.position)
-    }
-    // Plays the continuation from the start, slowly enough to follow.
-    LaunchedEffect(shown, state.run, isAutomatic) {
-        if (!isAutomatic) return@LaunchedEffect
-        state.step = 0
-        while (state.step < (shown?.moves?.size ?: 0)) {
-            delay(if (state.step == 0) 500 else 1100)
-            state.step++
+    Column(Modifier.fillMaxSize()) {
+        BackBar(lesson.opening, nav::back) { More(model, nav, lesson, mistake) }
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 16.dp),
+            Arrangement.spacedBy(16.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Play $betterName, not $playedName", style = MaterialTheme.typography.titleLarge)
+                Text("${counted(habit.tally.total, "game")}, scoring ${habit.tally.percent}", color = Palette.dim)
+            }
+            if (lesson.mistakes.size > 1) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalIconButton({ state.index-- }, enabled = state.index > 0) { Icon(Icons.Outlined.ChevronLeft, "Previous position") }
+                    Text("Position ${state.index + 1} of ${lesson.mistakes.size}")
+                    FilledTonalIconButton({ state.index++ }, enabled = state.index < lesson.mistakes.lastIndex) {
+                        Icon(Icons.Outlined.ChevronRight, "Next position")
+                    }
+                }
+            }
+            key(mistake.habit.id) {
+                CompareView(
+                    model, habit.position, habit.path, habit.move, mistake.better,
+                    model.playableNote(habit.move, mistake.better, habit.position))
+            }
+            Games(model, habit, state)
         }
-    }
-
-    Column {
-        BackBar(model.book.name(habit.path)?.family ?: "Mistake", nav::back)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 16.dp), Arrangement.spacedBy(16.dp)) {
-            Segments(
-                listOf(
-                    MistakeState.Page.OVERVIEW to "Compare", MistakeState.Page.PLAYED to "After $playedName",
-                    MistakeState.Page.BETTER to "After $betterName"),
-                state.page, fill = true,
-            ) {
-                state.page = it
-                isAutomatic = true
-            }
-            if (shown != null) {
-                val step = state.step.coerceAtMost(shown.moves.size)
-                BoardView(
-                    remember(shown, step) { shown.position(step) }, habit.side,
-                    lastMove = if (step > 0) shown.moves[step - 1] else habit.path.lastOrNull())
-            } else {
-                BoardView(
-                    habit.position, habit.side, lastMove = habit.path.lastOrNull(),
-                    arrows = if (state.page != MistakeState.Page.OVERVIEW) emptyList() else {
-                        listOf(Arrow(habit.move, Palette.loss), Arrow(mistake.better, Palette.win))
-                    })
-            }
-            if (state.page == MistakeState.Page.OVERVIEW) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Play $betterName, not $playedName", style = MaterialTheme.typography.titleLarge)
-                    Text(explanation(mistake, betterName), color = Palette.dim)
-                    MoveText(Position.START, 0, habit.path, Modifier.padding(top = 4.dp))
-                }
-            } else {
-                ContinuationView(state, shown, { isAutomatic = false; state.step = it }) {
-                    isAutomatic = true
-                    state.run++
-                }
-            }
-            ProminentButton("Practise $betterName", Modifier.fillMaxWidth()) {
-                val line = habit.path + mistake.better
-                model.add(line, habit.side)
-                nav.training = TrainingSession(model, habit.side, listOf(line))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PlainButton("Open in tree", Modifier.weight(1f)) { nav.open(habit.side, habit.path) }
-                PlainButton("Keep $playedName", Modifier.weight(1f)) {
-                    model.add(habit.path + habit.move, habit.side)
-                    nav.back()
-                }
-            }
-            LatestGames(model, mistake)
-        }
+        val count = lesson.mistakes.size
+        ProminentButton(
+            if (count == 1) "Practise this position" else "Practise all $count positions",
+            Modifier.fillMaxWidth().padding(16.dp, 8.dp),
+        ) { nav.puzzles = PuzzleSession(model, lesson) }
     }
 }
 
 @Composable
-private fun ContinuationView(state: MistakeState, shown: Continuation?, onStep: (Int) -> Unit, onReplay: () -> Unit) {
-    if (shown == null) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            Text("Working out the next moves", color = Palette.dim)
-        }
-        return
-    }
-    val step = state.step
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalIconButton({ onStep(step - 1) }, enabled = step > 0) { Icon(Icons.Outlined.ChevronLeft, "Back one move") }
-            FilledTonalIconButton({ onStep(step + 1) }, enabled = step < shown.moves.size) { Icon(Icons.Outlined.ChevronRight, "Forward one move") }
-            FilledTonalIconButton(onReplay) { Icon(Icons.Outlined.Replay, "Play again") }
-            if (step in 1..shown.moves.size) {
-                Text(
-                    names(shown.start, shown.moves)[step - 1], Modifier.weight(1f), textAlign = TextAlign.End,
-                    style = MaterialTheme.typography.titleLarge)
+private fun More(model: AppModel, nav: Navigator, lesson: Lesson, mistake: Mistake) {
+    val habit = mistake.habit
+    var isOpen by remember { mutableStateOf(false) }
+    @Composable
+    fun choice(name: String, onSelect: () -> Unit) = DropdownMenuItem({ Text(name) }, {
+        isOpen = false
+        onSelect()
+    })
+    Box {
+        IconButton({ isOpen = true }) { Icon(Icons.Outlined.MoreVert, "More", tint = Palette.brand) }
+        DropdownMenu(isOpen, { isOpen = false }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            choice("Open in tree") { nav.open(habit.side, habit.path) }
+            choice("Add ${habit.position.san(mistake.better)} to repertoire") { model.add(habit.path + mistake.better, habit.side) }
+            choice("Keep playing ${habit.position.san(habit.move)}") {
+                for (item in lesson.mistakes) model.add(item.habit.path + item.habit.move, item.habit.side)
+                nav.back()
             }
         }
-        Text(verdict(state), style = MaterialTheme.typography.titleMedium)
-        MoveText(shown.start, state.mistake.habit.path.size, shown.moves, current = step - 1)
-    }
-}
-
-/** What the continuation leads to, in words. */
-private fun verdict(state: MistakeState): String {
-    if (state.page != MistakeState.Page.PLAYED) return "This is how the game goes on after the better move."
-    val played = state.played
-    val better = state.better
-    if (played == null || better == null) return "This is how you get punished."
-    return played.drawback(better) ?: "${state.mistake.habit.side.other.label} gets the better position."
-}
-
-private fun explanation(mistake: Mistake, better: String): String {
-    val habit = mistake.habit
-    val times = if (habit.tally.total == 1) "once" else "${habit.tally.total} times"
-    val result = "You played it $times and scored ${habit.tally.percent}."
-    return when (val reason = mistake.reason) {
-        is Mistake.Reason.BadMove -> {
-            val played = evaluation(reason.verdict.playedScore, habit.side)
-            val best = evaluation(reason.verdict.bestScore, habit.side)
-            "$result The engine gives $played, against $best after $better."
-        }
-        is Mistake.Reason.LeftRepertoire -> "$result Your repertoire has $better here."
     }
 }
 
 private val day = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
 
 @Composable
-private fun LatestGames(model: AppModel, mistake: Mistake) {
+private fun Games(model: AppModel, habit: Habit, state: LessonState) {
     val browser = LocalUriHandler.current
-    val all = model.tree(mistake.habit.side).games
+    val all = model.tree(habit.side).games
     Column {
-        Text("Latest games", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
-        for (game in mistake.habit.games.takeLast(10).reversed().mapNotNull(all::getOrNull)) {
+        Row(
+            Modifier.clickable { state.showsGames = !state.showsGames }.heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Your games", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Icon(if (state.showsGames) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = Palette.dim)
+        }
+        if (!state.showsGames) return
+        for (game in habit.games.takeLast(10).reversed().mapNotNull(all::getOrNull)) {
             Row(
                 Modifier.clickable { browser.openUri(game.url) }.heightIn(min = 48.dp),
                 Arrangement.spacedBy(8.dp), Alignment.CenterVertically,

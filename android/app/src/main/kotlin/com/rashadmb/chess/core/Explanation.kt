@@ -71,3 +71,55 @@ data class Continuation(val start: Position, val moves: List<Move>) {
         return count == moves.size || position(count)[moves[count].to].isEmpty
     }
 }
+
+/** Why one move is worse than another, in words. */
+class Explanation(played: Continuation, better: Continuation) {
+    /** What the opponent can do after the worse move, and what that leads to. */
+    val problem: String
+
+    /** What the better move does. */
+    val solution: String
+
+    init {
+        val start = played.start
+        val side = start.turn
+        val wrongMove = played.moves[0]
+        val rightMove = better.moves[0]
+        val playedName = start.san(wrongMove)
+        val betterName = start.san(rightMove)
+        val wrong = start.after(wrongMove)
+        val right = start.after(rightMove)
+        val answer = played.moves.getOrNull(1)
+
+        val sentences = ArrayList<String>()
+        if (answer != null) {
+            val reply = wrong.san(answer)
+            val ideas = wrong.ideas(answer, side)
+            sentences.add(
+                if (ideas.isEmpty()) "${side.other.label}'s best answer to $playedName is $reply."
+                else "$playedName allows $reply, which ${ideas.joinToString(" and ")}.")
+        }
+        sentences.add(played.drawback(better) ?: "It leaves you worse off than $betterName does.")
+        problem = sentences.joinToString(" ")
+
+        val reasons = ArrayList<String>()
+        val ideas = start.ideas(rightMove, side)
+        if (ideas.isNotEmpty()) reasons.add("$betterName ${ideas.joinToString(" and ")}.")
+        // The worse move took a guard away from the square the opponent goes to.
+        if (answer != null) {
+            val target = answer.to
+            if (wrong[target].belongsTo(side) && right[target] == wrong[target] && wrong.guards(target, side).isEmpty()) {
+                right.guards(target, side).firstOrNull()?.let {
+                    reasons.add("With $betterName, your ${right[it].kind!!.label} on ${squareName(it)} keeps protecting ${squareName(target)}.")
+                }
+            }
+        }
+        val good = if (reasons.isEmpty()) "$betterName keeps your position healthier." else reasons.joinToString(" ")
+        // The same move a little later means that only the order was wrong.
+        solution = good + when ((2 until better.moves.size step 2).firstOrNull { better.moves[it] == wrongMove }) {
+            null -> ""
+            2 -> " $playedName works right after it."
+            else -> " $playedName comes a few moves later."
+        }
+    }
+}
