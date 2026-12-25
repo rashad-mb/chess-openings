@@ -62,6 +62,8 @@ def snap(name):
     (folder / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
 
 
+# The emulator's own home screen sometimes hangs while it starts, and the message about it covers the app.
+adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
 adb("install", "-r", apk)
 adb("logcat", "-c")
 adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
