@@ -252,11 +252,11 @@ struct PlayOnView: View {
                 BoardView(position: session.position, side: session.side, lastMove: session.path.last)
                 if !session.slips.isEmpty {
                     Text("What went wrong").font(.headline)
-                    ForEach(session.slips.indices, id: \.self) { slip(session.slips[$0]) }
+                    ForEach(Array(session.slips.enumerated()), id: \.offset) { slip($0.element) }
                 }
                 if !session.inaccuracies.isEmpty {
                     Text("What was playable, but not best").font(.headline)
-                    ForEach(session.inaccuracies.indices, id: \.self) { slip(session.inaccuracies[$0]) }
+                    ForEach(Array(session.inaccuracies.enumerated()), id: \.offset) { slip($0.element) }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
