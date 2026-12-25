@@ -22,8 +22,8 @@ import kotlinx.serialization.json.Json
 object Lichess {
     private data class Request(val position: String, val count: Int)
 
-    /** Positions asked for since the app started, and how many of them Lichess had. */
-    data class Usage(val asked: Int, val found: Int)
+    /** Positions asked for since the app started, how many of them Lichess had, and why it isn't asked at the moment. */
+    data class Usage(val asked: Int, val found: Int, val problem: String?)
 
     /** Tests replace it. */
     var server = "https://lichess.org"
@@ -39,13 +39,15 @@ object Lichess {
     /** No requests until then, because Lichess asked for a break or can't be reached. In [System.nanoTime]. */
     private var pausedUntil = System.nanoTime()
     private var breaks = 0
+    private var reason = ""
+    private val isPaused get() = System.nanoTime() - pausedUntil < 0
 
-    suspend fun usage() = turn.withLock { Usage(known.size, known.values.count { it != null }) }
+    suspend fun usage() = turn.withLock { Usage(known.size, known.values.count { it != null }, reason.takeIf { isPaused }) }
 
     /** The best [count] moves, or null when the phone has to work them out itself. */
     suspend fun evaluate(position: Position, count: Int): List<ScoredMove>? = turn.withLock {
         val request = Request(position.epd, count)
-        if (request !in known && System.nanoTime() - pausedUntil >= 0) withContext(Dispatchers.IO) { fetch(request, position) }
+        if (request !in known && !isPaused) withContext(Dispatchers.IO) { fetch(request, position) }
         known[request]
     }
 
@@ -70,7 +72,7 @@ object Lichess {
                     val isComplete = found.isNotEmpty() && found.size >= minOf(request.count, position.legalMoves().size)
                     known[request] = if (isComplete) found.take(request.count) else null
                 }
-                404 -> {
+                400, 404 -> {
                     breaks = 0
                     known[request] = null
                 }
@@ -78,18 +80,19 @@ object Lichess {
                     // Too many requests, or trouble on their side: a minute, then longer and longer.
                     breaks = minOf(breaks + 1, 6)
                     Log.i("Lichess", "Status ${connection.responseCode} after ${known.size} positions")
-                    pause(60L shl (breaks - 1))
+                    pause(60L shl (breaks - 1), "Lichess has asked for a break (${connection.responseCode}).")
                 }
             }
         } catch (e: IOException) {
             Log.i("Lichess", "${e.javaClass.name} after ${known.size} positions")
-            pause(60)
+            pause(60, "Lichess can't be reached at the moment.")
         } finally {
             connection.disconnect()
         }
     }
 
-    private fun pause(seconds: Long) {
+    private fun pause(seconds: Long, why: String) {
+        reason = why
         pausedUntil = System.nanoTime() + seconds * 1_000_000_000
     }
 }

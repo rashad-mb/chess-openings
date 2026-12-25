@@ -54,7 +54,6 @@ import androidx.compose.ui.unit.dp
 import com.rashadmb.chess.AppModel
 import com.rashadmb.chess.R
 import com.rashadmb.chess.core.GameReview
-import com.rashadmb.chess.core.Hesitation
 import com.rashadmb.chess.core.Lesson
 import com.rashadmb.chess.core.MissedChance
 import com.rashadmb.chess.core.Move
@@ -75,7 +74,6 @@ sealed class Screen {
     class FindingList(val state: FindingState) : Screen()
     class Review(val review: GameReview) : Screen()
     class Chance(val chance: MissedChance) : Screen()
-    class HesitationDetail(val hesitation: Hesitation) : Screen()
 }
 
 /** Where the user is. */
@@ -162,7 +160,6 @@ fun App(model: AppModel, nav: Navigator) = Surface(Modifier.fillMaxSize(), color
                 is Screen.FindingList -> FindingView(model, nav, screen.state)
                 is Screen.Review -> ReviewView(model, nav, screen.review)
                 is Screen.Chance -> ChanceView(model, nav, screen.chance)
-                is Screen.HesitationDetail -> HesitationView(model, nav, screen.hesitation)
                 null -> states.SaveableStateProvider(nav.tab.name) {
                     when (nav.tab) {
                         Tab.MISTAKES -> MistakesView(model, nav)

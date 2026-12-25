@@ -77,10 +77,10 @@ fun AccountSheet(model: AppModel, onClose: () -> Unit) {
             }
             Fact("Games", "${model.archive.games.size}")
             Fact("Last sync", model.archive.synced?.let { DateUtils.getRelativeTimeSpanString(it * 1000).toString() } ?: "Never")
-            lichess?.takeIf { it.asked > 0 }?.let {
+            lichess?.takeIf { it.asked > 0 || it.problem != null }?.let {
                 Fact("Found on Lichess", "${it.found} of ${counted(it.asked, "position")}")
                 Text(
-                    "Since the app was opened. Your phone works out the rest.",
+                    listOfNotNull("Since the app was opened. Your phone works out the rest.", it.problem).joinToString(" "),
                     style = MaterialTheme.typography.bodySmall, color = Palette.dim)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

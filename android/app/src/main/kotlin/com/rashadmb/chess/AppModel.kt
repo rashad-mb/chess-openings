@@ -20,7 +20,6 @@ import com.rashadmb.chess.core.Game
 import com.rashadmb.chess.core.GameReview
 import com.rashadmb.chess.core.GameTree
 import com.rashadmb.chess.core.Habit
-import com.rashadmb.chess.core.Hesitation
 import com.rashadmb.chess.core.Lesson
 import com.rashadmb.chess.core.MissedChance
 import com.rashadmb.chess.core.Mistake
@@ -36,7 +35,6 @@ import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.Verdict
 import com.rashadmb.chess.core.familiarLines
 import com.rashadmb.chess.core.habits
-import com.rashadmb.chess.core.hesitations
 import com.rashadmb.chess.core.mistakes
 import com.rashadmb.chess.core.ownMoves
 import com.rashadmb.chess.core.position
@@ -123,8 +121,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         private set
     var chances by mutableStateOf(emptyList<MissedChance>())
         private set
-    var hesitations by mutableStateOf(emptyList<Hesitation>())
-        private set
 
     /** Latest games still waiting for the engine. */
     var unreviewed by mutableIntStateOf(0)
@@ -180,7 +176,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 val book = OpeningBook(app.assets.open("openings.tsv").bufferedReader().use { it.readText() })
             }
         }
-        archive = saved.archive?.upgraded() ?: archive
+        archive = saved.archive ?: archive
         verdicts = saved.verdicts ?: verdicts
         foundPuzzles = saved.puzzles ?: foundPuzzles
         puzzleRecords = saved.records ?: puzzleRecords
@@ -296,7 +292,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val book = book
         refreshJob = viewModelScope.launch {
             val weak = ArrayList<OpeningResult>()
-            val slow = ArrayList<Hesitation>()
             val keys = HashMap<String, List<String>>()
             val found = withContext(Dispatchers.Default) {
                 val shown = archive.games.filter { it.date >= start && (timeClass == null || it.timeClass == timeClass) }
@@ -306,14 +301,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     // With few games, a single occurrence is all there is to go on.
                     val isSmall = tree.games.size < 30
                     weak += tree.weakOpenings(book, if (isSmall) 2 else 5)
-                    slow += tree.hesitations(if (isSmall) 2 else 3).take(15)
                     tree to tree.habits(if (isSmall) 1 else 2).take(300)
                 }
             }
             trees = found.mapValues { it.value.first }
             habits = found.mapValues { it.value.second }
             weakOpenings = weak.sortedByDescending { it.pointsLost }
-            hesitations = slow
             steps = keys
             isReady = true
             updateMistakes()
@@ -504,8 +497,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Winning chance that a move gives away, in percentage points. */
     suspend fun cost(move: Move, position: Position): Double = verdict(move, position)?.cost ?: 0.0
 
-    suspend fun verdict(move: Move, position: Position): Verdict? =
-        verdicts[Verdict.id(move, position)] ?: askEngine { Engine.judge(move, position) }
+    /** Moves that give away [doubt] or more have been searched carefully. */
+    suspend fun verdict(move: Move, position: Position, doubt: Double = Mistake.THRESHOLD): Verdict? =
+        verdicts[Verdict.id(move, position)]?.takeIf { it.cost !in doubt..<Mistake.THRESHOLD }
+            ?: askEngine { Engine.judge(move, position, doubt) }
 
     /** Whether the engine has nothing serious against a move that isn't in the repertoire. */
     private fun isPlayable(move: Move, position: Position) =

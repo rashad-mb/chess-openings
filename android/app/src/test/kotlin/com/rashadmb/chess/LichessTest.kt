@@ -67,6 +67,7 @@ class LichessTest {
             status = 429
             assertNull(Lichess.evaluate(position("1. a3 e5 2. h3 b6"), 1))
             assertNull(Lichess.evaluate(position("1. a3 e5 2. h3 c6"), 1))
+            assertEquals("Lichess has asked for a break (429).", Lichess.usage().problem)
             assertEquals("no request during the break", 4, server.requests.size)
         }
     }

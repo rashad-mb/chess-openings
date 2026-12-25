@@ -16,13 +16,6 @@ data class Game(
     val outcome: Outcome,
     val opponent: String,
     val moves: List<Move>,
-    /**
-     * Thinking time for each of the player's own moves, as a share of the time they started the game with. Null when
-     * the clock is unknown, or days long.
-     */
-    val thinking: List<Double>? = null,
-    /** Seconds each player started with. */
-    val baseTime: Double? = null,
 ) {
     companion object {
         /** How many plies of each game are kept. */
@@ -37,22 +30,14 @@ data class Game(
             val them = if (isWhite) entry.black else entry.white
             val moves = parseMoves(pgn, PLIES)
             if (moves.isEmpty()) return null
-            val side = if (isWhite) Side.WHITE else Side.BLACK
-            // "180", "180+2", or "1/86400" for daily games.
-            val clock = entry.timeControl.orEmpty().split('+').map { it.toDoubleOrNull() }
-            val base = clock[0]?.takeIf { it > 0 }
             return Game(
                 url = entry.url,
                 date = entry.endTime,
                 timeClass = entry.timeClass,
-                side = side,
+                side = if (isWhite) Side.WHITE else Side.BLACK,
                 outcome = if (me.result == "win") Outcome.WIN else if (them.result == "win") Outcome.LOSS else Outcome.DRAW,
                 opponent = them.username,
-                moves = moves,
-                thinking = base?.let { start ->
-                    thinkingTimes(pgn, side, start, clock.getOrNull(1) ?: 0.0, moves.size)?.map { it / start }
-                },
-                baseTime = base)
+                moves = moves)
         }
     }
 }
@@ -69,28 +54,10 @@ data class MonthlyArchive(val games: List<Entry>) {
         val pgn: String? = null,
         @SerialName("end_time") val endTime: Long,
         @SerialName("time_class") val timeClass: String,
-        @SerialName("time_control") val timeControl: String? = null,
         val rules: String,
         val white: Player,
         val black: Player,
     )
-}
-
-/**
- * Seconds spent on each of one side's moves, from the clock comments of a PGN: "{[%clk 0:02:59.9]}". Null unless every
- * one of the first [count] moves has a clock.
- */
-fun thinkingTimes(pgn: String, side: Side, base: Double, increment: Double, count: Int): List<Double>? {
-    val clocks = pgn.splitToSequence("[%clk ").drop(1).take(count).map { part ->
-        part.substringBefore(']').split(':').fold(0.0 as Double?) { sum, unit ->
-            unit.toDoubleOrNull()?.let { value -> sum?.let { it * 60 + value } }
-        }
-    }.toList()
-    if (clocks.size < count || null in clocks) return null
-    var left = base
-    return clocks.filterNotNull().filterIndexed { ply, _ -> ply % 2 == side.ordinal }.map { now ->
-        maxOf(0.0, left + increment - now).also { left = now }
-    }
 }
 
 /** Reads the main line of a PGN from the starting position, stopping at [limit] plies or at the first unreadable move. */

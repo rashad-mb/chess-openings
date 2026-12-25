@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.rashadmb.chess.core.Game
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.Outcome
+import com.rashadmb.chess.core.PlayOn
 import com.rashadmb.chess.core.ScoredMove
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.parseMoves
@@ -72,9 +73,7 @@ private object MadeUpGames : GameSource {
         }.shuffled(Random(1)).map { (line, outcome) ->
             time += 40_000
             val moves = parseMoves(line.moves, Game.PLIES)
-            // They always think for long on their fifth move.
-            val thinking = List((moves.size + 1 - line.side.ordinal) / 2) { if (it == 4) 0.11 else 0.01 }
-            Game("https://www.chess.com/game/live/$time", time, "blitz", line.side, outcome, "opponent", moves, thinking, 180.0)
+            Game("https://www.chess.com/game/live/$time", time, "blitz", line.side, outcome, "opponent", moves)
         }
     }
 }
@@ -218,16 +217,6 @@ class ScreensTest {
         snap("5b-missed-chances")
         back()
 
-        scrollTo("Where you hesitate")
-        tap("Where you hesitate")
-        snap("5d-hesitations")
-        tap("20 s for move 5")
-        waitFor(hasText("You usually think 20 s here"))
-        waitFor(hasContentDescription("Board", substring = true))
-        snap("5e-hesitation")
-        back()
-        back()
-
         tab("Games")
         waitFor(hasText("The first move that really hurt"), 120_000)
         snap("5f-games")
@@ -299,6 +288,29 @@ class ScreensTest {
         waitFor(hasText("Compared with the better move", substring = true) or hasText("allows", substring = true))
         snap("11b-play-on-mistake")
         tap("Try again")
+        // A playable move doesn't stop the game, but doesn't count either. The engine judges a little differently each
+        // time, so some of these moves may turn out good, or stop the game.
+        while (session.inaccuracies.isEmpty() && session.phase != PlayOnSession.Phase.Finished) {
+            val position = session.position
+            val doubtful = CoroutineScope(Dispatchers.Default).async {
+                val moves = Engine.best(position, 60).map { it.move }.filter { it.promotion == null }
+                moves.drop(1).firstOrNull { (Engine.judge(it, position, PlayOn.TOLERANCE)?.cost ?: 0.0) in 4.0..7.0 } ?: moves[0]
+            }
+            waitUntil(120_000) { doubtful.isCompleted }
+            val move = runBlocking { doubtful.await() }
+            val good = session.good
+            play(move)
+            waitUntil(60_000) { session.phase !is PlayOnSession.Phase.Checking }
+            if (session.phase is PlayOnSession.Phase.Stopped) {
+                tap("Try again")
+            } else if (session.inaccuracies.isNotEmpty()) {
+                ask()
+                waitFor(hasText("${position.san(move)} is playable, but", substring = true))
+                waitFor(hasText("$good of 8 good moves"))
+                snap("11c-play-on-playable")
+            }
+            ask()
+        }
         while (session.phase != PlayOnSession.Phase.Finished) {
             val move = ranked(1).first().move
             val before = session.path
@@ -309,8 +321,8 @@ class ScreensTest {
             }
             ask()
         }
-        waitFor(hasText("Done, with 1 mistake on the way"))
-        snap("11c-play-on-done")
+        waitFor(hasText("on the way", substring = true))
+        snap("11d-play-on-done")
         close()
 
         app.onNode(hasText("Mistakes") and isSelectable()).performClick()

@@ -92,12 +92,12 @@ object Engine {
 
     /**
      * Compares a move with the best one. A quick search overrates space and center control, so moves that
-     * look bad are searched again more carefully before they count as mistakes.
+     * look bad, giving away [doubt] or more, are searched again more carefully before they count as mistakes.
      */
-    suspend fun judge(move: Move, position: Position): Verdict? {
+    suspend fun judge(move: Move, position: Position, doubt: Double = Mistake.THRESHOLD): Verdict? {
         judgeInCloud(move, position)?.let { return it }
         val verdict = compare(move, position, QUICK) ?: return null
-        return if (verdict.cost < Mistake.THRESHOLD) verdict else compare(move, position, CAREFUL)
+        return if (verdict.cost < doubt) verdict else compare(move, position, CAREFUL)
     }
 
     /**

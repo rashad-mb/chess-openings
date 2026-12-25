@@ -77,6 +77,14 @@ class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map
     var slips by mutableStateOf(emptyList<Slip>())
         private set
 
+    /** Moves that were playable, when there was something clearly better. */
+    var inaccuracies by mutableStateOf(emptyList<Slip>())
+        private set
+
+    /** Said about the player's last move. */
+    var note by mutableStateOf<String?>(null)
+        private set
+
     /** The square of the piece to move, once the player asked for help. */
     var hint by mutableStateOf<Square?>(null)
         private set
@@ -100,7 +108,7 @@ class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map
     val position get() = path.position
 
     /** Whether the player is about to make their first move. */
-    val isFresh get() = good == 0 && path.size <= start.size + 1
+    val isFresh get() = path.size <= start.size + 1
 
     fun choose(opening: String?) {
         if (opening == this.opening) return
@@ -121,6 +129,8 @@ class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map
         path = start
         good = 0
         slips = emptyList()
+        inaccuracies = emptyList()
+        note = null
         chances = null
         goOn()
     }
@@ -131,7 +141,7 @@ class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map
         phase = when {
             isGameOver -> Phase.Finished
             position.turn != side -> Phase.Replying
-            good >= PlayOn.MOVES -> Phase.Finished
+            good >= PlayOn.MOVES || good + inaccuracies.size >= PlayOn.LIMIT -> Phase.Finished
             else -> Phase.Asking
         }
     }
@@ -168,7 +178,7 @@ class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map
 
     private suspend fun check(now: Phase.Checking) {
         val position = now.before.position
-        val verdict = model.verdict(now.move, position)
+        val verdict = model.verdict(now.move, position, PlayOn.TOLERANCE)
         if (verdict != null && verdict.best != now.move && verdict.cost >= PlayOn.THRESHOLD) {
             val slip = Slip(now.before, position, now.move, verdict.best)
             slips = slips + slip
@@ -179,7 +189,13 @@ class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map
             val chance = Verdict.winChance(verdict.playedScore)
             chances = (chances?.first ?: chance) to chance
         }
-        good++
+        if (verdict != null && verdict.best != now.move && verdict.cost >= PlayOn.TOLERANCE) {
+            inaccuracies = inaccuracies + Slip(now.before, position, now.move, verdict.best)
+            note = "${position.san(now.move)} is playable, but ${position.san(verdict.best)} was better."
+        } else {
+            good++
+            note = null
+        }
         goOn()
     }
 
@@ -261,6 +277,7 @@ private fun Game(model: AppModel, session: PlayOnSession) {
                 else -> Text("${session.side.other.label} is thinking", color = Palette.dim)
             }
         }
+        session.note?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = Palette.dim) }
         Spacer(Modifier.weight(1f))
         Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
             Progress(session.good, PlayOn.MOVES)
@@ -292,17 +309,8 @@ private fun Result(session: PlayOnSession) = Column(Modifier.fillMaxSize()) {
             Text("Your winning chance went from ${first.roundToInt()}% to ${last.roundToInt()}%.", color = Palette.dim)
         }
         BoardView(session.position, session.side, lastMove = session.path.lastOrNull())
-        if (session.slips.isNotEmpty()) Text("What went wrong", style = MaterialTheme.typography.titleMedium)
-        for (slip in session.slips) {
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                BoardView(
-                    slip.position, session.side, Modifier.width(92.dp),
-                    arrows = listOf(Arrow(slip.move, Palette.loss), Arrow(slip.better, Palette.win)))
-                Text(
-                    "${slip.position.san(slip.better)} instead of ${slip.position.san(slip.move)}",
-                    style = MaterialTheme.typography.titleMedium)
-            }
-        }
+        Slips("What went wrong", session.slips, session.side)
+        Slips("What was playable, but not best", session.inaccuracies, session.side)
     }
     Column(Modifier.padding(16.dp, 8.dp), Arrangement.spacedBy(8.dp)) {
         ProminentButton("Next position", Modifier.fillMaxWidth(), onClick = session::newGame)
@@ -310,8 +318,24 @@ private fun Result(session: PlayOnSession) = Column(Modifier.fillMaxSize()) {
     }
 }
 
+@Composable
+private fun Slips(title: String, slips: List<PlayOnSession.Slip>, side: Side) {
+    if (slips.isNotEmpty()) Text(title, style = MaterialTheme.typography.titleMedium)
+    for (slip in slips) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            BoardView(
+                slip.position, side, Modifier.width(92.dp),
+                arrows = listOf(Arrow(slip.move, Palette.loss), Arrow(slip.better, Palette.win)))
+            Text(
+                "${slip.position.san(slip.better)} instead of ${slip.position.san(slip.move)}",
+                style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
 private fun title(session: PlayOnSession) = when {
     session.isGameOver -> if (session.position.isCheck) "Checkmate" else "Stalemate"
-    session.slips.isEmpty() -> "${counted(session.good, "good move")} in a row"
-    else -> "Done, with ${counted(session.slips.size, "mistake")} on the way"
+    session.slips.isNotEmpty() -> "Done, with ${counted(session.slips.size, "mistake")} on the way"
+    session.inaccuracies.isEmpty() -> "${counted(session.good, "good move")} in a row"
+    else -> "${session.good} of ${counted(session.good + session.inaccuracies.size, "move")} were good"
 }

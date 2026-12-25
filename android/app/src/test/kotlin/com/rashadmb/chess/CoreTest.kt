@@ -300,14 +300,6 @@ class CoreTest {
 
     // Reviews and playing on
 
-    /** 180 seconds, 2 seconds added per move. */
-    @Test fun thinkingTimes() {
-        val pgn = "1. e4 {[%clk 0:03:01]} 1... c5 {[%clk 0:03:02]} 2. Nf3 {[%clk 0:02:43.5]} 2... d6 {[%clk 0:03:00]}"
-        assertEquals(listOf(1.0, 19.5), thinkingTimes(pgn, Side.WHITE, 180.0, 2.0, 4))
-        assertEquals(listOf(0.0, 4.0), thinkingTimes(pgn, Side.BLACK, 180.0, 2.0, 4))
-        assertNull(thinkingTimes("1. e4 c5", Side.WHITE, 180.0, 2.0, 2))
-    }
-
     @Test fun firstSlipAndMissedChance() {
         // 2... g5 allows mate, and White misses it.
         val book = OpeningBook("")
@@ -330,19 +322,6 @@ class CoreTest {
         // An advantage that was there before isn't due to the opponent's last move.
         verdicts[ids[1]] = Verdict(move("d2d4"), 9999, 9999)
         assertEquals(emptyList<MissedChance>(), MissedChance.find(listOf(game), steps, verdicts))
-    }
-
-    @Test fun hesitations() {
-        fun timed(text: String, last: Double, day: Int) =
-            game(text, Outcome.WIN, day, Side.BLACK).copy(thinking = listOf(0.2, 0.01, last), baseTime = 180.0)
-        val tree = GameTree(Side.BLACK, listOf(
-            timed("1. d4 Nf6 2. c4 e6 3. Nc3 Bb4", 0.10, 0), timed("1. c4 Nf6 2. d4 e6 3. Nc3 d5", 0.05, 1),
-            timed("1. d4 Nf6 2. c4 e6 3. Nc3 Bb4", 0.06, 2)))
-        val found = tree.hesitations(3).single()
-        assertEquals(5, found.path.size)
-        assertEquals(0.06, found.share, 0.0)
-        assertEquals(10.8, found.seconds, 0.001)
-        assertEquals(2, found.choices)
     }
 
     @Test fun replies() {
@@ -372,18 +351,5 @@ class CoreTest {
         assertEquals(listOf("e8g8", "e1g1", "d7d6"), found.line.map { it.uci })
         assertEquals(-25, found.score)
         assertEquals(9994, read("""{"depth":40,"pvs":[{"moves":"f8c5 e1h1","mate":-3}]}""", before).single().score)
-    }
-
-    @Test fun gamesFromAnOlderVersionAreDownloadedAgain() {
-        val month = Month(2020, 1)
-        val old = GameArchive().replacing(month, listOf(game("1. e4 e5", Outcome.WIN))).synced()
-        assertTrue(old.isComplete(month))
-        assertTrue(old.upgraded().isComplete(month))
-        val text = Json.encodeToString(GameArchive.serializer(), old).replace(Regex(""","format":\d+"""), "")
-        val upgraded = Json.decodeFromString(GameArchive.serializer(), text).upgraded()
-        assertFalse(upgraded.isComplete(month))
-        assertNull(upgraded.synced)
-        assertEquals(1, upgraded.games.size)
-        assertTrue(upgraded.upgraded() === upgraded)
     }
 }

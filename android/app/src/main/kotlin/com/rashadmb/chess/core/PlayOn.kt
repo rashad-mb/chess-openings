@@ -13,6 +13,12 @@ object PlayOn {
     /** Winning chance a move must give away to stop the game. */
     const val THRESHOLD = 8.0
 
+    /** A move that gives away this much is playable, but doesn't count as good. */
+    const val TOLERANCE = 3.0
+
+    /** The game ends after this many moves, good or not. */
+    const val LIMIT = 16
+
     /**
      * Picks the opponent's move: usually one that real opponents have played here, otherwise a good one from the
      * engine. [chance] is a random number from 0 to 1.

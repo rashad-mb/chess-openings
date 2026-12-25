@@ -18,14 +18,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.TrendingDown
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,7 +36,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rashadmb.chess.AppModel
 import com.rashadmb.chess.core.GameReview
-import com.rashadmb.chess.core.Hesitation
 import com.rashadmb.chess.core.MissedChance
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.Outcome
@@ -47,18 +44,15 @@ import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.Verdict
 import com.rashadmb.chess.core.label
 import com.rashadmb.chess.core.position
-import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Lists that Mistakes links to. */
 enum class Finding(val title: String, val icon: ImageVector) {
     CHANCES("Missed chances", Icons.Outlined.TrackChanges),
-    HESITATIONS("Where you hesitate", Icons.Outlined.HourglassEmpty),
     WEAK_OPENINGS("Weak openings", Icons.AutoMirrored.Outlined.TrendingDown);
 
     fun count(model: AppModel) = when (this) {
         CHANCES -> model.chances.size
-        HESITATIONS -> model.hesitations.size
         WEAK_OPENINGS -> model.weakOpenings.size
     }
 }
@@ -67,7 +61,6 @@ enum class Finding(val title: String, val icon: ImageVector) {
 class FindingState(model: AppModel, val finding: Finding) {
     private val sides = when (finding) {
         Finding.CHANCES -> model.chances.map { it.side }
-        Finding.HESITATIONS -> model.hesitations.map { it.side }
         Finding.WEAK_OPENINGS -> emptyList()
     }
     var side by mutableStateOf(if (Side.WHITE in sides || sides.isEmpty()) Side.WHITE else Side.BLACK)
@@ -87,7 +80,6 @@ fun FindingRow(finding: Finding, count: Int) = Row(
 fun FindingView(model: AppModel, nav: Navigator, state: FindingState) = Column(Modifier.fillMaxSize()) {
     when (state.finding) {
         Finding.CHANCES -> Chances(model, nav, state)
-        Finding.HESITATIONS -> Hesitations(model, nav, state)
         Finding.WEAK_OPENINGS -> {
             BackBar(state.finding.title, nav::back)
             Rows {
@@ -240,64 +232,4 @@ fun ChanceView(model: AppModel, nav: Navigator, chance: MissedChance) = Page(
         "You had a ${Verdict.winChance(chance.verdict.bestScore).roundToInt()}% winning chance")
     CompareView(model, chance.position, chance.path, chance.move, chance.verdict.best)
     GameLink("Latest game on chess.com", chance.games[0])
-}
-
-// Hesitations
-
-private fun duration(seconds: Double) =
-    if (seconds < 90) "${seconds.roundToInt()} s" else "%.1f min".format(Locale.ROOT, seconds / 60)
-
-@Composable
-private fun Hesitations(model: AppModel, nav: Navigator, state: FindingState) {
-    val shown = model.hesitations.filter { it.side == state.side }
-    BackBar(nav::back) { SidePicker(state.side) { state.side = it } }
-    if (shown.isEmpty()) {
-        Empty(Icons.Outlined.CheckCircle, "No hesitation", "You play your ${state.side.label} openings quickly.")
-        return
-    }
-    Rows {
-        header("Most time spent first")
-        card(shown, { nav.open(Screen.HesitationDetail(it)) }) { item ->
-            BoardRow({ BoardView(item.position, item.side, it, item.path.lastOrNull()) }) {
-                Text("${duration(item.seconds)} for move ${item.path.size / 2 + 1}", style = MaterialTheme.typography.titleMedium)
-                Line(family(model, item.path))
-                val choices = if (item.choices == 1) "always ${item.position.san(item.usual)}" else "${item.choices} different moves"
-                Line("${counted(item.games, "game")}, $choices", isDim = true)
-            }
-        }
-    }
-}
-
-@Composable
-fun HesitationView(model: AppModel, nav: Navigator, hesitation: Hesitation) {
-    val position = hesitation.position
-    val repertoire = model.repertoire(hesitation.side)
-    var best by remember(hesitation) { mutableStateOf<Move?>(null) }
-    var verdict by remember(hesitation) { mutableStateOf<Verdict?>(null) }
-    LaunchedEffect(hesitation) {
-        best = model.suggest(position).firstOrNull()?.move
-        verdict = model.verdict(hesitation.usual, position)
-    }
-    // The repertoire's answer, or the engine's favourite.
-    val answer = repertoire.answers(position.key).firstOrNull()?.move ?: best
-    Page(family(model, hesitation.path), nav, "Play on from here", {
-        nav.playOn = PlayOnSession(model, hesitation.side, mapOf("" to listOf(hesitation.path)))
-    }) {
-        if (answer == null) {
-            BoardView(position, hesitation.side, lastMove = hesitation.path.lastOrNull())
-            Waiting("Looking for the best move")
-            return@Page
-        }
-        Title("Play ${position.san(answer)}", "You usually think ${duration(hesitation.seconds)} here")
-        CompareView(model, position, hesitation.path, null, answer)
-        val usual = verdict
-        if (hesitation.usual == answer) {
-            Text("It's also what you play most often, so you can trust it.", color = Palette.dim)
-        } else if (usual != null && usual.cost < Puzzle.TOLERANCE) {
-            Text("Your usual ${position.san(hesitation.usual)} is fine too. Pick one and stick to it.", color = Palette.dim)
-        }
-        if (!repertoire.contains(answer, position.key)) {
-            PlainButton("Add ${position.san(answer)} to repertoire") { model.add(hesitation.path + answer, hesitation.side) }
-        }
-    }
 }
