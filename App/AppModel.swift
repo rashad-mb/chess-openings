@@ -211,6 +211,8 @@ final class AppModel {
             if !Task.isCancelled { await checkHabits() }
             if !Task.isCancelled { await reviewGames(AppModel.reviewedGames) }
             if !Task.isCancelled { await findPuzzles() }
+            // Missed chances are rare, so the search for them goes on in older games.
+            if !Task.isCancelled { await reviewGames(AppModel.searchedGames) }
         }
     }
 
@@ -222,6 +224,7 @@ final class AppModel {
     // MARK: Latest games
 
     static let reviewedGames = 20
+    static let searchedGames = 100
 
     private func latestGames(_ count: Int) -> [Game] {
         Array(trees.values.flatMap { $0.games.suffix(count) }.sorted { $0.date > $1.date }.prefix(count))
