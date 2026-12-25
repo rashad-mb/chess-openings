@@ -3,13 +3,20 @@ import Foundation
 /// Playing on where a prepared line ends.
 enum PlayOn {
     /// How many good moves the player has to find.
-    static let moves = 8
+    static let moves: Int = {
+        #if DEBUG
+        // Short games for the UI tests, started with `-playOnMoves 2`.
+        let short = UserDefaults.standard.integer(forKey: "playOnMoves")
+        if short > 0 { return short }
+        #endif
+        return 8
+    }()
     /// Winning chance a move must give away to stop the game.
     static let threshold = 8.0
     /// A move that gives away this much is playable, but doesn't count as good.
     static let tolerance = 3.0
     /// The game ends after this many moves, good or not.
-    static let limit = 16
+    static let limit = 2 * moves
 
     /// Picks the opponent's move: usually one that real opponents have played here, otherwise a good one from the
     /// engine. `chance` is a random number from 0 to 1.
