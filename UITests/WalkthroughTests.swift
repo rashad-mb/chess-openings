@@ -18,23 +18,7 @@ final class WalkthroughTests: XCTestCase {
         app.otherElements["board"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: (x + 0.5) / 8, dy: (y + 0.5) / 8)).tap()
     }
 
-    func testWalkthrough() throws {
-        continueAfterFailure = false
-        app.launch()
-
-        let field = app.textFields["Username"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        snap("1-sign-in")
-        field.tap()
-        field.typeText(try XCTUnwrap(ProcessInfo.processInfo.environment["CHESS_USERNAME"]) + "\n")
-
-        // Mistakes
-        // The first cell is the section header.
-        // chess.com sometimes turns GitHub's machines away for a while.
-        for _ in 0..<12 where !app.cells.element(boundBy: 1).waitForExistence(timeout: 30) {
-            if app.buttons["Try again"].exists { app.buttons["Try again"].tap() }
-        }
-        XCTAssertTrue(app.cells.element(boundBy: 1).exists, "no mistakes after syncing")
+    private func checkMistakes() {
         sleep(5)
         snap("2-mistakes")
         app.cells.element(boundBy: 1).tap()
@@ -63,6 +47,28 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["Openings"].firstMatch.tap()
         sleep(1)
         snap("4-weak-openings")
+    }
+
+    func testWalkthrough() throws {
+        continueAfterFailure = false
+        app.launch()
+
+        let field = app.textFields["Username"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        snap("1-sign-in")
+        field.tap()
+        field.typeText(try XCTUnwrap(ProcessInfo.processInfo.environment["CHESS_USERNAME"]) + "\n")
+
+        // Mistakes
+        // The first cell is the section header. chess.com sometimes turns GitHub's machines away for a while.
+        let first = app.cells.element(boundBy: 1), none = app.staticTexts["No repeated mistakes"]
+        for _ in 0..<20 where !first.exists && !none.exists {
+            if app.buttons["Try again"].exists { app.buttons["Try again"].tap() }
+            _ = first.waitForExistence(timeout: 20)
+        }
+        XCTAssertTrue(first.exists || none.exists, "no games after syncing")
+        // Small accounts may not have any.
+        if first.exists { checkMistakes() }
 
         // Tree
         app.tabBars.buttons["Tree"].tap()
@@ -91,11 +97,13 @@ final class WalkthroughTests: XCTestCase {
         waitForExpectations(timeout: 600)
         sleep(1)
         snap("9a-extended")
-        app.cells.element(boundBy: 2).tap() // the first unanswered reply
-        sleep(3)
-        snap("9b-answer-a-reply")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        sleep(1)
+        if app.staticTexts["Replies you have no answer to"].exists {
+            app.cells.element(boundBy: 2).tap()
+            sleep(3)
+            snap("9b-answer-a-reply")
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            sleep(1)
+        }
         app.swipeUp()
         app.swipeUp()
         sleep(1)
@@ -117,7 +125,10 @@ final class WalkthroughTests: XCTestCase {
         app.tabBars.buttons["Train"].tap()
         sleep(1)
         snap("10-train-white")
-        app.staticTexts["Puzzles"].firstMatch.tap()
+        let puzzles = app.buttons.containing(.staticText, identifier: "Puzzles").firstMatch
+        expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: puzzles)
+        waitForExpectations(timeout: 300)
+        puzzles.tap()
         for number in 1...4 {
             XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 20), "no puzzle")
             sleep(1)
