@@ -1,0 +1,107 @@
+"""Goes through the installed release build on an emulator, with a public chess.com account, and keeps a screenshot of
+each screen. Unlike the unit tests, this checks the APK that people download, and the real chess.com connection.
+
+Usage: walkthrough.py <app.apk> <chess.com username> <folder for screenshots>
+"""
+import pathlib, re, subprocess, sys, time
+import xml.etree.ElementTree as ET
+
+apk, username, folder = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
+folder.mkdir(parents=True, exist_ok=True)
+APP = "com.rashadmb.chess"
+
+
+def adb(*args):
+    return subprocess.run(["adb", *args], check=True, capture_output=True).stdout
+
+
+def nodes():
+    """The texts on the screen with their centers."""
+    try:
+        adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+        root = ET.fromstring(adb("exec-out", "cat", "/sdcard/ui.xml"))
+    except (subprocess.CalledProcessError, ET.ParseError):
+        return []
+    found = []
+    for node in root.iter("node"):
+        a, b, c, d = map(int, re.findall(r"-?\d+", node.get("bounds")))
+        found += [(text, (a, b, c, d)) for text in (node.get("text"), node.get("content-desc")) if text]
+    return found
+
+
+def wait(pattern, seconds=30):
+    end = time.time() + seconds
+    while True:
+        seen = nodes()
+        for text, box in seen:
+            if re.search(pattern, text):
+                return box
+        if time.time() > end:
+            snap("failed")
+            crash = adb("logcat", "-d", "-b", "crash").decode()
+            sys.exit(f"Never saw {pattern!r}, only {len(seen)} other texts.\n{crash}")
+        time.sleep(1)
+
+
+def tap(pattern, seconds=30):
+    a, b, c, d = wait(pattern, seconds)
+    adb("shell", "input", "tap", str((a + c) // 2), str((b + d) // 2))
+    time.sleep(1)
+
+
+def tap_square(name):
+    """On a board with White at the bottom."""
+    a, b, c, d = wait("^Board, ")
+    size = (c - a) / 8
+    x, y = a + (ord(name[0]) - 96.5) * size, b + (8.5 - int(name[1])) * size
+    adb("shell", "input", "tap", str(int(x)), str(int(y)))
+    time.sleep(1)
+
+
+def snap(name):
+    (folder / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
+
+
+adb("install", "-r", apk)
+adb("logcat", "-c")
+adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
+wait("What's your chess.com username")
+snap("1-sign-in")
+tap("^Username$")
+adb("shell", "input", "text", username)
+adb("shell", "input", "keyevent", "KEYCODE_ENTER")
+
+wait("Costliest first|No repeated mistakes", 1200)
+snap("2-mistakes")
+tap(" times?, |^Once, ")
+wait("^Play .*, not ")
+snap("3-mistake")
+tap("^After ")
+wait("Compared with|better position|checkmated|castle", 120)
+time.sleep(5)
+snap("4-play-it-out")
+tap("^Back$")
+
+tap("^Tree$")
+tap_square("e2")
+tap_square("e4")
+wait("^1. e4$")
+time.sleep(5)
+snap("5-tree")
+
+tap("^Repertoire$")
+tap("^Build from my games$")
+wait("^Browse and add$")
+snap("6-repertoire")
+tap("^Train$")
+tap("^All White openings$")
+wait("^Your move$")
+snap("7-training")
+
+# Saved games and the repertoire survive a restart.
+adb("shell", "am", "force-stop", APP)
+adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
+wait("Costliest first|No repeated mistakes|more move", 60)
+tap("^Repertoire$")
+wait("^Browse and add$")
+print("The walkthrough went well.")
