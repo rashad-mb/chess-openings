@@ -38,3 +38,8 @@ folder = assets / "AppIcon.appiconset"
 write(folder, {"images": [{"filename": "icon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}]})
 icon = cairosvg.svg2png(url=str(root / "tools/icon.svg"), output_width=1024, output_height=1024)
 Image.open(io.BytesIO(icon)).convert("RGB").save(folder / "icon.png")  # iOS wants no alpha channel
+
+# The same picture for the sign-in screen, because apps can't show their own icon.
+folder = assets / "logo.imageset"
+write(folder, {"images": [{"filename": "logo.png", "idiom": "universal"}]})
+Image.open(assets / "AppIcon.appiconset/icon.png").resize((384, 384), Image.LANCZOS).save(folder / "logo.png")

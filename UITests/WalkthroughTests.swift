@@ -96,8 +96,8 @@ final class WalkthroughTests: XCTestCase {
         app.swipeUp()
         sleep(1)
         snap("9c-lines")
-        app.swipeDown() // brings the tab bar back
-        app.swipeDown()
+        // Scrolling back to the top brings the tab bar back.
+        for _ in 0..<15 where !app.tabBars.buttons["Mistakes"].isHittable { app.swipeDown() }
 
         // Every move is checked by now.
         app.tabBars.buttons["Mistakes"].tap()

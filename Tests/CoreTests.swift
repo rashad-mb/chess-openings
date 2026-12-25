@@ -253,6 +253,15 @@ final class LessonTests: XCTestCase {
         XCTAssertEqual(text.solution, "exd5 takes their pawn on d5. Nf3 works right after it.")
     }
 
+    func testExplanationNamesTheGuardThatStays() {
+        let before = GameTests.moves("1. Nf3 d5 2. g3 Nc6 3. Bg2 e5 4. d3 Nf6 5. O-O Bc5 6. Nbd2 O-O")
+        func line(_ text: String) -> Continuation {
+            Continuation(start: before.position, moves: Array(GameTests.moves(before.notation + " " + text).dropFirst(12)))
+        }
+        let text = Explanation(played: line("7. Re1 Bxf2+ 8. Kh1"), better: line("7. c3 e4 8. dxe4"))
+        XCTAssertEqual(text.solution, "With c3, your rook on f1 keeps protecting f2.")
+    }
+
     func testLessonsGroupTheSameMistakeAndAreLearnedByPractice() {
         let book = OpeningBook(tsv: "\(GameTests.moves("1. e4 e5").position.epd)\tC20\tKing's Pawn Game\n")
         let games = (0..<2).flatMap { day in

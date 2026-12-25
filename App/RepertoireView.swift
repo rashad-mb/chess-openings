@@ -71,7 +71,8 @@ struct RepertoireView: View {
                             LineRow(
                                 line: line, side: side, title: variation(line, of: opening),
                                 subtitle: "Up to \(LineRow.lastMove(line))",
-                                detail: "\(counted(model.repertoire(side).answers(in: line).count, "move")) to know")
+                                detail: line.count < Repertoire.depth && !repertoire.answers(at: line.position.key).isEmpty
+                                    ? "Then joins another line" : "\(counted(repertoire.answers(in: line).count, "move")) to know")
                         }
                     }
                 }

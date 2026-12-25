@@ -40,6 +40,11 @@ extension Position {
         }
     }
 
+    /// Pieces of `side` that defend `target`, without the king.
+    func guards(of target: Square, by side: Side) -> [Square] {
+        (0..<64).filter { board[$0].belongs(to: side) && board[$0].kind != .king && attacks(from: $0).contains(target) }
+    }
+
     /// Pieces of `side` that could be taken at a profit: attacked by something cheaper, or attacked and not defended.
     func loose(_ side: Side) -> Set<Square> {
         var cheapest: [Square: Int] = [:]
