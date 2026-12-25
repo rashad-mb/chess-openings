@@ -15,13 +15,15 @@ struct CompareView: View {
     var note: String?
 
     @State private var page = Page.overview
-    /// How many moves of the shown continuation are on the board.
-    @State private var step = 0
+    /// How far playing out has come. Use `step`, because this is still from the other page right after switching.
+    @State private var progress = 0
     @State private var playedLine: Continuation?
     @State private var betterLine: Continuation?
     @State private var player: Task<Void, Never>?
 
     private var side: Side { position.turn }
+    /// How many moves of the shown continuation are on the board.
+    private var step: Int { min(progress, shown?.moves.count ?? 0) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -119,19 +121,19 @@ struct CompareView: View {
 
     private func go(to target: Int) {
         player?.cancel()
-        step = target
+        progress = target
     }
 
     /// Plays the continuation from the start, slowly enough to follow.
     private func play() {
         player?.cancel()
-        step = 0
+        progress = 0
         guard let count = shown?.moves.count else { return }
         player = Task {
-            while step < count {
-                try? await Task.sleep(for: .milliseconds(step == 0 ? 500 : 1100))
+            while progress < count {
+                try? await Task.sleep(for: .milliseconds(progress == 0 ? 500 : 1100))
                 if Task.isCancelled { return }
-                step += 1
+                progress += 1
             }
         }
     }

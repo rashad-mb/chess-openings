@@ -213,6 +213,7 @@ final class TrainingSession: Identifiable {
     }
 
     func play(_ move: Move) {
+        guard path.count < line.count else { return }
         let position = position
         let expected = line[path.count]
         switch phase {

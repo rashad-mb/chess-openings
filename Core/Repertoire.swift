@@ -198,9 +198,10 @@ struct Repertoire: Codable, Sendable {
         }
     }
 
-    /// Lines that stop early although nothing more is stored after them.
+    /// Lines that stop early although nothing more is stored after them. White's full lines are one shorter,
+    /// because they end with White's own move.
     func shortLines() -> [[Move]] {
-        lines().filter { $0.count < Repertoire.depth && moves(at: $0.position.key).isEmpty }
+        lines().filter { $0.count < Repertoire.depth - 1 && moves(at: $0.position.key).isEmpty }
     }
 
     /// Other move orders from the player's games that leave the repertoire and come back to it later,

@@ -253,6 +253,19 @@ final class LessonTests: XCTestCase {
         XCTAssertEqual(text.solution, "exd5 takes their pawn on d5. Nf3 works right after it.")
     }
 
+    func testFullLinesAreNotShort() {
+        // Knights going back and forth, up to move 12.
+        let moves = GameTests.moves((1...12).map { $0 % 2 == 1 ? "\($0). Nf3 Nf6" : "\($0). Ng1 Ng8" }.joined(separator: " "))
+        for side in Side.allCases {
+            var repertoire = Repertoire(side: side)
+            repertoire.add(moves)
+            XCTAssertTrue(repertoire.shortLines().isEmpty, side.name)
+        }
+        var short = Repertoire(side: .white)
+        short.add(Array(GameTests.moves("1. e4 e5 2. Nf3")))
+        XCTAssertEqual(short.shortLines().count, 1)
+    }
+
     func testExplanationNamesTheGuardThatStays() {
         let before = GameTests.moves("1. Nf3 d5 2. g3 Nc6 3. Bg2 e5 4. d3 Nf6 5. O-O Bc5 6. Nbd2 O-O")
         func line(_ text: String) -> Continuation {
