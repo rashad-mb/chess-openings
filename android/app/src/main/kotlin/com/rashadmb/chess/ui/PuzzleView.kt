@@ -181,6 +181,7 @@ private fun Answer(model: AppModel, puzzle: Puzzle, answer: PuzzleSession.Phase.
         },
         color = if (answer.isRight) Palette.win else Palette.loss, style = MaterialTheme.typography.titleLarge)
     // After a right answer, the comparison is with what went wrong in the player's games.
-    val worse = if (answer.isRight) puzzle.mistake else answer.move
-    CompareView(model, position, puzzle.path, worse.takeIf { it != puzzle.best }, puzzle.best)
+    val worse = (if (answer.isRight) puzzle.mistake else answer.move).takeIf { it != puzzle.best }
+    val note = if (answer.isRight && worse != null) model.playableNote(worse, puzzle.best, position) else null
+    CompareView(model, position, puzzle.path, worse, puzzle.best, note)
 }

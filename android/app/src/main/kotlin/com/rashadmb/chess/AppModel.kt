@@ -301,7 +301,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Puzzles from the player's mistakes, and from positions of the openings they play most. */
     fun puzzles(side: Side): List<Puzzle> {
-        val own = lessons.filter { it.side == side }.flatMap { it.mistakes }.map { Puzzle(it) }
+        // Leaving the repertoire with a good move isn't wrong, so it makes no puzzle.
+        val own = lessons.filter { it.side == side }.flatMap { it.mistakes }
+            .filter { !isPlayable(it.habit.move, it.habit.position) }.map { Puzzle(it) }
         val known = own.mapTo(HashSet()) { it.id }
         return own + foundPuzzles.filter { it.side == side && it.id !in known }
     }
@@ -376,8 +378,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     suspend fun cost(move: Move, position: Position): Double =
         (verdicts["${position.epd}|${move.uci}"] ?: askEngine { Engine.judge(move, position) })?.cost ?: 0.0
 
-    /** The same for a habit, when the engine has already looked at it. */
-    fun cost(habit: Habit): Double? = verdicts[habit.id]?.cost
+    /** Whether the engine has nothing serious against a move that isn't in the repertoire. */
+    private fun isPlayable(move: Move, position: Position) =
+        (verdicts["${position.epd}|${move.uci}"]?.cost ?: 0.0) < Mistake.THRESHOLD
+
+    /** Said instead of an explanation when a move only differs from the repertoire. */
+    fun playableNote(move: Move, better: Move, position: Position): String? {
+        if (!repertoire(position.turn).contains(better, position.key) || !isPlayable(move, position)) return null
+        return "${position.san(move)} is playable, but your repertoire has ${position.san(better)} here."
+    }
 
     /** What the engine said about a move while looking for mistakes. */
     fun score(move: Move, position: Position): Int? = verdicts["${position.epd}|${move.uci}"]?.playedScore

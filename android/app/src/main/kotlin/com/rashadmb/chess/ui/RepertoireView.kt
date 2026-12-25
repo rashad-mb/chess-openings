@@ -75,7 +75,7 @@ fun RepertoireView(model: AppModel, nav: Navigator) {
             for (opening in openings) {
                 header(opening.name)
                 card(opening.lines, { nav.open(side, it) }) { line ->
-                    val joinsAnother = line.size < Repertoire.DEPTH && repertoire.answers(line.position.key).isNotEmpty()
+                    val joinsAnother = line.size < Repertoire.DEPTH - 1 && repertoire.answers(line.position.key).isNotEmpty()
                     LineRow(
                         line, side, title = variation(model, line, opening), subtitle = "Up to ${lastMove(line)}",
                         detail = if (joinsAnother) "Then joins another line" else "${counted(repertoire.answersIn(line).size, "move")} to know")

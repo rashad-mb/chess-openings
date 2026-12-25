@@ -99,7 +99,7 @@ class Explanation(played: Continuation, better: Continuation) {
                 if (ideas.isEmpty()) "${side.other.label}'s best answer to $playedName is $reply."
                 else "$playedName allows $reply, which ${ideas.joinToString(" and ")}.")
         }
-        sentences.add(played.drawback(better) ?: "${side.other.label} gets the better position.")
+        sentences.add(played.drawback(better) ?: "It leaves you worse off than $betterName does.")
         problem = sentences.joinToString(" ")
 
         val reasons = ArrayList<String>()

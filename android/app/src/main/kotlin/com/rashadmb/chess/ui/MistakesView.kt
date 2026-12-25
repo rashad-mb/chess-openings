@@ -163,7 +163,9 @@ fun LessonView(model: AppModel, nav: Navigator, state: LessonState) {
                 }
             }
             key(mistake.habit.id) {
-                CompareView(model, habit.position, habit.path, habit.move, mistake.better, note(model, mistake))
+                CompareView(
+                    model, habit.position, habit.path, habit.move, mistake.better,
+                    model.playableNote(habit.move, mistake.better, habit.position))
             }
             Games(model, habit, state)
         }
@@ -195,14 +197,6 @@ private fun More(model: AppModel, nav: Navigator, lesson: Lesson, mistake: Mista
             }
         }
     }
-}
-
-/** A move that only differs from the repertoire isn't wrong in itself. */
-private fun note(model: AppModel, mistake: Mistake): String? {
-    val reason = mistake.reason as? Mistake.Reason.LeftRepertoire ?: return null
-    val habit = mistake.habit
-    if ((model.cost(habit) ?: 0.0) >= Mistake.THRESHOLD) return null
-    return "${habit.position.san(habit.move)} is playable, but your repertoire has ${habit.position.san(reason.expected)} here."
 }
 
 private val day = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
