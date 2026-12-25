@@ -21,7 +21,8 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = System.getenv("BUILD_NUMBER")?.toInt() ?: 1
-        versionName = "1.0.$versionCode"
+        // The same number as the iPhone app.
+        versionName = rootDir.resolve("../VERSION").readText().trim()
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 

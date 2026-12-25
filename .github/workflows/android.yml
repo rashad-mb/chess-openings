@@ -2,9 +2,9 @@ name: Build APK
 on:
   push:
     branches: [main]
-    paths: &paths ["android/**", "Engine/**", "Resources/**", "App/Assets.xcassets/**", "Tests/Fixtures/**", ".github/workflows/android.yml", "!**.md"]
+    paths: [VERSION]
   pull_request:
-    paths: *paths
+    paths: ["android/**", "Engine/**", "Resources/**", "App/Assets.xcassets/**", "Tests/Fixtures/**", ".github/workflows/android.yml", "!**.md"]
   workflow_dispatch:
 
 permissions:
@@ -97,7 +97,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="Version 1.0.$BUILD_NUMBER, built from $GITHUB_SHA. Open Openings.apk on your phone to install it, or to update the app without losing anything."
+          notes="Version $(cat VERSION), built from $GITHUB_SHA. Open Openings.apk on your phone to install it, or to update the app without losing anything."
           if gh release view android >/dev/null 2>&1; then
             gh release upload android Openings.apk --clobber
             gh release edit android --notes "$notes"
