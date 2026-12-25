@@ -23,10 +23,10 @@ struct RootView: View {
             SignInView()
         } else {
             TabView(selection: $model.tab) {
-                Tab("Mistakes", systemImage: "exclamationmark.triangle", value: AppTab.mistakes) { MistakesView() }
+                Tab("Openings", systemImage: "book", value: AppTab.openings) { OpeningsView() }
+                Tab("Games", systemImage: "checklist", value: AppTab.games) { GamesView() }
+                Tab("Puzzles", systemImage: "target", value: AppTab.puzzles) { PuzzlesView() }
                 Tab("Tree", systemImage: "arrow.triangle.branch", value: AppTab.tree) { TreeView() }
-                Tab("Repertoire", systemImage: "book", value: AppTab.repertoire) { RepertoireView() }
-                Tab("Train", systemImage: "target", value: AppTab.train) { TrainView() }
             }
             .tabBarMinimizeBehavior(.onScrollDown)
             .onChange(of: phase, initial: true) { if phase == .active { model.syncIfStale() } }

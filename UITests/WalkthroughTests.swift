@@ -18,77 +18,106 @@ final class WalkthroughTests: XCTestCase {
         app.otherElements["board"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: (x + 0.5) / 8, dy: (y + 0.5) / 8)).tap()
     }
 
-    private func checkMistakes() {
-        sleep(5)
-        snap("2-mistakes")
-        let practise = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Practise'")).firstMatch
-        // A new mistake can push the row away from under the finger.
-        var opened = false
-        for _ in 0..<3 where !opened {
-            app.cells.element(boundBy: 1).tap()
-            opened = practise.waitForExistence(timeout: 10)
-        }
-        snap("3-mistake")
-        XCTAssertTrue(opened, app.debugDescription)
-        app.segmentedControls.buttons.element(boundBy: 1).tap()
-        XCTAssertTrue(app.buttons["Play again"].waitForExistence(timeout: 60), "no continuation")
-        sleep(11)
-        snap("3b-what-goes-wrong")
-        app.segmentedControls.buttons.element(boundBy: 2).tap()
-        XCTAssertTrue(app.buttons["Play again"].waitForExistence(timeout: 60))
-        sleep(4)
-        snap("3c-better")
-        app.swipeUp()
-        sleep(1)
-        snap("3d-explanation")
-        practise.tap()
-        XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 10), "practice did not start")
-        sleep(1)
-        snap("3e-practise")
+    private func close() {
         app.buttons["Close"].tap()
         sleep(1)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
     }
 
-    /// The lists that need the moves of whole games. They fill up in the background.
-    private func checkFindings(_ stage: String) {
-        app.buttons["Games"].firstMatch.tap()
+    private func back() {
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        sleep(1)
+    }
+
+    private func step(_ title: String) -> XCUIElement { app.buttons.containing(.staticText, identifier: title).firstMatch }
+
+    /// Waits for the first opening. chess.com sometimes turns GitHub's machines away for a while.
+    private func waitForOpenings() {
+        let next = app.staticTexts["Work on this next"]
+        for _ in 0..<30 where !next.exists {
+            if app.buttons["Try again"].exists { app.buttons["Try again"].tap() }
+            _ = next.waitForExistence(timeout: 20)
+        }
+        XCTAssertTrue(next.exists, "nothing to work on")
+    }
+
+    /// The suggested opening: its page, one mistake, and playing on.
+    private func checkOpening() {
+        snap("2-openings")
+        app.staticTexts["Start"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Fix your mistakes"].waitForExistence(timeout: 10), "the opening did not open")
+        sleep(1)
+        snap("3-opening")
+        step("Fix your mistakes").tap()
+        XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 10), "the first step did not start")
+        sleep(1)
+        snap("4a-fix")
+        app.buttons["Hint"].tap()
+        app.buttons["Show me"].tap()
+        XCTAssertTrue(app.buttons["Next"].waitForExistence(timeout: 10), "no answer")
+        sleep(8)
+        snap("4b-answer")
+        app.buttons["Next"].tap()
+        XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 10), "a missed position must come back")
+        close()
+        if step("Play on").isHittable, !app.staticTexts["Needs a few more games"].exists {
+            step("Play on").tap()
+            checkPlayOn("5")
+        }
+    }
+
+    private func checkGames() {
+        app.tabBars.buttons["Games"].tap()
         let game = app.cells.element(boundBy: 1)
         XCTAssertTrue(game.waitForExistence(timeout: 300), "no games reviewed")
         sleep(1)
-        snap("\(stage)-7a-games")
-        let slip = app.cells.containing(.image, identifier: "arrow.right").firstMatch
-        (slip.exists ? slip : game).tap()
-        sleep(6)
-        snap("\(stage)-7b-game")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.buttons["Moves"].firstMatch.tap()
-        for title in ["Missed chances", "Weak openings"] {
-            let row = app.staticTexts[title].firstMatch
-            for _ in 0..<25 where !(row.exists && row.isHittable) { app.swipeUp() }
-            snap("\(stage)-7c-\(title)-row")
-            guard row.exists, row.isHittable else { continue }
-            row.tap()
-            sleep(1)
-            sleep(1)
-            snap("\(stage)-7d-\(title)")
-            app.cells.element(boundBy: 1).tap()
-            sleep(6)
-            snap("\(stage)-7e-\(title)-detail")
-            app.navigationBars.buttons.element(boundBy: 0).tap()
-            sleep(1)
-            app.navigationBars.buttons.element(boundBy: 0).tap()
-            sleep(1)
+        snap("6a-games")
+        app.buttons["Clean"].firstMatch.tap()
+        sleep(1)
+        snap("6b-clean")
+        app.buttons["Mistakes"].firstMatch.tap()
+        sleep(1)
+        snap("6c-mistakes")
+        if !app.staticTexts["No mistakes in your latest openings"].exists {
+            game.tap()
+            sleep(8)
+            snap("6d-game")
+            app.buttons["Back one move"].tap()
+            sleep(2)
+            snap("6e-game-before")
+            app.buttons["Fix it"].tap()
+            XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 10))
+            snap("6f-fix-it")
+            close()
+            back()
         }
-        for _ in 0..<25 where !app.tabBars.buttons["Tree"].isHittable { app.swipeDown() }
+        app.buttons["All"].firstMatch.tap()
+    }
+
+    private func checkPuzzles() {
+        app.tabBars.buttons["Puzzles"].tap()
+        let start = app.buttons.matching(identifier: "Start")
+        XCTAssertTrue(start.element(boundBy: 1).waitForExistence(timeout: 10))
+        sleep(1)
+        snap("7a-puzzles")
+        start.element(boundBy: 0).tap()
+        for number in 1...2 {
+            XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 20), "no puzzle")
+            sleep(1)
+            snap("7b-puzzle-\(number)")
+            app.buttons["Hint"].tap()
+            app.buttons["Show me"].tap()
+            app.buttons["Next"].tap()
+        }
+        close()
+        start.element(boundBy: 1).tap()
+        checkPlayOn("7c")
     }
 
     /// Plays pawn moves until the engine objects to one or all eight are done.
     private func checkPlayOn(_ stage: String) {
-        app.buttons.containing(.staticText, identifier: "Play on").firstMatch.tap()
         XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 30), "playing on did not start")
         sleep(1)
-        snap("\(stage)-10a-play-on")
+        snap("\(stage)-play-on")
         let hint = app.buttons["Hint"], again = app.buttons["Try again"], done = app.buttons["Next position"]
         search: for file in ["a", "h", "b", "g", "c", "f"] {
             for (from, to) in [("2", "3"), ("3", "4"), ("4", "5"), ("5", "6")] {
@@ -100,13 +129,13 @@ final class WalkthroughTests: XCTestCase {
             }
         }
         sleep(6)
-        snap("\(stage)-10b-play-on-later")
+        snap("\(stage)-play-on-later")
         if again.exists {
             again.tap()
             XCTAssertTrue(hint.waitForExistence(timeout: 10), "the mistake was not taken back")
         }
         sleep(1)
-        snap("\(stage)-10c-play-on-again")
+        snap("\(stage)-play-on-again")
         app.buttons["Close"].tap()
         sleep(1)
     }
@@ -115,9 +144,9 @@ final class WalkthroughTests: XCTestCase {
     func testPlayOn() throws {
         app.launchArguments = ["-playOnMoves", "2"]
         try signIn()
-        XCTAssertTrue(app.staticTexts["Also in your games"].waitForExistence(timeout: 120))
-        app.tabBars.buttons["Train"].tap()
-        app.buttons.containing(.staticText, identifier: "Play on").firstMatch.tap()
+        waitForOpenings()
+        app.tabBars.buttons["Puzzles"].tap()
+        app.buttons.matching(identifier: "Start").element(boundBy: 1).tap()
         let hint = app.buttons["Hint"], next = app.buttons["Next position"]
         for round in 1...8 {
             game: for file in ["a", "h", "b", "g", "c", "f"] {
@@ -145,20 +174,24 @@ final class WalkthroughTests: XCTestCase {
     /// Only what works within a few minutes of signing in, for a quick answer.
     func testQuick() throws {
         try signIn()
-        XCTAssertTrue(app.staticTexts["Also in your games"].waitForExistence(timeout: 120))
+        waitForOpenings()
         // Until the older games are in too.
         sleep(30)
-        snap("early-2-mistakes")
-        app.tabBars.buttons["Train"].tap()
-        sleep(1)
-        snap("early-10-train")
-        checkPlayOn("early")
-        app.tabBars.buttons["Mistakes"].tap()
-        checkFindings("early")
+        checkOpening()
+        back()
+        checkGames()
+        checkPuzzles()
+        checkTree()
+    }
+
+    private func checkTree() {
         app.tabBars.buttons["Tree"].tap()
-        app.buttons["Account"].firstMatch.tap()
-        sleep(1)
-        snap("early-16a-lichess")
+        sleep(3)
+        tapSquare("e2")
+        tapSquare("e4")
+        sleep(3)
+        snap("8-tree-after-e4")
+        XCTAssertTrue(app.buttons["1. e4"].exists, "the board did not play the move")
     }
 
     private func signIn() throws {
@@ -172,142 +205,45 @@ final class WalkthroughTests: XCTestCase {
         field.typeText(try XCTUnwrap(ProcessInfo.processInfo.environment["CHESS_USERNAME"]) + "\n")
     }
 
+    /// Everything, including what needs all moves to be checked.
     func testWalkthrough() throws {
-        try signIn()
+        try testQuick()
 
-        // Mistakes
-        // The first cell is the section header. chess.com sometimes turns GitHub's machines away for a while.
-        let first = app.cells.containing(.image, identifier: "arrow.right").firstMatch, none = app.staticTexts["No repeated mistakes"]
-        for _ in 0..<30 where !first.exists && !none.exists {
-            if app.buttons["Try again"].exists { app.buttons["Try again"].tap() }
-            _ = first.waitForExistence(timeout: 20)
-        }
-        XCTAssertTrue(first.exists || none.exists || app.staticTexts["Also in your games"].exists, "no games after syncing")
-        // Small accounts may not have any.
-        if first.exists { checkMistakes() }
-
-        // Tree
-        app.tabBars.buttons["Tree"].tap()
-        sleep(3)
-        snap("5-tree")
-        tapSquare("e2")
-        tapSquare("e4")
-        sleep(3)
-        snap("6-tree-after-e4")
-        XCTAssertTrue(app.buttons["1. e4"].exists, "the board did not play the move")
-
-        // Repertoire
-        app.tabBars.buttons["Repertoire"].tap()
-        app.buttons["Black"].firstMatch.tap()
-        let build = app.buttons["Build from my games"]
-        XCTAssertTrue(build.waitForExistence(timeout: 5))
-        snap("8-repertoire-empty")
-        expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: build)
+        // The lines are built when the second step starts for the first time.
+        app.tabBars.buttons["Openings"].tap()
+        let checking = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Checking'")).firstMatch
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: checking)
         waitForExpectations(timeout: 1200)
-        // A tap can get lost while the button is just being enabled.
-        for _ in 0..<3 where build.exists {
-            sleep(1)
-            build.tap()
-            sleep(2)
-        }
-        snap("9-repertoire-black")
-        // Lines are carried on to move 12 first.
-        let extending = app.staticTexts["Extending your Black lines to move 12"]
-        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: extending)
-        waitForExpectations(timeout: 600)
-        sleep(1)
-        snap("9a-extended")
-        if app.staticTexts["Replies you have no answer to"].exists {
-            app.cells.element(boundBy: 2).tap()
-            sleep(3)
-            snap("9b-answer-a-reply")
-            app.navigationBars.buttons.element(boundBy: 0).tap()
-            sleep(1)
-        }
-        app.swipeUp()
-        app.swipeUp()
-        sleep(1)
-        snap("9c-lines")
-        // Scrolling back to the top brings the tab bar back.
-        for _ in 0..<15 where !app.tabBars.buttons["Mistakes"].isHittable { app.swipeDown() }
-
-        // Every move is checked by now.
-        app.tabBars.buttons["Mistakes"].tap()
-        app.buttons["Moves"].firstMatch.tap()
-        sleep(2)
-        snap("7-all-mistakes")
-        checkFindings("late")
-
-        app.tabBars.buttons["Tree"].tap()
-        app.buttons["Add line"].tap()
-        XCTAssertFalse(app.buttons["Add line"].exists)
-
-        // Train: the only White move is e4.
-        app.tabBars.buttons["Train"].tap()
-        sleep(1)
-        snap("10-train-white")
-        checkPlayOn("late")
-        let puzzles = app.buttons.containing(.staticText, identifier: "Puzzles").firstMatch
-        expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: puzzles)
-        waitForExpectations(timeout: 600)
-        puzzles.tap()
-        for number in 1...4 {
-            XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 20), "no puzzle")
-            sleep(1)
-            snap("11-puzzle-\(number)")
-            // Any legal move will do: try pawns and knights until the engine is asked or an answer appears.
-            let next = app.buttons["Next"]
-            search: for (from, to) in [("a2", "a3"), ("h2", "h3"), ("a2", "a4"), ("h2", "h4"), ("a3", "a4"), ("h3", "h4"), ("g2", "g3"), ("b2", "b3"), ("a4", "a5"), ("h4", "h5")] {
-                tapSquare(from)
-                tapSquare(to)
-                if next.waitForExistence(timeout: 2) { break search }
-            }
-            XCTAssertTrue(next.waitForExistence(timeout: 30), "no answer")
-            sleep(4)
-            snap("11-puzzle-\(number)-answer")
-            next.tap()
-        }
-        app.buttons["Close"].tap()
-        sleep(1)
-        app.staticTexts["All White openings"].tap()
-        XCTAssertTrue(app.staticTexts["Your move"].waitForExistence(timeout: 5))
-        tapSquare("d2")
-        tapSquare("d4")
-        sleep(1)
-        snap("12-wrong")
-        XCTAssertTrue(app.staticTexts["d4 isn't your move here. Play e4."].exists)
-        tapSquare("e2")
-        tapSquare("e4")
-        XCTAssertTrue(app.staticTexts["Your move"].waitForExistence(timeout: 5), "the missed move was not asked again")
-        tapSquare("e2")
-        tapSquare("e4")
-        XCTAssertTrue(app.buttons["Finish"].waitForExistence(timeout: 5))
-        snap("13-done")
-        app.buttons["Finish"].tap()
-        XCTAssertTrue(app.staticTexts["1 of 1 move known, 1 line"].firstMatch.waitForExistence(timeout: 5))
-
-        app.buttons["Black"].firstMatch.tap()
-        sleep(1)
-        snap("14-train-black")
-        app.staticTexts["All Black openings"].tap()
-        XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 10))
+        snap("9-openings-checked")
+        app.staticTexts["Start"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Fix your mistakes"].waitForExistence(timeout: 10))
+        let line = app.staticTexts["Play your lines"].exists ? step("Play your lines") : step("Play your line")
+        line.tap()
+        XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 60), "the line did not start")
         app.buttons["Hint"].tap()
         sleep(1)
-        snap("15-hint")
-        app.buttons["Close"].tap()
+        snap("10-line")
+        close()
+
+        app.buttons["More"].firstMatch.tap()
+        app.buttons["Edit lines"].tap()
+        // Lines are carried on to move 12 first.
+        let extending = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Extending'")).firstMatch
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: extending)
+        waitForExpectations(timeout: 600)
+        XCTAssertTrue(app.staticTexts["Your lines"].waitForExistence(timeout: 10))
+        snap("11-lines")
+        back()
+        back()
 
         // Backup
-        app.buttons["Account"].firstMatch.exists ? () : app.tabBars.buttons["Tree"].tap()
         app.buttons["Account"].firstMatch.tap()
         sleep(1)
-        snap("16a-lichess")
+        snap("12a-account")
         // The sheet opens at half height, with the backup below the fold.
         for _ in 0..<5 where !app.buttons["Import repertoire"].exists { app.swipeUp() }
         XCTAssertTrue(app.buttons["Export repertoire"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Import repertoire"].exists)
-        snap("16-account")
-        app.buttons["Export repertoire"].tap()
-        sleep(3)
-        snap("17-export")
+        snap("12b-backup")
     }
 }

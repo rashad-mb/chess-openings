@@ -187,17 +187,6 @@ extension Tally {
     var percent: String { "\(Int((score * 100).rounded()))%" }
 }
 
-struct SideDot: View {
-    let side: Side
-    var body: some View {
-        Circle()
-            .fill(side == .white ? .white : .black)
-            .stroke(.gray, lineWidth: 1)
-            .frame(width: 12, height: 12)
-            .accessibilityLabel(side.name)
-    }
-}
-
 struct SidePicker: View {
     @Binding var side: Side
     var body: some View {

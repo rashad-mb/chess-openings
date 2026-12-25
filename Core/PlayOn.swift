@@ -40,29 +40,6 @@ enum PlayOn {
     }
 }
 
-extension GameTree {
-    /// Where the player's games stop being familiar: the longest starts that at least two games share.
-    /// For playing on without a repertoire. Latest games first.
-    func familiarLines(limit: Int = 40) -> [[Move]] {
-        var result: [[Move]] = []
-        var seen = Set<UInt64>()
-        for game in games.reversed() {
-            if result.count == limit { break }
-            var position = Position.start
-            var familiar = 0
-            var last = position.key
-            for (ply, move) in game.moves.prefix(Mistake.plies).enumerated() {
-                position = position.after(move)
-                guard let node = self[position.key], node.tally.total >= 2 else { break }
-                familiar = ply + 1
-                last = position.key
-            }
-            if familiar >= 6, seen.insert(last).inserted { result.append(Array(game.moves.prefix(familiar))) }
-        }
-        return result
-    }
-}
-
 /// Reads the UCI notation of Lichess, which writes castling as the king taking its own rook.
 extension Position {
     func move(lichess uci: String) -> Move? {

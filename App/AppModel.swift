@@ -20,7 +20,7 @@ enum GameRange: String, CaseIterable, Identifiable {
     }
 }
 
-enum AppTab: String { case mistakes, tree, repertoire, train }
+enum AppTab: String { case openings, games, puzzles, tree }
 
 /// Everything the screens show, and the only place that changes it.
 @MainActor @Observable
@@ -51,12 +51,13 @@ final class AppModel {
 
     private(set) var trees: [Side: GameTree] = [.white: GameTree(side: .white), .black: GameTree(side: .black)]
     private(set) var lessons: [Lesson] = []
-    /// Positions from the player's games, found in the background.
-    private(set) var foundPuzzles: [Puzzle]
     private(set) var puzzleRecords: [String: PuzzleRecord]
     /// Set while lines are being made longer.
     private(set) var extending: (side: Side, done: Int, total: Int)?
-    private(set) var weakOpenings: [OpeningResult] = []
+    /// Every opening with one color, those with the most to gain first.
+    private(set) var plans: [Side: [OpeningPlan]] = [:]
+    /// Positions the player often gets, to find their answer in.
+    private(set) var puzzles: [Side: [Puzzle]] = [:]
     /// The latest games, as far as they have been looked at.
     private(set) var reviews: [GameReview] = []
     private(set) var chances: [MissedChance] = []
@@ -71,15 +72,14 @@ final class AppModel {
 
     let book: OpeningBook
     private var habits: [Side: [Habit]] = [:]
+    private var results: [Side: [OpeningResult]] = [:]
+    /// The best replies to moves that the repertoire has no answer to, by position.
+    private var answers: [String: Move]
     /// Verdict keys of the player's own moves, for each game.
     private var steps: [String: [String]] = [:]
     private var verdicts: [String: Verdict]
     private var suggestions: [String: [EngineMove]] = [:]
     private var continuations: [String: Continuation] = [:]
-    /// Positions that were already looked at for puzzles.
-    private var searchedForPuzzles: Set<String>
-    /// How many positions were looked at for puzzles since the app started.
-    @ObservationIgnored private var puzzleSearches: [Side: Int] = [:]
     /// Engine questions from the screens that are still being answered.
     @ObservationIgnored private var openRequests = 0
     /// Downloaded games that aren't in the trees yet.
@@ -92,12 +92,11 @@ final class AppModel {
         username = defaults.string(forKey: "username") ?? ""
         range = GameRange(rawValue: defaults.string(forKey: "range") ?? "") ?? .year
         timeClass = defaults.string(forKey: "timeClass")
-        tab = AppTab(rawValue: defaults.string(forKey: "tab") ?? "") ?? .mistakes
+        tab = AppTab(rawValue: defaults.string(forKey: "tab") ?? "") ?? .openings
         archive = Store.load("games") ?? GameArchive()
         verdicts = Store.load("verdicts") ?? [:]
-        foundPuzzles = Store.load("puzzles") ?? []
+        answers = Store.load("answers") ?? [:]
         puzzleRecords = Store.load("puzzle-records") ?? [:]
-        searchedForPuzzles = Store.load("puzzles-searched") ?? []
         repertoires = [
             .white: Store.load("repertoire-white") ?? Repertoire(side: .white),
             .black: Store.load("repertoire-black") ?? Repertoire(side: .black),
@@ -123,10 +122,6 @@ final class AppModel {
         UserDefaults.standard.set(name, forKey: "username")
         archive = GameArchive()
         Store.save(archive, "games")
-        foundPuzzles = []
-        searchedForPuzzles = []
-        puzzleSearches = [:]
-        savePuzzles()
         refresh()
         sync()
     }
@@ -188,20 +183,20 @@ final class AppModel {
                 let shown = games.filter { $0.date >= start && (timeClass == nil || $0.timeClass == timeClass) }
                 var trees: [Side: GameTree] = [:]
                 var habits: [Side: [Habit]] = [:]
-                var weak: [OpeningResult] = []
+                var results: [Side: [OpeningResult]] = [:]
                 for side in Side.allCases {
                     let tree = GameTree(side: side, games: shown)
                     trees[side] = tree
                     // With few games, a single occurrence is all there is to go on.
                     habits[side] = Array(tree.habits(minimum: tree.games.count < 30 ? 1 : 2).prefix(300))
-                    weak += tree.weakOpenings(book: book, minimum: tree.games.count < 30 ? 2 : 5)
+                    results[side] = tree.openingResults(book: book)
                 }
                 let steps = Dictionary(shown.map { ($0.id, $0.ownMoves.map(\.id)) }) { first, _ in first }
-                return (trees, habits, weak.sorted { $0.pointsLost > $1.pointsLost }, steps)
+                return (trees, habits, results, steps)
             }
             let result = await work.value
             if Task.isCancelled { return }
-            (trees, habits, weakOpenings, steps) = result
+            (trees, habits, results, steps) = result
             isReady = true
             updateMistakes()
             updateReviews()
@@ -210,18 +205,25 @@ final class AppModel {
             await reviewGames(5)
             if !Task.isCancelled { await checkHabits() }
             if !Task.isCancelled { await reviewGames(AppModel.reviewedGames) }
-            if !Task.isCancelled { await findPuzzles() }
+            if !Task.isCancelled { await findAnswers() }
+            // Missed chances are rare, so more games are searched for them once everything else is done.
+            if !Task.isCancelled { await reviewGames(AppModel.searchedGames) }
         }
     }
 
     private func updateMistakes() {
         let mistakes = Side.allCases.flatMap { tree($0).mistakes(habits: habits[$0] ?? [], verdicts: verdicts, repertoire: repertoire($0)) }
         lessons = Lesson.group(mistakes, book: book, trees: trees)
+        for side in Side.allCases {
+            puzzles[side] = answerPuzzles(habits: habits[side] ?? [], verdicts: verdicts, repertoire: repertoire(side))
+        }
+        updatePlans()
     }
 
     // MARK: Latest games
 
     static let reviewedGames = 20
+    static let searchedGames = 100
 
     private func latestGames(_ count: Int) -> [Game] {
         Array(trees.values.flatMap { $0.games.suffix(count) }.sorted { $0.date > $1.date }.prefix(count))
@@ -231,7 +233,11 @@ final class AppModel {
         let latest = latestGames(AppModel.reviewedGames)
         reviews = latest.compactMap { GameReview($0, book: book, verdicts: verdicts) }
         unreviewed = latest.count - reviews.count
-        chances = MissedChance.find(in: trees.values.flatMap(\.games), steps: steps, verdicts: verdicts)
+        let found = MissedChance.find(in: trees.values.flatMap(\.games), steps: steps, verdicts: verdicts)
+        if found != chances {
+            chances = found
+            updatePlans()
+        }
     }
 
     /// Judges every move of the latest games up to the first that really hurt.
@@ -301,63 +307,85 @@ final class AppModel {
         while openRequests > 0, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
     }
 
-    // MARK: Puzzles
+    // MARK: Openings and puzzles
 
-    /// Puzzles from the player's mistakes, and from positions of the openings they play most.
-    func puzzles(_ side: Side) -> [Puzzle] {
-        // Leaving the repertoire with a good move isn't wrong, so it makes no puzzle.
-        let own = lessons.filter { $0.side == side }.flatMap(\.mistakes)
-            .filter { !isPlayable($0.habit.move, in: $0.habit.position) }.map(Puzzle.init)
-        let known = Set(own.map(\.id))
-        return own + foundPuzzles.filter { $0.side == side && !known.contains($0.id) }
+    private func updatePlans() {
+        for side in Side.allCases {
+            // Leaving the repertoire with a good move isn't a mistake.
+            let own = lessons.filter { $0.side == side }.compactMap { lesson -> Lesson? in
+                let bad = lesson.mistakes.filter { !isPlayable($0.habit.move, in: $0.habit.position) }
+                return bad.isEmpty ? nil : Lesson(side: side, opening: lesson.opening, mistakes: bad, latest: lesson.latest)
+            }
+            let fixes = Fix.find(
+                lessons: own, chances: chances.filter { $0.side == side }, gaps: gaps(side), answers: answers, records: puzzleRecords, book: book)
+            let lines = Dictionary(openings(side).map { ($0.name, $0.lines) }) { first, _ in first }
+            plans[side] = OpeningPlan.all(side: side, results: results[side] ?? [], fixes: fixes, lines: lines)
+        }
+    }
+
+    func plan(_ side: Side, _ name: String) -> OpeningPlan? { plans[side]?.first { $0.name == name } }
+
+    private func gaps(_ side: Side) -> [Repertoire.Gap] { repertoire(side).gaps(in: tree(side), minimum: commonGames(side)) }
+
+    /// Finds the best replies to common moves that the repertoire has no answer to.
+    private func findAnswers() async {
+        for side in Side.allCases {
+            let open = gaps(side).filter { $0.tally.score < 0.5 }.map(\.path.position).filter { answers[$0.epd] == nil }
+            for position in open.prefix(20) {
+                await letScreensGoFirst()
+                let best = await inBackground { await Engine.shared.best(in: position, count: 1, carefully: true) }.first
+                if Task.isCancelled { return }
+                guard let best else { continue }
+                answers[position.epd] = best.move
+                Store.save(answers, "answers")
+                updatePlans()
+            }
+        }
     }
 
     func reviewPuzzle(_ puzzle: Puzzle, correct: Bool) {
         puzzleRecords[puzzle.id, default: PuzzleRecord()].review(correct: correct, now: .now)
         Store.save(puzzleRecords, "puzzle-records")
+        updatePlans()
     }
 
-    private func savePuzzles() {
-        Store.save(foundPuzzles, "puzzles")
-        Store.save(searchedForPuzzles, "puzzles-searched")
+    /// Puts a move that fixes a mistake into the repertoire, with the way there, unless it has other answers already.
+    func keep(_ move: Move, for puzzle: Puzzle) -> Bool {
+        let repertoire = repertoire(puzzle.side)
+        if repertoire.isEmpty || !repertoire.answers(at: puzzle.position.key).isEmpty || !repertoire.agrees(with: puzzle.path) { return false }
+        add(puzzle.path + [move], to: puzzle.side)
+        return true
     }
 
-    /// Keeps a small stock of new puzzles for both colors. Each start of the app only looks at some positions,
-    /// because most of them make no puzzle and the engine is what warms up the phone.
-    private func findPuzzles() async {
-        func isStocked(_ side: Side) -> Bool {
-            foundPuzzles.filter { $0.side == side && puzzleRecords[$0.id] == nil }.count >= 15 || puzzleSearches[side, default: 0] >= 60
-        }
-        if Side.allCases.allSatisfy({ isStocked($0) }) { return }
-        let trees = trees, book = book
-        let candidates = await Task.detached(priority: .utility) { trees.mapValues { $0.puzzleCandidates(book: book) } }.value
-        for side in Side.allCases {
-            for candidate in candidates[side] ?? [] where !searchedForPuzzles.contains(candidate.position.epd) {
-                if isStocked(side) { break }
-                await letScreensGoFirst()
-                let puzzle = await inBackground { await makePuzzle(candidate, side) }
-                if Task.isCancelled { return }
-                puzzleSearches[side, default: 0] += 1
-                searchedForPuzzles.insert(candidate.position.epd)
-                if let puzzle { foundPuzzles.append(puzzle) }
-                if puzzle != nil || puzzleSearches[side]! % 20 == 0 { savePuzzles() }
-            }
-        }
-        savePuzzles()
+    /// A few lines of an opening to play next.
+    func linesToPlay(_ side: Side, _ opening: String, through: Set<UInt64> = []) -> [[Move]] {
+        guard let lines = openings(side).first(where: { $0.name == opening })?.lines else { return [] }
+        return repertoire(side).linesToPlay(lines, tree: tree(side), through: through)
     }
 
-    private func makePuzzle(_ candidate: GameTree.Candidate, _ side: Side) async -> Puzzle? {
-        var best: Move?
-        // The quick search drops most positions; the careful one confirms the rest.
-        for carefully in [false, true] {
-            let found = await Engine.shared.best(in: candidate.position, count: 2, carefully: carefully)
-            guard let first = found.first,
-                  Puzzle.isInstructive(candidate.position, best: first.move, score: first.score, second: found.dropFirst().first?.score, lastMove: candidate.path.last)
-            else { return nil }
-            best = first.move
+    /// How often the player has made the mistake of this game, in this and all other games.
+    func repeats(_ review: GameReview) -> Int {
+        guard let slip = review.slip else { return 0 }
+        let lesson = lessons.first { lesson in
+            lesson.side == review.side && lesson.mistakes.contains { $0.habit.move == slip.move && $0.habit.position.epd == slip.position.epd }
         }
-        guard let best else { return nil }
-        return Puzzle(side: side, path: candidate.path, best: best, mistake: candidate.played == best ? nil : candidate.played, games: candidate.games)
+        return lesson?.tally.total ?? tree(review.side)[slip.position.key]?.branches.first { $0.move == slip.move }?.tally.total ?? 1
+    }
+
+    /// White's winning chance after some moves, in percent.
+    func whiteChance(after path: [Move]) async -> Double? {
+        let position = path.position
+        let mover: Double
+        if position.legalMoves().isEmpty {
+            mover = position.isCheck ? 0 : 50
+        } else if let last = path.last, let known = verdicts[Verdict.id(last, in: Array(path.dropLast()).position)] {
+            mover = 100 - Verdict.winChance(known.playedScore)
+        } else if let score = await suggest(for: position).first?.score {
+            mover = Verdict.winChance(score)
+        } else {
+            return nil
+        }
+        return position.turn == .white ? mover : 100 - mover
     }
 
     // MARK: Engine
@@ -486,8 +514,27 @@ final class AppModel {
     /// Places to play on from: where the repertoire's lines end, or where the player's games stop being familiar.
     func playOnStarts(_ side: Side) -> [String: [[Move]]] {
         let lines = repertoire(side).lines().filter { $0.count >= 6 }
-        let starts = (lines.isEmpty ? tree(side).familiarLines() : lines).filter { !$0.position.legalMoves().isEmpty }
-        return Dictionary(grouping: starts) { book.name(of: $0)?.family ?? "Other" }
+        let starts = lines.isEmpty ? frequentPositions(side) : lines
+        return byOpening(starts)
+    }
+
+    /// Positions to play on from, whatever the repertoire says.
+    func frequentStarts(_ side: Side) -> [String: [[Move]]] { byOpening(frequentPositions(side)) }
+
+    private func byOpening(_ starts: [[Move]]) -> [String: [[Move]]] {
+        Dictionary(grouping: starts.filter { !$0.position.legalMoves().isEmpty }) { book.name(of: $0)?.family ?? "Other" }
+    }
+
+    /// Without those that only a mistake of the player leads to.
+    private func frequentPositions(_ side: Side) -> [[Move]] {
+        let found = tree(side).frequentPositions(limit: 80).filter { path in
+            var position = Position.start
+            return path.allSatisfy { move in
+                defer { position = position.after(move) }
+                return position.turn != side || isPlayable(move, in: position)
+            }
+        }
+        return Array(found.prefix(40))
     }
 
     /// Writes both repertoires to a file that can be shared.

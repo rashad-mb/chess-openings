@@ -101,21 +101,14 @@ struct CompareView: View {
             let text = Explanation(played: playedLine ?? betterLine, better: betterLine)
             VStack(alignment: .leading, spacing: 10) {
                 if let note {
-                    row("info.circle.fill", .secondary, note)
+                    ReasonRow(icon: "info.circle.fill", color: .secondary, text: note)
                 } else if played != nil {
-                    row("xmark.circle.fill", .loss, text.problem)
+                    ReasonRow(icon: "xmark.circle.fill", color: .loss, text: text.problem)
                 }
-                row("checkmark.circle.fill", .win, text.solution)
+                ReasonRow(icon: "checkmark.circle.fill", color: .win, text: text.solution)
             }
         } else if page == .overview {
             waiting
-        }
-    }
-
-    private func row(_ icon: String, _ color: Color, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: icon).foregroundStyle(color)
-            Text(text).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -135,6 +128,20 @@ struct CompareView: View {
                 if Task.isCancelled { return }
                 progress += 1
             }
+        }
+    }
+}
+
+/// One sentence about a move, marked as bad or good.
+struct ReasonRow: View {
+    let icon: String
+    let color: Color
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: icon).foregroundStyle(color)
+            Text(text).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
