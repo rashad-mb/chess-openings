@@ -206,8 +206,12 @@ final class WalkthroughTests: XCTestCase {
         snap("8-repertoire-empty")
         expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: build)
         waitForExpectations(timeout: 1200)
-        build.tap()
-        sleep(2)
+        // A tap can get lost while the button is just being enabled.
+        for _ in 0..<3 where build.exists {
+            sleep(1)
+            build.tap()
+            sleep(2)
+        }
         snap("9-repertoire-black")
         // Lines are carried on to move 12 first.
         let extending = app.staticTexts["Extending your Black lines to move 12"]
