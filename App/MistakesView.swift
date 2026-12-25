@@ -97,7 +97,7 @@ struct MistakesView: View {
             }
         }
         .overlay {
-            if page == .moves, model.lessons.isEmpty, model.unchecked == 0 {
+            if page == .moves, model.lessons.isEmpty, model.unchecked == 0, model.chances.isEmpty, model.hesitations.isEmpty, model.weakOpenings.isEmpty {
                 ContentUnavailableView("No repeated mistakes", systemImage: "checkmark.circle", description: Text("Nothing in these games stands out."))
             }
         }

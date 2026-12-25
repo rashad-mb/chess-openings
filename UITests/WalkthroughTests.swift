@@ -124,7 +124,7 @@ final class WalkthroughTests: XCTestCase {
             if app.buttons["Try again"].exists { app.buttons["Try again"].tap() }
             _ = first.waitForExistence(timeout: 20)
         }
-        XCTAssertTrue(first.exists || none.exists, "no games after syncing")
+        XCTAssertTrue(first.exists || none.exists || app.staticTexts["Also in your games"].exists, "no games after syncing")
         // Small accounts may not have any.
         if first.exists { checkMistakes() }
 

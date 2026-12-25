@@ -490,7 +490,8 @@ final class AppModel {
     /// Places to play on from: where the repertoire's lines end, or where the player's games stop being familiar.
     func playOnStarts(_ side: Side) -> [String: [[Move]]] {
         let lines = repertoire(side).lines().filter { $0.count >= 6 }
-        return Dictionary(grouping: lines.isEmpty ? tree(side).familiarLines() : lines) { book.name(of: $0)?.family ?? "Other" }
+        let starts = (lines.isEmpty ? tree(side).familiarLines() : lines).filter { !$0.position.legalMoves().isEmpty }
+        return Dictionary(grouping: starts) { book.name(of: $0)?.family ?? "Other" }
     }
 
     /// Writes both repertoires to a file that can be shared.

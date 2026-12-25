@@ -208,7 +208,7 @@ struct HesitationsView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("\(duration(item.seconds)) for move \(item.path.count / 2 + 1)").font(.headline)
                                 Text(model.book.name(of: item.path)?.family ?? "Opening").font(.subheadline).lineLimit(1)
-                                Text("\(counted(item.games, "game")), \(counted(item.choices, "different move"))").font(.subheadline).foregroundStyle(.secondary)
+                                Text("\(counted(item.games, "game")), \(item.choices == 1 ? "always \(item.position.san(item.usual))" : "\(item.choices) different moves")").font(.subheadline).foregroundStyle(.secondary)
                             }
                         }
                         .padding(.vertical, 4)
