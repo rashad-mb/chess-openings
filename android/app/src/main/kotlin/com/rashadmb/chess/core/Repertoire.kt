@@ -188,8 +188,13 @@ class Repertoire private constructor(val side: Side, private val moves: Map<Long
         return result
     }
 
-    /** Lines that stop early although nothing more is stored after them. */
-    fun shortLines(): List<List<Move>> = lines().filter { it.size < DEPTH && moves(it.position.key).isEmpty() }
+    /**
+     * Lines that stop early although nothing more is stored after them. White's lines end one half-move before
+     * [DEPTH], because nothing answers a last move by Black.
+     */
+    fun shortLines(): List<List<Move>> = lines().filter { line ->
+        line.size < DEPTH - 1 && line.position.let { moves(it.key).isEmpty() && it.legalMoves().isNotEmpty() }
+    }
 
     /**
      * Other move orders from the player's games that leave the repertoire and come back to it later,

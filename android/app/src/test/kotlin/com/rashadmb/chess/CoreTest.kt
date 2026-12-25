@@ -276,6 +276,15 @@ class CoreTest {
         assertFalse(Puzzle.isInstructive(move("g8f6"), 900, 0, last))
     }
 
+    @Test fun linesToMove12AreNotShort() {
+        val text = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Nb8 10. d4 Nbd7 11. Nbd2 Bb7 12. Bc2 Re8"
+        for (side in Side.entries) {
+            assertEquals(0, Repertoire(side).adding(moves(text)).shortLines().size)
+            assertEquals(1, Repertoire(side).adding(moves(text).dropLast(2)).shortLines().size)
+        }
+        assertEquals("the game is over", 0, Repertoire(Side.BLACK).adding(moves("1. f3 e5 2. g4 Qh4")).shortLines().size)
+    }
+
     @Test fun moveOrders() {
         val r = Repertoire(Side.BLACK).adding(moves("1. d4 Nf6 2. c4 e6 3. Nf3 d5"))
         val tree = GameTree(Side.BLACK, (0..1).map { game("1. d4 Nf6 2. Nf3 e6 3. c4 d5", Outcome.WIN, it, Side.BLACK) })

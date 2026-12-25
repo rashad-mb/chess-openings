@@ -108,7 +108,15 @@ tap("^Build from my games$")
 wait("^Browse and add$")
 snap("7-repertoire")
 tap("^Train$")
-wait("^All White openings$")
+wait("^All White openings$", 300)
+# Building the repertoire carries its lines on to move 12, so nothing is left to extend.
+for _ in range(60):
+    if not any("Extending" in text for text, _ in nodes()):
+        break
+    time.sleep(5)
+if any(re.search("^Extend .* to move 12", text) for text, _ in nodes()):
+    snap("failed")
+    sys.exit("Some lines still stop early.")
 snap("8-train")
 tap("^All White openings$")
 wait("^Your move$")
