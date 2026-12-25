@@ -10,6 +10,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** Stands in for lichess.org, and answers each request with a status and a text. */
 class FakeLichess(private val answer: (path: String) -> Pair<Int, String>) : AutoCloseable {
@@ -37,6 +40,8 @@ class FakeLichess(private val answer: (path: String) -> Pair<Int, String>) : Aut
     override fun close() = socket.close()
 }
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class LichessTest {
     private fun position(text: String) = parseMoves(text, 100).position
 

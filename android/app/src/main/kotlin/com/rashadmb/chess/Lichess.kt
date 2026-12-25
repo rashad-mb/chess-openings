@@ -1,5 +1,6 @@
 package com.rashadmb.chess
 
+import android.util.Log
 import com.rashadmb.chess.core.CloudEvaluation
 import com.rashadmb.chess.core.Position
 import com.rashadmb.chess.core.ScoredMove
@@ -76,10 +77,12 @@ object Lichess {
                 else -> {
                     // Too many requests, or trouble on their side: a minute, then longer and longer.
                     breaks = minOf(breaks + 1, 6)
+                    Log.i("Lichess", "Status ${connection.responseCode} after ${known.size} positions")
                     pause(60L shl (breaks - 1))
                 }
             }
-        } catch (_: IOException) {
+        } catch (e: IOException) {
+            Log.i("Lichess", "${e.javaClass.name} after ${known.size} positions")
             pause(60)
         } finally {
             connection.disconnect()

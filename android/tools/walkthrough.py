@@ -139,6 +139,7 @@ snap("5d-account")
 if found.startswith("0 "):
     sys.exit(f"Nothing came from Lichess: {found}")
 print(f"Found on Lichess: {found}")
+print(adb("logcat", "-d", "-v", "time", "-s", "Lichess").decode())
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
 
 tap("^Tree$")
