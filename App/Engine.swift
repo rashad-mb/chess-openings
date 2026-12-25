@@ -29,8 +29,8 @@ final class Engine: Sendable {
         }
     }
 
-    func best(in position: Position, count: Int) async -> [EngineMove] {
-        await search(position.fen, count: count)
+    func best(in position: Position, count: Int, carefully: Bool = false) async -> [EngineMove] {
+        await search(position.fen, depth: carefully ? Engine.careful : Engine.quick, count: count)
     }
 
     /// The next few moves after `move`, with best play from both sides.

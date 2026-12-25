@@ -22,7 +22,7 @@ struct MistakesView: View {
                     .frame(maxWidth: 200)
                 }
             }
-            .navigationDestination(for: Mistake.self) { MistakeView(mistake: $0) }
+            .navigationDestination(for: Lesson.self) { LessonView(lesson: $0) }
             .navigationDestination(for: Spot.self) { ExplorerView(side: $0.side, line: $0.line) }
         }
     }
@@ -34,9 +34,10 @@ struct MistakesView: View {
             }
             switch page {
             case .moves:
+                let learned = model.lessons.filter { $0.isLearned(model.puzzleRecords) }
                 Section {
-                    ForEach(model.mistakes) { mistake in
-                        NavigationLink(value: mistake) { MistakeRow(mistake: mistake) }
+                    ForEach(model.lessons.filter { !learned.contains($0) }) { lesson in
+                        NavigationLink(value: lesson) { LessonRow(lesson: lesson, isLearned: false) }
                     }
                 } header: {
                     if model.unchecked > 0 {
@@ -44,8 +45,15 @@ struct MistakesView: View {
                             ProgressView()
                             Text("Checking \(counted(model.unchecked, "more move"))")
                         }
-                    } else if !model.mistakes.isEmpty {
+                    } else if learned.count < model.lessons.count {
                         Text("Costliest first, from \(counted(model.gameCount, "game"))")
+                    }
+                }
+                if !learned.isEmpty {
+                    Section("Practised, and not repeated since") {
+                        ForEach(learned) { lesson in
+                            NavigationLink(value: lesson) { LessonRow(lesson: lesson, isLearned: true) }
+                        }
                     }
                 }
             case .openings:
@@ -59,7 +67,7 @@ struct MistakesView: View {
             }
         }
         .overlay {
-            if page == .moves, model.mistakes.isEmpty, model.unchecked == 0 {
+            if page == .moves, model.lessons.isEmpty, model.unchecked == 0 {
                 ContentUnavailableView("No repeated mistakes", systemImage: "checkmark.circle", description: Text("Nothing in these games stands out."))
             } else if page == .openings, model.weakOpenings.isEmpty {
                 ContentUnavailableView("No weak openings", systemImage: "checkmark.circle", description: Text("You score 50% or better in every opening you play often."))
@@ -86,12 +94,12 @@ private struct OpeningRow: View {
     }
 }
 
-private struct MistakeRow: View {
-    @Environment(AppModel.self) private var model
-    let mistake: Mistake
+private struct LessonRow: View {
+    let lesson: Lesson
+    let isLearned: Bool
 
     var body: some View {
-        let habit = mistake.habit
+        let habit = lesson.main.habit
         HStack(spacing: 14) {
             BoardView(position: habit.position, side: habit.side, arrows: [Arrow(move: habit.move, color: .loss)])
                 .frame(width: 84)
@@ -99,10 +107,11 @@ private struct MistakeRow: View {
                 HStack(spacing: 6) {
                     Text(habit.position.san(habit.move)).foregroundStyle(Color.loss)
                     Image(systemName: "arrow.right").font(.caption).foregroundStyle(.secondary)
-                    Text(habit.position.san(mistake.better)).foregroundStyle(Color.win)
+                    Text(habit.position.san(lesson.main.better)).foregroundStyle(Color.win)
+                    if isLearned { Image(systemName: "checkmark.seal.fill").foregroundStyle(.tint) }
                 }
                 .font(.headline)
-                Text(model.book.name(of: habit.path)?.name ?? "Opening").font(.subheadline).lineLimit(2)
+                Text(lesson.opening).font(.subheadline).lineLimit(2)
                 Text(detail).font(.subheadline).foregroundStyle(.secondary)
             }
         }
@@ -110,200 +119,100 @@ private struct MistakeRow: View {
     }
 
     private var detail: String {
-        let tally = mistake.habit.tally
+        let tally = lesson.tally
         let times = tally.total == 1 ? "Once" : "\(tally.total) times"
-        switch mistake.reason {
-        case .badMove: return "\(times), scoring \(tally.percent)"
-        case .leftRepertoire: return "\(times), left your repertoire"
-        }
+        let places = lesson.mistakes.count == 1 ? "" : " in \(lesson.mistakes.count) positions"
+        return "\(times)\(places), scoring \(tally.percent)"
     }
 }
 
-struct MistakeView: View {
-    private enum Page: Hashable { case overview, played, better }
-
+/// One repeated mistake: why it is wrong, and practice in every position where it happened.
+struct LessonView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    let mistake: Mistake
-    @State private var isTraining = false
-    @State private var page = Page.overview
-    /// How many moves of the shown continuation are on the board.
-    @State private var step = 0
-    @State private var played: Continuation?
-    @State private var better: Continuation?
-    @State private var player: Task<Void, Never>?
+    let lesson: Lesson
+    /// Which of the lesson's positions is shown.
+    @State private var index = 0
+    @State private var session: PuzzleSession?
+    @State private var explored: Spot?
 
     var body: some View {
-        let habit = mistake.habit
+        let mistake = lesson.mistakes[index], habit = mistake.habit
         let playedName = habit.position.san(habit.move), betterName = habit.position.san(mistake.better)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Picker("Show", selection: $page) {
-                    Text("Compare").tag(Page.overview)
-                    Text("After \(playedName)").tag(Page.played)
-                    Text("After \(betterName)").tag(Page.better)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Play \(betterName), not \(playedName)").font(.title2.bold())
+                    Text("\(counted(habit.tally.total, "game")), scoring \(habit.tally.percent)").foregroundStyle(.secondary)
                 }
-                .pickerStyle(.segmented)
-                board
-                if page == .overview {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Play \(betterName), not \(playedName)").font(.title2.bold())
-                        Text(explanation(betterName)).foregroundStyle(.secondary)
-                        MoveText(start: .start, ply: 0, moves: habit.path).padding(.top, 4)
-                    }
-                } else {
-                    continuation
-                }
-                Button {
-                    model.add(habit.path + [mistake.better], to: habit.side)
-                    isTraining = true
-                } label: {
-                    Text("Practise \(betterName)").frame(maxWidth: .infinity).padding(.vertical, 6)
-                }
-                .prominent()
-                HStack {
-                    NavigationLink(value: Spot(side: habit.side, line: habit.path)) {
-                        Text("Open in tree").frame(maxWidth: .infinity).padding(.vertical, 4)
-                    }
-                    Button {
-                        model.add(habit.path + [habit.move], to: habit.side)
-                        dismiss()
-                    } label: {
-                        Text("Keep \(playedName)").frame(maxWidth: .infinity).padding(.vertical, 4)
-                    }
-                }
-                .buttonStyle(.glass)
-                games
+                if lesson.mistakes.count > 1 { pager }
+                CompareView(position: habit.position, path: habit.path, played: habit.move, better: mistake.better, note: model.playableNote(habit.move, better: mistake.better, in: habit.position))
+                    .id(mistake.id)
+                games(habit)
             }
             .padding()
         }
-        .navigationTitle(model.book.name(of: habit.path)?.family ?? "Mistake")
+        .safeAreaInset(edge: .bottom) {
+            Button { session = PuzzleSession(model: model, lesson: lesson) } label: {
+                Text(lesson.mistakes.count == 1 ? "Practise this position" : "Practise all \(lesson.mistakes.count) positions")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+            }
+            .prominent()
+            .padding(.horizontal)
+            .padding(.bottom, 8)
+        }
+        .navigationTitle(lesson.opening)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
-        .task {
-            if played == nil { played = await model.follow(habit.move, in: habit.position) }
-            if better == nil { better = await model.follow(mistake.better, in: habit.position) }
-        }
-        .onChange(of: page) { play() }
-        .onChange(of: shown) { play() }
-        .onDisappear { player?.cancel() }
-        .fullScreenCover(isPresented: $isTraining) {
-            TrainingView(session: TrainingSession(model: model, side: habit.side, lines: [habit.path + [mistake.better]]))
-        }
-    }
-
-    // MARK: Continuations
-
-    private var shown: Continuation? {
-        switch page {
-        case .overview: nil
-        case .played: played
-        case .better: better
-        }
-    }
-
-    @ViewBuilder
-    private var board: some View {
-        let habit = mistake.habit
-        if let shown {
-            BoardView(position: shown.position(after: step), side: habit.side, lastMove: step > 0 ? shown.moves[step - 1] : habit.path.last)
-        } else {
-            BoardView(
-                position: habit.position, side: habit.side, lastMove: habit.path.last,
-                arrows: page == .overview ? [Arrow(move: habit.move, color: .loss), Arrow(move: mistake.better, color: .win)] : [])
-        }
-    }
-
-    @ViewBuilder
-    private var continuation: some View {
-        if let shown {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    GlassEffectContainer {
-                        HStack(spacing: 4) {
-                            Button("Back", systemImage: "chevron.left") { go(to: step - 1) }.disabled(step == 0)
-                            Button("Forward", systemImage: "chevron.right") { go(to: step + 1) }.disabled(step == shown.moves.count)
-                            Button("Play again", systemImage: "arrow.counterclockwise") { play() }
-                        }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.glass)
-                    }
-                    Spacer()
-                    if step > 0 {
-                        Text(shown.position(after: step - 1).san(shown.moves[step - 1])).font(.title3.bold())
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu("More", systemImage: "ellipsis") {
+                    Button("Open in tree", systemImage: "arrow.triangle.branch") { explored = Spot(side: habit.side, line: habit.path) }
+                    Button("Add \(betterName) to repertoire", systemImage: "bookmark") { model.add(habit.path + [mistake.better], to: habit.side) }
+                    Button("Keep playing \(playedName)", systemImage: "hand.thumbsup") {
+                        for item in lesson.mistakes { model.add(item.habit.path + [item.habit.move], to: item.habit.side) }
+                        dismiss()
                     }
                 }
-                Text(verdict).font(.headline)
-                MoveText(start: shown.start, ply: mistake.habit.path.count, moves: shown.moves, current: step - 1)
-            }
-        } else {
-            HStack(spacing: 10) {
-                ProgressView()
-                Text("Working out the next moves").foregroundStyle(.secondary)
             }
         }
+        .navigationDestination(item: $explored) { ExplorerView(side: $0.side, line: $0.line) }
+        .fullScreenCover(item: $session) { PuzzleView(session: $0) }
     }
 
-    /// What the continuation leads to, in words.
-    private var verdict: String {
-        guard page == .played else { return "This is how the game goes on after the better move." }
-        guard let played, let better else { return "This is how you get punished." }
-        return played.drawback(comparedWith: better) ?? "\(mistake.habit.side.other.name) gets the better position."
-    }
-
-    private func go(to target: Int) {
-        player?.cancel()
-        step = target
-    }
-
-    /// Plays the continuation from the start, slowly enough to follow.
-    private func play() {
-        player?.cancel()
-        step = 0
-        guard let count = shown?.moves.count else { return }
-        player = Task {
-            while step < count {
-                try? await Task.sleep(for: .milliseconds(step == 0 ? 500 : 1100))
-                if Task.isCancelled { return }
-                step += 1
-            }
+    private var pager: some View {
+        HStack {
+            Button("Previous", systemImage: "chevron.left") { index -= 1 }.disabled(index == 0)
+            Text("Position \(index + 1) of \(lesson.mistakes.count)").font(.subheadline).monospacedDigit()
+            Button("Next", systemImage: "chevron.right") { index += 1 }.disabled(index == lesson.mistakes.count - 1)
         }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.glass)
     }
 
-    private func explanation(_ better: String) -> String {
-        let habit = mistake.habit
-        let times = habit.tally.total == 1 ? "once" : "\(habit.tally.total) times"
-        let result = "You played it \(times) and scored \(habit.tally.percent)."
-        switch mistake.reason {
-        case .badMove(let verdict):
-            let side = habit.side
-            return "\(result) The engine gives \(evaluation(verdict.playedScore, mover: side)), against \(evaluation(verdict.bestScore, mover: side)) after \(better)."
-        case .leftRepertoire:
-            return "\(result) Your repertoire has \(better) here."
-        }
-    }
-
-    private var games: some View {
-        let all = model.tree(mistake.habit.side).games
-        let recent = mistake.habit.games.suffix(10).reversed().filter(all.indices.contains)
-        return VStack(alignment: .leading, spacing: 0) {
-            Text("Latest games").font(.headline).padding(.top, 8)
-            ForEach(recent, id: \.self) { index in
-                let game = all[index]
-                if let url = URL(string: game.url) {
-                    Link(destination: url) {
-                        HStack {
-                            Text(game.outcome == .win ? "Won" : game.outcome == .loss ? "Lost" : "Drew")
-                                .foregroundStyle(game.outcome == .win ? Color.win : game.outcome == .loss ? Color.loss : Color.secondary)
-                                .frame(width: 48, alignment: .leading)
-                            Text(game.opponent).foregroundStyle(Color.primary).lineLimit(1)
-                            Spacer()
-                            Text(game.date, format: .dateTime.day().month().year()).foregroundStyle(Color.secondary)
+    private func games(_ habit: Habit) -> some View {
+        let all = model.tree(habit.side).games
+        let recent = habit.games.suffix(10).reversed().filter(all.indices.contains)
+        return DisclosureGroup("Your games") {
+            VStack(spacing: 0) {
+                ForEach(recent, id: \.self) { index in
+                    let game = all[index]
+                    if let url = URL(string: game.url) {
+                        Link(destination: url) {
+                            HStack {
+                                Text(game.outcome == .win ? "Won" : game.outcome == .loss ? "Lost" : "Drew")
+                                    .foregroundStyle(game.outcome == .win ? Color.win : game.outcome == .loss ? Color.loss : Color.secondary)
+                                    .frame(width: 48, alignment: .leading)
+                                Text(game.opponent).foregroundStyle(Color.primary).lineLimit(1)
+                                Spacer()
+                                Text(game.date, format: .dateTime.day().month().year()).foregroundStyle(Color.secondary)
+                            }
+                            .font(.subheadline)
+                            .frame(minHeight: 44)
                         }
-                        .font(.subheadline)
-                        .frame(minHeight: 44)
+                        Divider()
                     }
-                    Divider()
                 }
             }
         }

@@ -51,6 +51,7 @@ struct RepertoireView: View {
                     LabeledContent(counted(repertoire.count, "move"), value: "Browse and add")
                 }
             }
+            ExtendSection(side: side)
             if !gaps.isEmpty {
                 Section("Replies you have no answer to") {
                     ForEach(gaps.prefix(8)) { gap in
@@ -70,7 +71,8 @@ struct RepertoireView: View {
                             LineRow(
                                 line: line, side: side, title: variation(line, of: opening),
                                 subtitle: "Up to \(LineRow.lastMove(line))",
-                                detail: "\(counted(model.repertoire(side).answers(in: line).count, "move")) to know")
+                                detail: line.count < Repertoire.depth - 1 && !repertoire.answers(at: line.position.key).isEmpty
+                                    ? "Then joins another line" : "\(counted(repertoire.answers(in: line).count, "move")) to know")
                         }
                     }
                 }

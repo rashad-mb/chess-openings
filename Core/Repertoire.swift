@@ -41,6 +41,9 @@ struct RepertoireMove: Codable, Hashable, Sendable {
 
 /// One color's repertoire: a graph of positions, stored as a flat list of moves.
 struct Repertoire: Codable, Sendable {
+    /// Lines are built up to move 12.
+    static let depth = 24
+
     let side: Side
     private var moves: [UInt64: [RepertoireMove]] = [:]
 
@@ -84,10 +87,11 @@ struct Repertoire: Codable, Sendable {
 
     // MARK: Editing
 
-    /// Adds every move of a line from the starting position. A last move by the opponent is left out, since nothing answers it.
+    /// Adds every move of a line from the starting position. A last move by the opponent is left out, unless the
+    /// repertoire already goes on from there.
     mutating func add(_ line: [Move]) {
         var line = line
-        if line.position.turn == side, !line.isEmpty { line.removeLast() }
+        if !line.isEmpty, line.position.turn == side, answers(at: line.position.key).isEmpty { line.removeLast() }
         var position = Position.start
         for move in line {
             if !contains(move, at: position.key) {
@@ -176,7 +180,7 @@ struct Repertoire: Codable, Sendable {
         while !queue.isEmpty {
             let (position, path) = queue.removeFirst()
             let key = position.key
-            guard path.count < 16, seen.insert(key).inserted, let node = tree[key] else { continue }
+            guard path.count < Repertoire.depth, seen.insert(key).inserted, let node = tree[key] else { continue }
             let branches = node.branches.filter { $0.tally.total >= minimum }
             if position.turn != side {
                 queue += branches.map { (position.after($0.move), path + [$0.move]) }
@@ -194,6 +198,45 @@ struct Repertoire: Codable, Sendable {
         }
     }
 
+    /// Lines that stop early although nothing more is stored after them. White's full lines are one shorter,
+    /// because they end with White's own move.
+    func shortLines() -> [[Move]] {
+        lines().filter { $0.count < Repertoire.depth - 1 && moves(at: $0.position.key).isEmpty }
+    }
+
+    /// Other move orders from the player's games that leave the repertoire and come back to it later,
+    /// most common first. Moves in `bad` don't count.
+    func moveOrders(in tree: GameTree, bad: Set<String>, minimum: Int = 2) -> [[Move]] {
+        let known = Set(walk().map(\.key))
+        var count: [[Move]: Int] = [:]
+        for game in tree.games {
+            var position = Position.start
+            var inside = true
+            for (ply, move) in game.moves.prefix(Repertoire.depth).enumerated() {
+                let next = position.after(move)
+                let key = position.key, nextKey = next.key
+                if inside {
+                    if !contains(move, at: key) {
+                        // Only the opponent's order is interesting; the player's own detours are mistakes.
+                        if position.turn == side { break }
+                        inside = known.contains(nextKey)
+                        if inside { count[Array(game.moves.prefix(ply + 1)), default: 0] += 1 }
+                    }
+                } else {
+                    if position.turn == side, bad.contains("\(position.epd)|\(move.uci)") { break }
+                    if known.contains(nextKey) {
+                        count[Array(game.moves.prefix(ply + 1)), default: 0] += 1
+                        inside = true
+                    }
+                }
+                position = next
+            }
+        }
+        return count.filter { $0.value >= minimum }
+            .sorted { ($0.value, $1.key.count) > ($1.value, $0.key.count) }
+            .map(\.key)
+    }
+
     // MARK: Training
 
     /// The player's own moves in a line.
@@ -205,13 +248,11 @@ struct Repertoire: Codable, Sendable {
         }
     }
 
-    /// The line with the most moves to ask that the player doesn't know yet, or nil when all of them are `done`.
-    func nextLine(of lines: [[Move]], done: Set<String>) -> [Move]? {
+    /// The unfinished line with the most moves the player doesn't know yet, or nil when all are finished.
+    func nextLine(of lines: [[Move]], finished: Set<[Move]>) -> [Move]? {
         var best: (line: [Move], score: Int)?
-        for line in lines {
-            let open = answers(in: line).filter { !done.contains($0.id) }
-            guard !open.isEmpty else { continue }
-            let score = open.filter { !$0.card!.isKnown }.count
+        for line in lines where !finished.contains(line) {
+            let score = answers(in: line).filter { !$0.card!.isKnown }.count
             if score > best?.score ?? -1 { best = (line, score) }
         }
         return best?.line

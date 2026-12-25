@@ -12,10 +12,6 @@ extension Color {
     static let loss = Color(red: 0.94, green: 0.42, blue: 0.39)
 }
 
-extension Side {
-    var name: String { self == .white ? "White" : "Black" }
-}
-
 /// "1 move", "2 moves"
 func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
 

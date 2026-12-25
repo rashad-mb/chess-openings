@@ -42,9 +42,7 @@ struct SignInView: View {
     var body: some View {
         VStack(spacing: 20) {
             Spacer()
-            Image("wN").resizable().scaledToFit().frame(width: 96)
-                .padding(16)
-                .background(Color.darkSquare, in: .rect(cornerRadius: 28))
+            Image("logo").resizable().scaledToFit().frame(width: 128).clipShape(.rect(cornerRadius: 28))
             Text("What's your chess.com username?").font(.title2.bold()).multilineTextAlignment(.center)
             TextField("Username", text: $name)
                 .textInputAutocapitalization(.never)
