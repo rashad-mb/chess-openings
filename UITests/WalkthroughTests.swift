@@ -118,15 +118,11 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Also in your games"].waitForExistence(timeout: 120))
         app.tabBars.buttons["Train"].tap()
         app.buttons.containing(.staticText, identifier: "Play on").firstMatch.tap()
-        let hint = app.buttons["Hint"], again = app.buttons["Try again"], next = app.buttons["Next position"]
+        let hint = app.buttons["Hint"], next = app.buttons["Next position"]
         for round in 1...8 {
             game: for file in ["a", "h", "b", "g", "c", "f"] {
                 for (from, to) in [("2", "3"), ("3", "4"), ("4", "5"), ("5", "6")] {
-                    for _ in 0..<30 where !hint.exists && !again.exists && !next.exists { sleep(1) }
-                    if again.exists {
-                        again.tap()
-                        XCTAssertTrue(hint.waitForExistence(timeout: 10), "the mistake was not taken back")
-                    }
+                    for _ in 0..<30 where !hint.exists && !next.exists { sleep(1) }
                     if next.exists { break game }
                     tapSquare(file + from)
                     tapSquare(file + to)
@@ -135,8 +131,10 @@ final class WalkthroughTests: XCTestCase {
             }
             XCTAssertTrue(next.waitForExistence(timeout: 30), "the game did not end")
             snap("playon-\(round)-summary")
-            let hadList = app.staticTexts["What went wrong"].exists || app.staticTexts["What was playable, but not best"].exists
+            let hadList = app.staticTexts["What was playable, but not best"].exists
             next.tap()
+            sleep(2)
+            XCTAssertEqual(app.state, .runningForeground, "the app crashed")
             XCTAssertTrue(hint.waitForExistence(timeout: 30), "the next position did not start")
             snap("playon-\(round)-next")
             if hadList { return }

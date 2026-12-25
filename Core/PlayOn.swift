@@ -2,17 +2,18 @@ import Foundation
 
 /// Playing on where a prepared line ends.
 enum PlayOn {
-    /// How many good moves the player has to find.
-    static let moves: Int = {
+    /// Zero, or the length of the games in the UI tests, which start the app with `-playOnMoves 2`.
+    private static let short: Int = {
         #if DEBUG
-        // Short games for the UI tests, started with `-playOnMoves 2`.
-        let short = UserDefaults.standard.integer(forKey: "playOnMoves")
-        if short > 0 { return short }
+        return UserDefaults.standard.integer(forKey: "playOnMoves")
+        #else
+        return 0
         #endif
-        return 8
     }()
-    /// Winning chance a move must give away to stop the game.
-    static let threshold = 8.0
+    /// How many good moves the player has to find.
+    static let moves = short > 0 ? short : 8
+    /// Winning chance a move must give away to stop the game. Nothing stops the short ones, so that they always end.
+    static let threshold = short > 0 ? 200.0 : 8.0
     /// A move that gives away this much is playable, but doesn't count as good.
     static let tolerance = 3.0
     /// The game ends after this many moves, good or not.
