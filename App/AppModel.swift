@@ -94,8 +94,9 @@ final class AppModel {
         range = GameRange(rawValue: defaults.string(forKey: "range") ?? "") ?? .year
         timeClass = defaults.string(forKey: "timeClass")
         tab = AppTab(rawValue: defaults.string(forKey: "tab") ?? "") ?? .mistakes
-        archive = Store.load("games") ?? GameArchive()
-        archive.upgrade()
+        var games: GameArchive = Store.load("games") ?? GameArchive()
+        games.upgrade()
+        archive = games
         verdicts = Store.load("verdicts") ?? [:]
         foundPuzzles = Store.load("puzzles") ?? []
         puzzleRecords = Store.load("puzzle-records") ?? [:]
