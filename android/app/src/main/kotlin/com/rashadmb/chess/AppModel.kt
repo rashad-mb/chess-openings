@@ -16,9 +16,13 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.rashadmb.chess.core.Candidate
 import com.rashadmb.chess.core.Continuation
+import com.rashadmb.chess.core.Game
+import com.rashadmb.chess.core.GameReview
 import com.rashadmb.chess.core.GameTree
 import com.rashadmb.chess.core.Habit
+import com.rashadmb.chess.core.Hesitation
 import com.rashadmb.chess.core.Lesson
+import com.rashadmb.chess.core.MissedChance
 import com.rashadmb.chess.core.Mistake
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.OpeningBook
@@ -27,10 +31,14 @@ import com.rashadmb.chess.core.Position
 import com.rashadmb.chess.core.Puzzle
 import com.rashadmb.chess.core.PuzzleRecord
 import com.rashadmb.chess.core.Repertoire
+import com.rashadmb.chess.core.ScoredMove
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.Verdict
+import com.rashadmb.chess.core.familiarLines
 import com.rashadmb.chess.core.habits
+import com.rashadmb.chess.core.hesitations
 import com.rashadmb.chess.core.mistakes
+import com.rashadmb.chess.core.ownMoves
 import com.rashadmb.chess.core.position
 import com.rashadmb.chess.core.puzzleCandidates
 import com.rashadmb.chess.core.weakOpenings
@@ -110,6 +118,18 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var weakOpenings by mutableStateOf(emptyList<OpeningResult>())
         private set
 
+    /** The latest games, as far as they have been looked at. */
+    var reviews by mutableStateOf(emptyList<GameReview>())
+        private set
+    var chances by mutableStateOf(emptyList<MissedChance>())
+        private set
+    var hesitations by mutableStateOf(emptyList<Hesitation>())
+        private set
+
+    /** Latest games still waiting for the engine. */
+    var unreviewed by mutableIntStateOf(0)
+        private set
+
     /** Moves still waiting for the engine. */
     var unchecked by mutableIntStateOf(0)
         private set
@@ -124,8 +144,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var book by mutableStateOf(OpeningBook(""))
         private set
     private var habits: Map<Side, List<Habit>> = emptyMap()
+
+    /** Verdict keys of the player's own moves, for each game. */
+    private var steps: Map<String, List<String>> = emptyMap()
     private var verdicts by mutableStateOf(emptyMap<String, Verdict>())
-    private val suggestions = HashMap<String, List<EngineMove>>()
+    private val suggestions = HashMap<String, List<ScoredMove>>()
     private val continuations = HashMap<String, Continuation>()
 
     /** Positions that were already looked at for puzzles. */
@@ -157,7 +180,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 val book = OpeningBook(app.assets.open("openings.tsv").bufferedReader().use { it.readText() })
             }
         }
-        archive = saved.archive ?: archive
+        archive = saved.archive?.upgraded() ?: archive
         verdicts = saved.verdicts ?: verdicts
         foundPuzzles = saved.puzzles ?: foundPuzzles
         puzzleRecords = saved.records ?: puzzleRecords
@@ -273,22 +296,33 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val book = book
         refreshJob = viewModelScope.launch {
             val weak = ArrayList<OpeningResult>()
+            val slow = ArrayList<Hesitation>()
+            val keys = HashMap<String, List<String>>()
             val found = withContext(Dispatchers.Default) {
                 val shown = archive.games.filter { it.date >= start && (timeClass == null || it.timeClass == timeClass) }
+                for (game in shown) keys[game.url] = game.ownMoves.map { it.id }
                 Side.entries.associateWith { side ->
                     val tree = GameTree(side, shown)
                     // With few games, a single occurrence is all there is to go on.
                     val isSmall = tree.games.size < 30
                     weak += tree.weakOpenings(book, if (isSmall) 2 else 5)
+                    slow += tree.hesitations(if (isSmall) 2 else 3).take(15)
                     tree to tree.habits(if (isSmall) 1 else 2).take(300)
                 }
             }
             trees = found.mapValues { it.value.first }
             habits = found.mapValues { it.value.second }
             weakOpenings = weak.sortedByDescending { it.pointsLost }
+            hesitations = slow
+            steps = keys
             isReady = true
             updateMistakes()
+            updateReviews()
+            unchecked = uncheckedHabits.size
+            // The first check of all moves takes long, so a few games come before it.
+            reviewGames(5)
             checkHabits()
+            reviewGames(REVIEWED_GAMES)
             findPuzzles()
         }
     }
@@ -298,9 +332,46 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         lessons = Lesson.group(mistakes, book, trees)
     }
 
+    // Latest games
+
+    private fun latestGames(count: Int): List<Game> =
+        trees.values.flatMap { it.games.takeLast(count) }.sortedByDescending { it.date }.take(count)
+
+    private fun updateReviews() {
+        val latest = latestGames(REVIEWED_GAMES)
+        reviews = latest.mapNotNull { GameReview.of(it, book, verdicts) }
+        unreviewed = latest.size - reviews.size
+        chances = MissedChance.find(trees.values.flatMap { it.games }, steps, verdicts)
+    }
+
+    /** Judges every move of the latest games up to the first that really hurt. */
+    private suspend fun reviewGames(count: Int) {
+        for (game in latestGames(count)) {
+            if (GameReview.of(game, book, verdicts) != null) continue
+            val found = HashMap<String, Verdict>()
+            try {
+                for (item in game.ownMoves) {
+                    val verdict = verdicts[item.id] ?: run {
+                        letScreensGoFirst()
+                        inBackground { Engine.judge(item.move, item.position)?.also { found[item.id] = it } }
+                    }
+                    if (verdict == null || GameReview.isSlip(item.move, verdict)) break
+                }
+            } finally {
+                // Also when newer games interrupt this.
+                verdicts = verdicts + found
+                store.save("verdicts", verdictMap, verdicts)
+            }
+            updateReviews()
+        }
+        updateReviews()
+    }
+
+    private val uncheckedHabits get() = habits.values.flatten().filter { it.id !in verdicts }
+
     /** Asks the engine about the most played moves first. */
     private suspend fun checkHabits() {
-        val waiting = habits.values.flatten().filter { it.id !in verdicts }.sortedByDescending { it.tally.total }
+        val waiting = uncheckedHabits.sortedByDescending { it.tally.total }
         unchecked = waiting.size
         // In groups, because every change redraws the screens.
         for ((index, group) in waiting.chunked(10).withIndex()) {
@@ -420,23 +491,25 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The engine's favourite moves, for browsing. */
-    suspend fun suggest(position: Position): List<EngineMove> =
+    suspend fun suggest(position: Position): List<ScoredMove> =
         suggestions[position.epd] ?: askEngine { Engine.best(position, 3) }
             .also { if (it.isNotEmpty()) suggestions[position.epd] = it }
 
     /** What happens after a move with best play from both sides. */
     suspend fun follow(move: Move, position: Position): Continuation {
-        val key = "${position.epd}|${move.uci}"
+        val key = Verdict.id(move, position)
         return continuations[key] ?: askEngine { Engine.follow(move, position) }.also { continuations[key] = it }
     }
 
     /** Winning chance that a move gives away, in percentage points. */
-    suspend fun cost(move: Move, position: Position): Double =
-        (verdicts["${position.epd}|${move.uci}"] ?: askEngine { Engine.judge(move, position) })?.cost ?: 0.0
+    suspend fun cost(move: Move, position: Position): Double = verdict(move, position)?.cost ?: 0.0
+
+    suspend fun verdict(move: Move, position: Position): Verdict? =
+        verdicts[Verdict.id(move, position)] ?: askEngine { Engine.judge(move, position) }
 
     /** Whether the engine has nothing serious against a move that isn't in the repertoire. */
     private fun isPlayable(move: Move, position: Position) =
-        (verdicts["${position.epd}|${move.uci}"]?.cost ?: 0.0) < Mistake.THRESHOLD
+        (verdicts[Verdict.id(move, position)]?.cost ?: 0.0) < Mistake.THRESHOLD
 
     /** Said instead of an explanation when a move only differs from the repertoire. */
     fun playableNote(move: Move, better: Move, position: Position): String? {
@@ -445,7 +518,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** What the engine said about a move while looking for mistakes. */
-    fun score(move: Move, position: Position): Int? = verdicts["${position.epd}|${move.uci}"]?.playedScore
+    fun score(move: Move, position: Position): Int? = verdicts[Verdict.id(move, position)]?.playedScore
 
     // Repertoire
 
@@ -508,7 +581,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             // It has come back to a position with an answer.
             if (position.turn == side && repertoire(side).answers(position.key).isNotEmpty()) break
             val played = tree[position.key]?.branches?.firstOrNull()
-                ?.takeIf { it.tally.total >= 2 && "${position.epd}|${it.move.uci}" !in bad }?.move
+                ?.takeIf { it.tally.total >= 2 && Verdict.id(it.move, position) !in bad }?.move
             line = line + (played ?: Engine.best(position, 1).firstOrNull()?.move ?: break)
         }
         return line
@@ -519,6 +592,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         .groupBy { book.name(it)?.family ?: "Other" }
         .map { (name, lines) -> Opening(name, lines) }
         .sortedWith(compareByDescending<Opening> { it.lines.size }.thenBy { it.name })
+
+    /** Places to play on from: where the repertoire's lines end, or where the player's games stop being familiar. */
+    fun playOnStarts(side: Side): Map<String, List<List<Move>>> = repertoire(side).lines().filter { it.size >= 6 }
+        .ifEmpty { tree(side).familiarLines() }
+        .filter { it.position.legalMoves().isNotEmpty() }
+        .groupBy { book.name(it)?.family ?: "Other" }
 
     /** The player's own moves in some lines: how many they got right last time, and how many there are. */
     fun progress(side: Side, lines: List<List<Move>>): Pair<Int, Int> {
@@ -561,6 +640,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
+        private const val REVIEWED_GAMES = 20
         private val verdictMap = MapSerializer(String.serializer(), Verdict.serializer())
         private val puzzleList = ListSerializer(Puzzle.serializer())
         private val recordMap = MapSerializer(String.serializer(), PuzzleRecord.serializer())

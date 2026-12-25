@@ -26,25 +26,37 @@ data class Month(val year: Int, val month: Int) {
 
 /** All downloaded games, and when each month was fetched, in seconds since 1970. It never changes; edits return a new one. */
 @Serializable
-class GameArchive(
-    private val months: Map<String, List<Game>> = emptyMap(),
-    private val fetched: Map<String, Long> = emptyMap(),
+class GameArchive private constructor(
+    private val months: Map<String, List<Game>>,
+    private val fetched: Map<String, Long>,
     val synced: Long? = null,
+    /** Missing in files from before games kept their thinking times. */
+    private val format: Int = 1,
 ) {
+    constructor() : this(emptyMap(), emptyMap(), format = CURRENT_FORMAT)
+
+    /** Games from an older version stay until they have been downloaded again. */
+    fun upgraded() = if (format == CURRENT_FORMAT) this else GameArchive(months, emptyMap(), null, CURRENT_FORMAT)
+
     val games: List<Game> get() = months.values.flatten()
 
     /** A month is complete once it was fetched after it ended, with a day to spare for games still being filed. */
     fun isComplete(month: Month) = (fetched[month.path] ?: 0) > month.end.epochSecond + 86_400
 
     /** Whether [games] are different from the ones already known for the month. */
-    fun isNews(month: Month, games: List<Game>) = months[month.path]?.map { it.url } != games.map { it.url }
+    fun isNews(month: Month, games: List<Game>) = months[month.path]?.map { it.url to it.thinking } != games.map { it.url to it.thinking }
 
     fun replacing(month: Month, games: List<Game>) =
-        GameArchive(months + (month.path to games), fetched + (month.path to now()), synced)
+        GameArchive(months + (month.path to games), fetched + (month.path to now()), synced, format)
 
-    fun synced() = GameArchive(months, fetched, now())
+    fun synced() = GameArchive(months, fetched, now(), format)
 
     private fun now() = Instant.now().epochSecond
+
+    companion object {
+        /** Raised when games keep more than before, so that they are downloaded again. */
+        private const val CURRENT_FORMAT = 2
+    }
 }
 
 /** Where games come from. */

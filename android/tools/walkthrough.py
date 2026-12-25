@@ -58,6 +58,14 @@ def tap_square(name):
     time.sleep(1)
 
 
+def scroll_to(pattern):
+    for _ in range(20):
+        if any(re.search(pattern, text) for text, _ in nodes()):
+            break
+        adb("shell", "input", "swipe", "500", "1500", "500", "700", "300")
+    wait(pattern, 5)
+
+
 def snap(name):
     (folder / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
 
@@ -100,6 +108,31 @@ snap("5-puzzle")
 tap("^Close$")
 tap("^Back$")
 
+# What the thinking times and the latest games say.
+scroll_to("^Where you hesitate$")
+snap("5a-findings")
+tap("^Where you hesitate$")
+tap("for move \\d+$")
+wait("^You usually think ")
+snap("5b-hesitation")
+tap("^Back$")
+tap("^Back$")
+tap("^Games$")
+tap("^(Won|Lost|Drew) against ", 600)
+wait("^Game on chess.com$")
+snap("5c-game")
+tap("^Back$")
+
+# Lichess has to know some of the positions, or its evaluations don't arrive.
+tap("^Account$")
+wait("^Found on Lichess$")
+found = next(text for text, _ in nodes() if re.search(r"^\d+ of [\d,.]+ positions?$", text))
+snap("5d-account")
+if found.startswith("0 "):
+    sys.exit(f"Nothing came from Lichess: {found}")
+print(f"Found on Lichess: {found}")
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
+
 tap("^Tree$")
 tap_square("e2")
 tap_square("e4")
@@ -131,6 +164,14 @@ snap("8-train")
 tap("^All White openings$")
 wait("^Your move$")
 snap("9-training")
+
+tap("^Close$")
+tap("^Play on$")
+wait("^(Your line ends here. What now\\?|Your move)$", 60)
+tap("^Hint$")
+time.sleep(5)
+snap("10-play-on")
+tap("^Close$")
 
 # Saved games and the repertoire survive a restart.
 adb("shell", "am", "force-stop", APP)

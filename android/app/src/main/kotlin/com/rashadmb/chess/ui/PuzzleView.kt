@@ -36,10 +36,10 @@ import com.rashadmb.chess.core.label
 import com.rashadmb.chess.core.next
 
 /**
- * Asks for the best move in positions from the player's own games. Without a [queue], puzzles go on for as long as the
- * player likes.
+ * Asks for the best move in positions from the player's own games: those in the [queue] until each was right, or
+ * without one, puzzles for as long as the player likes.
  */
-class PuzzleSession private constructor(private val model: AppModel, private val side: Side, private var queue: List<Puzzle>?) {
+class PuzzleSession(private val model: AppModel, private val side: Side, private var queue: List<Puzzle>? = null) {
     sealed interface Phase {
         data object Asking : Phase
 
@@ -62,8 +62,6 @@ class PuzzleSession private constructor(private val model: AppModel, private val
     var wrong by mutableIntStateOf(0)
         private set
     private val recent = ArrayList<String>()
-
-    constructor(model: AppModel, side: Side) : this(model, side, null)
 
     /** Practises every position of a lesson until each was right. */
     constructor(model: AppModel, lesson: Lesson) : this(model, lesson.side, lesson.mistakes.map { Puzzle(it) })
@@ -138,7 +136,11 @@ fun PuzzleView(model: AppModel, session: PuzzleSession, onClose: () -> Unit) {
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(model.book.name(puzzle.path)?.name ?: "Opening", style = MaterialTheme.typography.titleMedium)
-                    val origin = if (puzzle.mistake == null) "a typical position from your games" else "you went wrong here before"
+                    val origin = when {
+                        puzzle.isChance -> "your opponent has just made a mistake"
+                        puzzle.mistake == null -> "a typical position from your games"
+                        else -> "you went wrong here before"
+                    }
                     Text("Move ${puzzle.path.size / 2 + 1}, $origin", color = Palette.dim)
                 }
                 if (phase is PuzzleSession.Phase.Answered) Answer(model, puzzle, phase) else Question(session, puzzle, phase)

@@ -9,14 +9,26 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.rashadmb.chess.core.Game
+import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.Outcome
+import com.rashadmb.chess.core.ScoredMove
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.parseMoves
+import com.rashadmb.chess.core.position
+import com.rashadmb.chess.core.squareName
+import com.rashadmb.chess.ui.PlayOnSession
 import java.io.File
 import java.time.Duration
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneOffset
+import kotlin.random.Random
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -38,6 +50,7 @@ private object MadeUpGames : GameSource {
         Line("1. e4 e5 2. Nf3 Nc6 3. Bc4 Nd4 4. Nxe5 Qg5 5. Nxf7 Qxg2 6. Rf1 Qxe4+ 7. Be2 Nf3#", Side.WHITE, 0, 0, 5),
         Line("1. e4 c5 2. Nf3 d6 3. Bc4 Nf6 4. d3 Nc6 5. O-O g6 6. Ng5 e6", Side.WHITE, 5, 1, 9),
         Line("1. e4 c5 2. Nf3 Nc6 3. Bc4 e6 4. O-O Nf6 5. e5 d5", Side.WHITE, 3, 0, 5),
+        Line("1. e4 f6 2. d4 g5 3. Nc3 a6 4. Nf3 b6", Side.WHITE, 0, 0, 3), // misses Qh5#
         Line("1. e4 e6 2. d4 d5 3. e5 c5 4. dxc5 Bxc5 5. Nf3 Qb6 6. Be3 Bxe3", Side.WHITE, 2, 1, 7),
         Line("1. e4 d5 2. exd5 Qxd5 3. Nc3 Qa5 4. d4 Nf6 5. Nf3 Bf5", Side.WHITE, 7, 1, 2),
         Line("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 dxc6 5. Nxe5 Qd4", Side.BLACK, 6, 1, 5),
@@ -55,10 +68,13 @@ private object MadeUpGames : GameSource {
         var time = Instant.now().epochSecond - 9_000_000
         return lines.flatMap { line ->
             val outcomes = List(line.won) { Outcome.WIN } + List(line.drawn) { Outcome.DRAW } + List(line.lost) { Outcome.LOSS }
-            outcomes.map { outcome ->
-                time += 40_000
-                Game("https://www.chess.com/game/live/$time", time, "blitz", line.side, outcome, "opponent", parseMoves(line.moves, Game.PLIES))
-            }
+            outcomes.map { line to it }
+        }.shuffled(Random(1)).map { (line, outcome) ->
+            time += 40_000
+            val moves = parseMoves(line.moves, Game.PLIES)
+            // They always think for long on their fifth move.
+            val thinking = List((moves.size + 1 - line.side.ordinal) / 2) { if (it == 4) 0.11 else 0.01 }
+            Game("https://www.chess.com/game/live/$time", time, "blitz", line.side, outcome, "opponent", moves, thinking, 180.0)
         }
     }
 }
@@ -67,13 +83,17 @@ private object MadeUpGames : GameSource {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-420dpi")
 class ScreensTest {
+    private lateinit var lichess: FakeLichess
     val app = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
     val rules: RuleChain = RuleChain.outerRule(object : ExternalResource() {
         override fun before() {
             AppModel.source = MadeUpGames
+            lichess = FakeLichess { 404 to "" }
         }
+
+        override fun after() = lichess.close()
     }).around(app)
 
     private val folder = File(System.getProperty("screenshots")!!)
@@ -102,8 +122,8 @@ class ScreensTest {
         condition()
     }
 
-    private fun waitFor(matcher: SemanticsMatcher) = try {
-        waitUntil(30_000) { app.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitFor(matcher: SemanticsMatcher, milliseconds: Long = 30_000) = try {
+        waitUntil(milliseconds) { app.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
     } catch (e: ComposeTimeoutException) {
         snap("failed")
         throw AssertionError("Never saw ${matcher.description}", e)
@@ -113,6 +133,10 @@ class ScreensTest {
         waitFor(hasText(text, substring))
         app.onAllNodesWithText(text, substring).onFirst().performClick()
     }
+
+    private fun scrollTo(text: String) = app.onNode(hasScrollAction()).performScrollToNode(hasText(text))
+    private fun back() = app.onNodeWithContentDescription("Back").performClick()
+    private fun close() = app.onNodeWithContentDescription("Close").performClick()
 
     private fun tab(name: String) {
         app.onNode(hasText(name) and hasClickAction() and isSelectable()).performClick()
@@ -133,7 +157,7 @@ class ScreensTest {
         tap("Load my games")
 
         // Mistakes: 3... fxe5 in the Damiano Defense gets the king chased around.
-        waitFor(hasText("Costliest first", substring = true))
+        waitFor(hasText("Costliest first", substring = true), 120_000)
         waitFor(hasText("fxe5"))
         snap("2-mistakes")
         tap("fxe5")
@@ -174,8 +198,43 @@ class ScreensTest {
         app.onNodeWithContentDescription("Back").performClick()
         app.onNode(hasScrollAction()).performScrollToNode(hasText("Practised, and not repeated since"))
         snap("4d-practised")
-        tab("Openings")
-        snap("5-openings")
+        scrollTo("Weak openings")
+        snap("4e-findings")
+        tap("Weak openings")
+        waitFor(hasText("Below 50%", substring = true))
+        snap("5a-weak-openings")
+        back()
+
+        scrollTo("Missed chances")
+        tap("Missed chances")
+        tap("g5? Qh5#!", substring = true)
+        waitFor(hasText("Punish g5 with Qh5#"))
+        waitFor(hasText("is checkmate", substring = true))
+        snap("5c-missed-chance")
+        tap("Practise this position")
+        waitFor(hasText("your opponent has just made a mistake", substring = true))
+        close()
+        back()
+        snap("5b-missed-chances")
+        back()
+
+        scrollTo("Where you hesitate")
+        tap("Where you hesitate")
+        snap("5d-hesitations")
+        tap("20 s for move 5")
+        waitFor(hasText("You usually think 20 s here"))
+        waitFor(hasContentDescription("Board", substring = true))
+        snap("5e-hesitation")
+        back()
+        back()
+
+        tab("Games")
+        waitFor(hasText("The first move that really hurt"), 120_000)
+        snap("5f-games")
+        app.onAllNodes(hasText("against opponent", substring = true)).onFirst().performClick()
+        waitFor(hasText("Game on chess.com"))
+        snap("5g-game")
+        back()
 
         tab("Tree")
         square("e2", Side.WHITE)
@@ -209,7 +268,50 @@ class ScreensTest {
         waitFor(hasText("isn't your move here", substring = true))
         waitFor(hasText("h5 allows", substring = true) or hasText("h5 is playable", substring = true))
         snap("11-training-wrong")
-        app.onNodeWithContentDescription("Close").performClick()
+        close()
+
+        // A game that is over, like the mate in the Italian Game, is no place to play on from.
+        for (side in Side.entries) {
+            val starts = app.activity.model.playOnStarts(side).values.flatten()
+            assertTrue(starts.isNotEmpty() && starts.all { it.position.legalMoves().isNotEmpty() })
+        }
+
+        // Playing on: the worst move has to stop the game, the engine's moves lead to the end.
+        tap("Play on")
+        waitFor(hasText("Your line ends here. What now?"))
+        app.onNodeWithText("Hint").performClick()
+        snap("11a-play-on")
+        val session = app.activity.nav.playOn!!
+        assertEquals("Train still shows the color from before the training", Side.BLACK, session.side)
+        fun play(move: Move) {
+            square(squareName(move.from), Side.BLACK)
+            square(squareName(move.to), Side.BLACK)
+        }
+        fun ask() = waitUntil(60_000) { session.phase == PlayOnSession.Phase.Asking || session.phase == PlayOnSession.Phase.Finished }
+        fun ranked(count: Int): List<ScoredMove> {
+            // Without blocking the main thread, which a screen's search may need to finish.
+            val search = CoroutineScope(Dispatchers.Default).async { Engine.best(session.position, count) }
+            waitUntil(60_000) { search.isCompleted }
+            return runBlocking { search.await() }
+        }
+        play(ranked(60).last { it.move.promotion == null }.move)
+        waitFor(hasText("is a mistake", substring = true))
+        waitFor(hasText("Compared with the better move", substring = true) or hasText("allows", substring = true))
+        snap("11b-play-on-mistake")
+        tap("Try again")
+        while (session.phase != PlayOnSession.Phase.Finished) {
+            val move = ranked(1).first().move
+            val before = session.path
+            play(move)
+            if (session.path == before) {
+                snap("failed")
+                throw AssertionError("Couldn't play ${session.position.san(move)} after ${before.size} moves, ${session.phase}")
+            }
+            ask()
+        }
+        waitFor(hasText("Done, with 1 mistake on the way"))
+        snap("11c-play-on-done")
+        close()
 
         app.onNode(hasText("Mistakes") and isSelectable()).performClick()
         app.onNodeWithContentDescription("Filter").performClick()

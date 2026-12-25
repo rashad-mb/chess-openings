@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -56,21 +57,22 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private enum class MistakesPage(val label: String) { MOVES("Moves"), OPENINGS("Openings") }
+private enum class MistakesPage(val label: String) { MOVES("Moves"), GAMES("Games") }
 
 @Composable
 fun MistakesView(model: AppModel, nav: Navigator) {
     var page by rememberSaveable { mutableStateOf(MistakesPage.MOVES) }
+    // Each page keeps its own scroll position.
+    val lists = MistakesPage.entries.associateWith { rememberLazyListState() }
     Column(Modifier.fillMaxSize()) {
         MainBar(model) { Segments(MistakesPage.entries.map { it to it.label }, page) { page = it } }
         val error = model.syncError
+        val findings = Finding.entries.filter { it.count(model) > 0 }
         when {
             model.gameCount == 0 -> NoGames(model)
-            page == MistakesPage.MOVES && model.lessons.isEmpty() && model.unchecked == 0 ->
+            page == MistakesPage.MOVES && model.lessons.isEmpty() && model.unchecked == 0 && findings.isEmpty() ->
                 Empty(Icons.Outlined.CheckCircle, "No repeated mistakes", "Nothing in these games stands out.")
-            page == MistakesPage.OPENINGS && model.weakOpenings.isEmpty() ->
-                Empty(Icons.Outlined.CheckCircle, "No weak openings", "You score 50% or better in every opening you play often.")
-            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 16.dp)) {
+            else -> LazyColumn(Modifier.fillMaxSize(), lists.getValue(page), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 16.dp)) {
                 if (error != null) header(error)
                 if (page == MistakesPage.MOVES) {
                     val (learned, open) = model.lessons.partition { it.isLearned(model.puzzleRecords) }
@@ -78,15 +80,25 @@ fun MistakesView(model: AppModel, nav: Navigator) {
                         header("Checking ${counted(model.unchecked, "more move")}", busy = true)
                     } else if (open.isNotEmpty()) {
                         header("Costliest first, from ${counted(model.gameCount, "game")}")
+                    } else if (learned.isEmpty()) {
+                        header("No repeated mistakes")
                     }
                     card(open, nav::open) { LessonRow(it, isLearned = false) }
                     if (learned.isNotEmpty()) {
                         header("Practised, and not repeated since")
                         card(learned, nav::open) { LessonRow(it, isLearned = true) }
                     }
+                    if (findings.isNotEmpty()) {
+                        header("Also in your games")
+                        card(findings, { nav.open(Screen.FindingList(FindingState(model, it))) }) { FindingRow(it, it.count(model)) }
+                    }
                 } else {
-                    header("Below 50%, most points lost first")
-                    card(model.weakOpenings, { nav.open(it.side, it.path) }) { OpeningRow(it) }
+                    if (model.unreviewed > 0) {
+                        header("Checking ${counted(model.unreviewed, "more game")}", busy = true)
+                    } else {
+                        header("The first move that really hurt")
+                    }
+                    card(model.reviews, { nav.open(Screen.Review(it)) }) { ReviewRow(it) }
                 }
             }
         }
@@ -94,7 +106,7 @@ fun MistakesView(model: AppModel, nav: Navigator) {
 }
 
 @Composable
-private fun OpeningRow(opening: OpeningResult) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+fun OpeningRow(opening: OpeningResult) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         SideDot(opening.side)
         Text(

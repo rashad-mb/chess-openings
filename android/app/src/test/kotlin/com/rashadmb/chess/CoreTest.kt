@@ -297,4 +297,93 @@ class CoreTest {
         val bad = "${moves("1. d4 Nf6 2. Nf3").position.epd}|e7e6"
         assertEquals(emptyList<List<Move>>(), r.moveOrders(tree, setOf(bad)))
     }
+
+    // Reviews and playing on
+
+    /** 180 seconds, 2 seconds added per move. */
+    @Test fun thinkingTimes() {
+        val pgn = "1. e4 {[%clk 0:03:01]} 1... c5 {[%clk 0:03:02]} 2. Nf3 {[%clk 0:02:43.5]} 2... d6 {[%clk 0:03:00]}"
+        assertEquals(listOf(1.0, 19.5), thinkingTimes(pgn, Side.WHITE, 180.0, 2.0, 4))
+        assertEquals(listOf(0.0, 4.0), thinkingTimes(pgn, Side.BLACK, 180.0, 2.0, 4))
+        assertNull(thinkingTimes("1. e4 c5", Side.WHITE, 180.0, 2.0, 2))
+    }
+
+    @Test fun firstSlipAndMissedChance() {
+        // 2... g5 allows mate, and White misses it.
+        val book = OpeningBook("")
+        val game = game("1. e4 f6 2. d4 g5 3. Nc3 a6", Outcome.LOSS)
+        val ids = game.ownMoves.map { it.id }
+        assertEquals(3, ids.size)
+        val verdicts = hashMapOf(ids[0] to Verdict(move("e2e4"), 30, 30), ids[1] to Verdict(move("d2d4"), 90, 90))
+        assertNull("the third move hasn't been judged", GameReview.of(game, book, verdicts))
+        verdicts[ids[2]] = Verdict(move("d1h5"), 9999, 100)
+
+        val slip = GameReview.of(game, book, verdicts)!!.slip!!
+        assertEquals("Nc3", slip.position.san(slip.move))
+        assertEquals(4, slip.path.size)
+
+        val steps = mapOf(game.url to ids)
+        val chance = MissedChance.find(listOf(game, game("1. e4 e5", Outcome.WIN, 1)), steps, verdicts).single()
+        assertEquals("1. e4 f6 2. d4 g5", chance.path.notation)
+        assertEquals("Qh5#", chance.position.san(chance.verdict.best))
+
+        // An advantage that was there before isn't due to the opponent's last move.
+        verdicts[ids[1]] = Verdict(move("d2d4"), 9999, 9999)
+        assertEquals(emptyList<MissedChance>(), MissedChance.find(listOf(game), steps, verdicts))
+    }
+
+    @Test fun hesitations() {
+        fun timed(text: String, last: Double, day: Int) =
+            game(text, Outcome.WIN, day, Side.BLACK).copy(thinking = listOf(0.2, 0.01, last), baseTime = 180.0)
+        val tree = GameTree(Side.BLACK, listOf(
+            timed("1. d4 Nf6 2. c4 e6 3. Nc3 Bb4", 0.10, 0), timed("1. c4 Nf6 2. d4 e6 3. Nc3 d5", 0.05, 1),
+            timed("1. d4 Nf6 2. c4 e6 3. Nc3 Bb4", 0.06, 2)))
+        val found = tree.hesitations(3).single()
+        assertEquals(5, found.path.size)
+        assertEquals(0.06, found.share, 0.0)
+        assertEquals(10.8, found.seconds, 0.001)
+        assertEquals(2, found.choices)
+    }
+
+    @Test fun replies() {
+        val tree = GameTree(Side.WHITE, listOf("e5", "e5", "e5", "c5").map { game("1. e4 $it", Outcome.WIN) })
+        val played = tree[moves("1. e4").position.key]!!.branches
+        for (chance in listOf(0.0, 0.5, 0.99)) assertEquals("e7e5", PlayOn.reply(played, emptyList(), chance)?.uci)
+        val engine = listOf(ScoredMove(move("e7e5"), -20), ScoredMove(move("c7c5"), -30), ScoredMove(move("g7g5"), -200))
+        assertEquals("e7e5", PlayOn.reply(emptyList(), engine, 0.0)?.uci)
+        assertEquals("c7c5", PlayOn.reply(emptyList(), engine, 0.99)?.uci)
+        assertNull(PlayOn.reply(emptyList(), emptyList(), 0.5))
+    }
+
+    @Test fun familiarLines() {
+        val shared = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6"
+        val tree = GameTree(Side.WHITE, listOf("$shared 4. Ba4", "$shared 4. Bxc6", "1. d4").map { game(it, Outcome.WIN) })
+        assertEquals(listOf(shared), tree.familiarLines().map { it.notation })
+    }
+
+    /** The format of https://lichess.org/api/cloud-eval, with castling as the king taking its rook. */
+    @Test fun cloudEvaluation() {
+        fun read(text: String, position: Position) =
+            Json { ignoreUnknownKeys = true }.decodeFromString<CloudEvaluation>(text).moves(position)
+        val before = moves("1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 4. d3").position
+        val found = read(
+            """{"fen":"x","knodes":1,"depth":40,"pvs":[{"moves":"e8h8 e1h1 d7d6","cp":25},{"moves":"f8c5 e1g1","mate":-3}]}""",
+            moves("1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 4. d3 Bc5 5. c3").position).single() // f8c5 isn't legal here
+        assertEquals(listOf("e8g8", "e1g1", "d7d6"), found.line.map { it.uci })
+        assertEquals(-25, found.score)
+        assertEquals(9994, read("""{"depth":40,"pvs":[{"moves":"f8c5 e1h1","mate":-3}]}""", before).single().score)
+    }
+
+    @Test fun gamesFromAnOlderVersionAreDownloadedAgain() {
+        val month = Month(2020, 1)
+        val old = GameArchive().replacing(month, listOf(game("1. e4 e5", Outcome.WIN))).synced()
+        assertTrue(old.isComplete(month))
+        assertTrue(old.upgraded().isComplete(month))
+        val text = Json.encodeToString(GameArchive.serializer(), old).replace(Regex(""","format":\d+"""), "")
+        val upgraded = Json.decodeFromString(GameArchive.serializer(), text).upgraded()
+        assertFalse(upgraded.isComplete(month))
+        assertNull(upgraded.synced)
+        assertEquals(1, upgraded.games.size)
+        assertTrue(upgraded.upgraded() === upgraded)
+    }
 }

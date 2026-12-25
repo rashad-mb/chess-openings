@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.rashadmb.chess.AppModel
+import com.rashadmb.chess.Lichess
 import com.rashadmb.chess.core.Side
 import kotlinx.coroutines.launch
 
@@ -44,6 +46,7 @@ val usernameKeyboard = KeyboardOptions(KeyboardCapitalization.None, autoCorrectE
 fun AccountSheet(model: AppModel, onClose: () -> Unit) {
     var name by remember { mutableStateOf(model.username) }
     var result by remember { mutableStateOf<String?>(null) }
+    var lichess by remember { mutableStateOf<Lichess.Usage?>(null) }
     val scope = rememberCoroutineScope()
     val browser = LocalUriHandler.current
     val export = rememberLauncherForActivityResult(CreateDocument("application/json")) { uri ->
@@ -56,6 +59,7 @@ fun AccountSheet(model: AppModel, onClose: () -> Unit) {
             result = model.restore(uri)?.let { "Added ${counted(it, "new move")}." } ?: "That file isn't a repertoire from this app."
         }
     }
+    LaunchedEffect(Unit) { lichess = Lichess.usage() }
     fun load() {
         model.signIn(name)
         onClose()
@@ -73,6 +77,12 @@ fun AccountSheet(model: AppModel, onClose: () -> Unit) {
             }
             Fact("Games", "${model.archive.games.size}")
             Fact("Last sync", model.archive.synced?.let { DateUtils.getRelativeTimeSpanString(it * 1000).toString() } ?: "Never")
+            lichess?.takeIf { it.asked > 0 }?.let {
+                Fact("Found on Lichess", "${it.found} of ${counted(it.asked, "position")}")
+                Text(
+                    "Since the app was opened. Your phone works out the rest.",
+                    style = MaterialTheme.typography.bodySmall, color = Palette.dim)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PlainButton("Export repertoire", Modifier.weight(1f), Side.entries.any { !model.repertoire(it).isEmpty }) {
                     export.launch("Openings repertoire.json")
@@ -84,7 +94,7 @@ fun AccountSheet(model: AppModel, onClose: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall, color = Palette.dim)
             TextButton({ browser.openUri("https://github.com/rashad-mb/chess-openings") }) { Text("Source code and licence") }
             Text(
-                "Uses Stockfish 11 (GPL v3), pieces by Colin M.L. Burnett (GPL v2+) and opening names from lichess.org.",
+                "Uses Stockfish 11 (GPL v3), pieces by Colin M.L. Burnett (GPL v2+) and opening names and evaluations from lichess.org.",
                 style = MaterialTheme.typography.bodySmall, color = Palette.dim)
         }
     }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronLeft
@@ -44,9 +45,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rashadmb.chess.AppModel
-import com.rashadmb.chess.EngineMove
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.Position
+import com.rashadmb.chess.core.ScoredMove
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.Tally
 import com.rashadmb.chess.core.position
@@ -68,12 +69,12 @@ class ExplorerState(val side: Side, start: List<Move>) {
 }
 
 @Composable
-fun TreeView(model: AppModel) {
+fun TreeView(model: AppModel, nav: Navigator) {
     val states = remember { Side.entries.associateWith { ExplorerState(it, emptyList()) } }
     var side by remember { mutableStateOf(Side.WHITE) }
     Column {
         MainBar(model) { SidePicker(side) { side = it } }
-        Explorer(model, states.getValue(side))
+        Explorer(model, nav, states.getValue(side))
     }
 }
 
@@ -81,12 +82,12 @@ private class MoveRow(val move: Move, val tally: Tally?, val score: Int?)
 
 /** A board with the moves from the player's games, their repertoire and the engine. */
 @Composable
-fun Explorer(model: AppModel, state: ExplorerState) {
+fun Explorer(model: AppModel, nav: Navigator, state: ExplorerState) {
     val side = state.side
     val path = state.path
     val position = remember(path) { path.position }
     val repertoire = model.repertoire(side)
-    var engine by remember(position) { mutableStateOf(emptyList<EngineMove>()) }
+    var engine by remember(position) { mutableStateOf(emptyList<ScoredMove>()) }
     var removal by remember(position) { mutableStateOf<Pair<Move, Int>?>(null) }
     LaunchedEffect(position) {
         delay(200) // Skip positions that are only passed through.
@@ -114,6 +115,9 @@ fun Explorer(model: AppModel, state: ExplorerState) {
             FilledTonalIconButton({ state.ply = 0 }, enabled = state.ply > 0) { Icon(Icons.Outlined.FirstPage, "Start") }
             FilledTonalIconButton({ state.ply-- }, enabled = state.ply > 0) { Icon(Icons.Outlined.ChevronLeft, "Back one move") }
             FilledTonalIconButton({ state.ply++ }, enabled = state.ply < state.line.size) { Icon(Icons.Outlined.ChevronRight, "Forward one move") }
+            FilledTonalIconButton({ nav.playOn = PlayOnSession(model, side, mapOf("" to listOf(path))) }, enabled = state.ply > 0) {
+                Icon(Icons.Filled.PlayArrow, "Play on from here")
+            }
             Spacer(Modifier.weight(1f))
             if (!repertoire.covers(path)) ProminentButton("Add line") { model.add(path, side) }
         }

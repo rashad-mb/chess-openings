@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -173,14 +174,15 @@ private fun Filter(model: AppModel) {
 /** For a screen that covers everything else. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CloseBar(title: String, onClose: () -> Unit) = CenterAlignedTopAppBar(
+fun CloseBar(title: String, onClose: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) = CenterAlignedTopAppBar(
     title = { Text(title, style = MaterialTheme.typography.titleMedium) },
     navigationIcon = { IconButton(onClose) { Icon(Icons.Outlined.Close, "Close") } },
+    actions = actions,
     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black))
 
 /** The end of a training or puzzle session. */
 @Composable
-fun DoneView(text: String, onClose: () -> Unit) = Column(
+fun DoneView(text: String, onClose: () -> Unit, more: @Composable () -> Unit = {}) = Column(
     Modifier.fillMaxSize().padding(28.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally
 ) {
     Spacer(Modifier.weight(1f))
@@ -189,6 +191,7 @@ fun DoneView(text: String, onClose: () -> Unit) = Column(
     Text(text, color = Palette.dim, textAlign = TextAlign.Center)
     Spacer(Modifier.weight(1f))
     ProminentButton("Finish", Modifier.fillMaxWidth(), onClick = onClose)
+    more()
 }
 
 // Lists
