@@ -71,13 +71,16 @@ tap("^Username$")
 adb("shell", "input", "text", username)
 adb("shell", "input", "keyevent", "KEYCODE_ENTER")
 
-wait("Costliest first|No repeated mistakes", 1200)
+wait("Costliest first|No repeated mistakes|more move", 600)
+tap("^Filter$")
+tap("^All games$")
+wait(" times?, |^Once, ", 900)
 snap("2-mistakes")
 tap(" times?, |^Once, ")
 wait("^Play .*, not ")
 snap("3-mistake")
 tap("^After ")
-wait("Compared with|better position|checkmated|castle", 120)
+wait("Compared with the|better position|checkmated|can't castle", 120)
 time.sleep(5)
 snap("4-play-it-out")
 tap("^Back$")
@@ -90,6 +93,12 @@ time.sleep(5)
 snap("5-tree")
 
 tap("^Repertoire$")
+wait("^Build from my games$")
+# The button only works once the engine has checked every move.
+for _ in range(180):
+    if not any("Ready when" in text for text, _ in nodes()):
+        break
+    time.sleep(10)
 tap("^Build from my games$")
 wait("^Browse and add$")
 snap("6-repertoire")
