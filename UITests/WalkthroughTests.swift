@@ -266,6 +266,8 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["Account"].firstMatch.tap()
         sleep(1)
         snap("16a-lichess")
+        // The sheet opens at half height, with the backup below the fold.
+        for _ in 0..<5 where !app.buttons["Import repertoire"].exists { app.swipeUp() }
         XCTAssertTrue(app.buttons["Export repertoire"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Import repertoire"].exists)
         snap("16-account")
