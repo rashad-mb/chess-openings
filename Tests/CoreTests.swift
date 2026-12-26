@@ -342,19 +342,23 @@ final class ReviewTests: XCTestCase {
         Verdict(best: Move(uci: best)!, bestScore: bestScore, playedScore: playedScore)
     }
 
-    func testFirstSlipAndMissedChance() {
+    private func review(_ game: Game, _ verdicts: [String: Verdict]) -> GameReview? {
+        GameReview(game, book: OpeningBook(tsv: ""), verdicts: verdicts, tree: GameTree(side: .white, games: [game]), strictness: .normal)
+    }
+
+    func testWorstSlipAndMissedChance() {
         // 2... g5 allows mate, and White misses it.
         let game = GameTests.game("1. e4 f6 2. d4 g5 3. Nc3 a6", .loss)
         let ids = game.ownMoves.map(\.id)
         XCTAssertEqual(ids.count, 3)
         var verdicts = [ids[0]: verdict("e2e4", 30, 30), ids[1]: verdict("d2d4", 90, 90)]
-        XCTAssertNil(GameReview(game, book: OpeningBook(tsv: ""), verdicts: verdicts), "the third move hasn't been judged")
+        XCTAssertNil(review(game, verdicts), "the third move hasn't been judged")
         verdicts[ids[2]] = verdict("d1h5", 9999, 100)
 
-        let review = GameReview(game, book: OpeningBook(tsv: ""), verdicts: verdicts)
-        XCTAssertEqual(review?.slip?.position.san(review!.slip!.move), "Nc3")
-        XCTAssertEqual(review?.slip?.path.count, 4)
-        XCTAssertEqual(review?.whiteChance ?? 0, Verdict.winChance(100), accuracy: 0.01)
+        let found = review(game, verdicts)
+        XCTAssertEqual(found?.title, "Nc3 was the mistake")
+        XCTAssertEqual(found?.slip?.path.count, 4)
+        XCTAssertEqual(found?.whiteChance ?? 0, Verdict.winChance(100), accuracy: 0.01)
 
         let chances = MissedChance.find(in: [game, GameTests.game("1. e4 e5", .win)], steps: [game.id: ids], verdicts: verdicts)
         XCTAssertEqual(chances.count, 1)
@@ -364,6 +368,41 @@ final class ReviewTests: XCTestCase {
         // An advantage that was there before isn't due to the opponent's last move.
         verdicts[ids[1]] = verdict("d2d4", 9999, 9999)
         XCTAssertTrue(MissedChance.find(in: [game], steps: [game.id: ids], verdicts: verdicts).isEmpty)
+    }
+
+    func testStrictness() {
+        // Around an equal position, 11 centipawns are worth about 1 point.
+        let game = GameTests.game("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O Nf6", .win)
+        func levels(_ costs: [Int], isCareful: Bool = true, games: Int = 1) -> [Bool?] {
+            var verdicts: [String: Verdict] = [:]
+            for (move, cost) in zip(game.ownMoves, costs) {
+                verdicts[move.id] = Verdict(best: Move(uci: "a2a3")!, bestScore: cost / 2, playedScore: cost / 2 - cost, isCareful: isCareful)
+            }
+            let tree = GameTree(side: .white, games: (0..<games).map { GameTests.game("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O Nf6", .win, day: $0) })
+            return Strictness.allCases.map { level in
+                GameReview(game, book: OpeningBook(tsv: ""), verdicts: verdicts, tree: tree, strictness: level).map { $0.slip == nil }
+            }
+        }
+        XCTAssertEqual(levels([0, 0, 0, 120]), [false, false, false])
+        XCTAssertEqual(levels([0, 0, 0, 80]), [true, false, false])
+        XCTAssertEqual(levels([0, 0, 0, 50]), [true, true, false])
+        XCTAssertEqual(levels([35, 35, 35, 35]), [true, true, true])
+        XCTAssertEqual(levels([0, 0, 0, 50], isCareful: false), [nil, nil, nil], "needs a careful search")
+        XCTAssertEqual(levels([0, 0, 0, 80], games: 20), [true, true, true], "it works in practice")
+        XCTAssertEqual(levels([0, 0, 0, 150], games: 20), [false, false, false])
+
+        var verdicts: [String: Verdict] = [:]
+        for (move, cost) in zip(game.ownMoves, [0, 80, 120, 70]) {
+            verdicts[move.id] = Verdict(best: Move(uci: "a2a3")!, bestScore: 0, playedScore: -cost, isCareful: true)
+        }
+        XCTAssertEqual(review(game, verdicts)?.title, "Bc4 was the mistake", "the costliest, not the first")
+    }
+
+    func testVerdictsSavedByOlderVersionsStillLoad() throws {
+        let move = Move(uci: "e2e4")!.raw
+        let old = try JSONDecoder().decode(Verdict.self, from: Data(#"{"best":\#(move),"bestScore":30,"playedScore":-20}"#.utf8))
+        XCTAssertFalse(old.isSettled(from: 3))
+        XCTAssertTrue(old.isSettled(from: 6))
     }
 
     func testReplies() {

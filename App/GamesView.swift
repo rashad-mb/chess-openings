@@ -6,6 +6,7 @@ struct GamesView: View {
 
     @Environment(AppModel.self) private var model
     @State private var filter = Filter.all
+    @State private var showsStrictness = false
 
     var body: some View {
         NavigationStack {
@@ -41,13 +42,19 @@ struct GamesView: View {
             }
         }
         .safeAreaBar(edge: .top) {
-            Picker("Show", selection: $filter) {
-                ForEach(Filter.allCases, id: \.self) { Text($0.rawValue) }
+            HStack(spacing: 10) {
+                Picker("Show", selection: $filter) {
+                    ForEach(Filter.allCases, id: \.self) { Text($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+                Button("Strictness", systemImage: "slider.horizontal.3") { showsStrictness = true }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.glass)
             }
-            .pickerStyle(.segmented)
             .padding(.horizontal)
             .padding(.bottom, 8)
         }
+        .sheet(isPresented: $showsStrictness) { StrictnessView() }
         .overlay {
             if shown.isEmpty, model.unreviewed == 0 {
                 ContentUnavailableView(
@@ -58,34 +65,33 @@ struct GamesView: View {
     }
 }
 
-/// Who stands better: White's share is light. The player's color is at the bottom, like on the board.
-private struct EvaluationBar: View {
-    /// White's winning chance in percent.
-    let chance: Double
-    let side: Side
+/// Sets what counts as a clean opening. The list behind it follows at once.
+private struct StrictnessView: View {
+    @Environment(AppModel.self) private var model
 
     var body: some View {
-        let own = side == .white ? chance : 100 - chance
-        GeometryReader { space in
-            VStack(spacing: 0) {
-                color(side.other)
-                color(side).frame(height: space.size.height * min(max(own / 100, 0.02), 0.98))
+        let level = Binding { Double(model.strictness.rawValue) } set: { value in
+            // The slider also reports values that haven't changed.
+            if let new = Strictness(rawValue: Int(value.rounded())), new != model.strictness { model.strictness = new }
+        }
+        let clean = model.reviews.filter { $0.slip == nil }.count
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Strictness").font(.title2.bold())
+                Spacer()
+                Text(model.strictness.name).font(.headline).foregroundStyle(Color.brand)
+            }
+            Slider(value: level, in: 0...Double(Strictness.allCases.count - 1), step: 1) { Text("Strictness") }
+                .accessibilityValue(model.strictness.name)
+            Text(model.strictness.explanation).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !model.reviews.isEmpty {
+                Text("\(clean) of your latest \(counted(model.reviews.count, "opening")) \(clean == 1 ? "is" : "are") clean.").font(.headline)
             }
         }
-        .clipShape(.rect(cornerRadius: 3))
-        .animation(.snappy, value: chance)
-        .accessibilityElement()
-        .accessibilityLabel("White has a \(Int(chance.rounded()))% winning chance")
-    }
-
-    private func color(_ side: Side) -> Color { side == .white ? Color(white: 0.95) : Color(white: 0.35) }
-}
-
-private extension View {
-    /// Puts an evaluation bar to the left of a board, as high as the board.
-    func evaluated(_ chance: Double, side: Side, width: CGFloat) -> some View {
-        overlay(alignment: .leading) { EvaluationBar(chance: chance, side: side).frame(width: width).offset(x: -width - 5) }
-            .padding(.leading, width + 5)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(24)
+        .presentationDetents([.height(270)])
+        .presentationDragIndicator(.visible)
     }
 }
 
@@ -132,7 +138,7 @@ private struct ReviewRow: View {
     private var result: String { review.outcome == .win ? "Won" : review.outcome == .loss ? "Lost" : "Drew" }
 }
 
-/// The opening of one game, move by move, with the first move that really hurt.
+/// The opening of one game, move by move, with the move that cost the most.
 struct ReviewView: View {
     @Environment(AppModel.self) private var model
     let review: GameReview
@@ -152,7 +158,7 @@ struct ReviewView: View {
         let path = Array(review.end.prefix(ply)), repeats = model.repeats(review)
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(review.slip.map { "\($0.position.san($0.move)) was the mistake" } ?? "No serious mistake").font(.title2.bold())
+                Text(review.title).font(.title2.bold())
                 if repeats > 1 { RepeatMark(count: repeats) }
                 BoardView(position: path.position, side: review.side, lastMove: path.last, arrows: arrows)
                     .evaluated(chance, side: review.side, width: 10)

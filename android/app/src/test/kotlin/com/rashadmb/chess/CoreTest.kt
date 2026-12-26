@@ -292,20 +292,45 @@ class CoreTest {
 
     // Reviews and playing on
 
-    @Test fun firstSlipAndMissedChance() {
+    private fun review(game: Game, verdicts: Map<String, Verdict>, strictness: Strictness = Strictness.NORMAL, all: List<Game> = listOf(game)) =
+        GameReview.of(game, OpeningBook(""), verdicts, GameTree(game.side, all), strictness)
+
+    @Test fun strictness() {
+        // Around an equal position, 11 centipawns are worth about 1 point.
+        val text = "1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O Nf6"
+        val game = game(text, Outcome.WIN)
+        fun levels(costs: List<Int>, isCareful: Boolean = true, games: Int = 1): List<Boolean?> {
+            val verdicts = game.ownMoves.zip(costs).associate { (move, cost) ->
+                move.id to Verdict(move("a2a3"), cost / 2, cost / 2 - cost, isCareful)
+            }
+            val all = (0 until games).map { game(text, Outcome.WIN, it) }
+            return Strictness.entries.map { level -> review(game, verdicts, level, all)?.let { it.slip == null } }
+        }
+        assertEquals(listOf(false, false, false), levels(listOf(0, 0, 0, 120)))
+        assertEquals(listOf(true, false, false), levels(listOf(0, 0, 0, 80)))
+        assertEquals(listOf(true, true, false), levels(listOf(0, 0, 0, 50)))
+        assertEquals(listOf(true, true, true), levels(listOf(35, 35, 35, 35)))
+        assertEquals("needs a careful search", listOf(null, null, null), levels(listOf(0, 0, 0, 50), isCareful = false))
+        assertEquals("it works in practice", listOf(true, true, true), levels(listOf(0, 0, 0, 80), games = 20))
+        assertEquals(listOf(false, false, false), levels(listOf(0, 0, 0, 150), games = 20))
+
+        val verdicts = game.ownMoves.zip(listOf(0, 80, 120, 70)).associate { (move, cost) -> move.id to Verdict(move("a2a3"), 0, -cost, true) }
+        assertEquals("the costliest, not the first", "Bc4 was the mistake", review(game, verdicts)!!.title)
+    }
+
+    @Test fun worstSlipAndMissedChance() {
         // 2... g5 allows mate, and White misses it.
-        val book = OpeningBook("")
         val game = game("1. e4 f6 2. d4 g5 3. Nc3 a6", Outcome.LOSS)
         val ids = game.ownMoves.map { it.id }
         assertEquals(3, ids.size)
         val verdicts = hashMapOf(ids[0] to Verdict(move("e2e4"), 30, 30), ids[1] to Verdict(move("d2d4"), 90, 90))
-        assertNull("the third move hasn't been judged", GameReview.of(game, book, verdicts))
+        assertNull("the third move hasn't been judged", review(game, verdicts))
         verdicts[ids[2]] = Verdict(move("d1h5"), 9999, 100)
 
-        val slip = GameReview.of(game, book, verdicts)!!.slip!!
-        assertEquals("Nc3", slip.position.san(slip.move))
-        assertEquals(4, slip.path.size)
-        assertEquals(Verdict.winChance(100), GameReview.of(game, book, verdicts)!!.whiteChance, 0.01)
+        val found = review(game, verdicts)!!
+        assertEquals("Nc3 was the mistake", found.title)
+        assertEquals(4, found.slip!!.path.size)
+        assertEquals(Verdict.winChance(100), found.whiteChance, 0.01)
 
         val steps = mapOf(game.url to ids)
         val chance = MissedChance.find(listOf(game, game("1. e4 e5", Outcome.WIN, 1)), steps, verdicts).single()

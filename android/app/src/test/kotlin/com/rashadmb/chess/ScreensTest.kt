@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.os.Looper
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -12,6 +13,8 @@ import com.rashadmb.chess.core.Game
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.Outcome
 import com.rashadmb.chess.core.PlayOn
+import com.rashadmb.chess.core.Position
+import com.rashadmb.chess.core.Puzzle
 import com.rashadmb.chess.core.ScoredMove
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.parseMoves
@@ -166,6 +169,13 @@ class ScreensTest {
         app.waitForIdle()
     }
 
+    /** Without blocking the main thread, which a screen's search may need to finish. */
+    private fun ranked(position: Position, count: Int): List<ScoredMove> {
+        val search = CoroutineScope(Dispatchers.Default).async { Engine.best(position, count) }
+        waitUntil(60_000) { search.isCompleted }
+        return runBlocking { search.await() }
+    }
+
     @Test fun walkthrough() {
         snap("1-sign-in")
         app.onNode(hasSetTextAction()).performTextInput("someone")
@@ -201,24 +211,38 @@ class ScreensTest {
         snap("5b-fix")
         square("f6", Side.BLACK)
         square("e5", Side.BLACK)
-        waitFor(hasText("fxe5 isn't it", substring = true))
-        waitFor(hasText("fxe5 allows", substring = true))
+        waitFor(hasText("fxe5 isn't it"))
         snap("5c-fix-wrong")
-        tap("Next")
+        // The engine's favourite plays out on the board.
+        app.onAllNodesWithContentDescription("Better").onFirst().performClick()
+        var waits = 0
+        waitUntil(30_000) { ++waits > 350 }
+        snap("5c-fix-line")
+        tap("Try again")
+        var solved = 0
         var steps = 0
-        while (app.activity.nav.puzzles != null && steps++ < 20) {
-            waitUntil(60_000) { app.activity.nav.puzzles?.phase !is PuzzleSession.Phase.Checking }
-            if (app.activity.nav.puzzles?.phase is PuzzleSession.Phase.Answered) {
-                tap("Next")
-            } else {
-                val best = app.activity.nav.puzzles!!.puzzle!!.best
-                square(squareName(best.from), Side.BLACK)
-                square(squareName(best.to), Side.BLACK)
-                waitFor(hasText("is right", substring = true))
-                if (steps < 2) snap("5d-fix-right")
+        while (app.activity.nav.puzzles != null && steps++ < 60) {
+            val puzzles = app.activity.nav.puzzles!!
+            waitUntil(60_000) { puzzles.phase !is PuzzleSession.Phase.Checking && puzzles.phase != PuzzleSession.Phase.Replying }
+            when (puzzles.phase) {
+                is PuzzleSession.Phase.Wrong -> tap("Try again")
+                PuzzleSession.Phase.Solved -> {
+                    assertTrue(puzzles.found == Puzzle.MOVES || puzzles.position.legalMoves().isEmpty())
+                    waitUntil(60_000) { app.onAllNodesWithText("Working out why").fetchSemanticsNodes().isEmpty() }
+                    if (solved++ == 0) snap("5d-fix-solved")
+                    tap("Next")
+                }
+                PuzzleSession.Phase.Asking -> {
+                    val best = if (puzzles.found == 0) puzzles.puzzle!!.best else ranked(puzzles.position, 1).first().move
+                    if (steps == 2) snap("5d-fix-next-move")
+                    square(squareName(best.from), Side.BLACK)
+                    square(squareName(best.to), Side.BLACK)
+                }
+                else -> {}
             }
             app.waitForIdle()
         }
+        assertTrue("a missed position comes back", solved >= 2)
         assertTrue("the mistake is fixed", model.plans(Side.BLACK).flatMap { it.fixes }.none { it.puzzle.mistake?.uci == "f6e5" })
         // The lines answer 2. Nf3 with the more common Nc6, so there are none in this opening.
         waitFor(hasText("Fix your mistakes"))
@@ -271,6 +295,17 @@ class ScreensTest {
         waitFor(hasText("Played", substring = true))
         assertEquals(0, app.onAllNodes(hasText("Clean opening")).fetchSemanticsNodes().size)
         snap("9b-games-mistakes")
+        app.onNodeWithContentDescription("Strictness").performClick()
+        waitFor(hasText("Normal"))
+        fun set(level: Float) = app.onNode(hasContentDescription("Strictness") and SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(level) }
+        set(2f)
+        waitFor(hasText("Strict"))
+        snap("9e-strictness")
+        set(1f)
+        waitFor(hasText("Normal"))
+        app.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).onFirst().performSemanticsAction(SemanticsActions.Dismiss)
+        app.waitForIdle()
         app.onAllNodes(hasText("against opponent", substring = true)).onFirst().performClick()
         waitFor(hasText("was the mistake", substring = true))
         waitUntil(30_000) { app.onAllNodes(hasText("Working out the next moves")).fetchSemanticsNodes().isEmpty() }
@@ -299,9 +334,8 @@ class ScreensTest {
         app.onNodeWithText("Hint").performClick()
         snap("10a-answer")
         tap("Show me")
-        waitFor(hasText("Play ", substring = true))
-        waitFor(hasText("With ", substring = true) or hasText("Working out", substring = true) or hasContentDescription("Board", substring = true))
-        snap("10b-answer-shown")
+        waitFor(hasText("Find the next good move, 2 of 3"))
+        snap("10b-next-move")
         close()
 
         // A game that is over, like the mate in the Italian Game, is no place to play on from.
@@ -322,18 +356,12 @@ class ScreensTest {
             square(squareName(move.to), Side.BLACK)
         }
         fun ask() = waitUntil(60_000) { session.phase == PlayOnSession.Phase.Asking || session.phase == PlayOnSession.Phase.Finished }
-        fun ranked(count: Int): List<ScoredMove> {
-            // Without blocking the main thread, which a screen's search may need to finish.
-            val search = CoroutineScope(Dispatchers.Default).async { Engine.best(session.position, count) }
-            waitUntil(60_000) { search.isCompleted }
-            return runBlocking { search.await() }
-        }
-        play(ranked(60).last { it.move.promotion == null }.move)
+        play(ranked(session.position, 60).last { it.move.promotion == null }.move)
         waitFor(hasText("is a mistake", substring = true))
-        waitFor(hasText("Compared with the better move", substring = true) or hasText("allows", substring = true))
+        assertEquals(2, app.onAllNodesWithContentDescription("Better").fetchSemanticsNodes().size)
         snap("11b-play-on-mistake")
         tap("Try again")
-        // A playable move doesn't stop the game, but doesn't count either. The engine judges a little differently each
+        // After a playable move the game may go on, but the move doesn't count. The engine judges a little differently each
         // time, so some of these moves may turn out good, or stop the game.
         while (session.inaccuracies.isEmpty() && session.phase != PlayOnSession.Phase.Finished) {
             val position = session.position
@@ -346,18 +374,20 @@ class ScreensTest {
             val good = session.good
             play(move)
             waitUntil(60_000) { session.phase !is PlayOnSession.Phase.Checking }
-            if (session.phase is PlayOnSession.Phase.Stopped) {
-                tap("Try again")
-            } else if (session.inaccuracies.isNotEmpty()) {
-                ask()
-                waitFor(hasText("${position.san(move)} is playable, but", substring = true))
-                waitFor(hasText("$good of 8 good moves"))
+            val stopped = session.phase as? PlayOnSession.Phase.Stopped
+            if (stopped?.isMistake == false) {
+                waitFor(hasText("${position.san(move)} is playable, but not best"))
+                assertEquals(good, session.good)
                 snap("11c-play-on-playable")
+                tap("Keep going")
+                assertTrue("the move stays", session.path.size > stopped.slip.path.size)
+            } else if (stopped != null) {
+                tap("Try again")
             }
             ask()
         }
         while (session.phase != PlayOnSession.Phase.Finished) {
-            val move = ranked(1).first().move
+            val move = ranked(session.position, 1).first().move
             val before = session.path
             play(move)
             if (session.path == before) {

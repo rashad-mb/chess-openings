@@ -1,9 +1,7 @@
 package com.rashadmb.chess.ui
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
@@ -26,11 +23,17 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,11 +44,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rashadmb.chess.AppModel
@@ -54,6 +57,7 @@ import com.rashadmb.chess.core.GameReview
 import com.rashadmb.chess.core.Outcome
 import com.rashadmb.chess.core.Puzzle
 import com.rashadmb.chess.core.Side
+import com.rashadmb.chess.core.Strictness
 import com.rashadmb.chess.core.position
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -64,13 +68,18 @@ private enum class GamesFilter(val label: String) { ALL("All"), MISTAKES("Mistak
 @Composable
 fun GamesView(model: AppModel, nav: Navigator) {
     var filter by rememberSaveable { mutableStateOf(GamesFilter.ALL) }
+    var showsStrictness by rememberSaveable { mutableStateOf(false) }
+    if (showsStrictness) StrictnessSheet(model) { showsStrictness = false }
     Column(Modifier.fillMaxSize()) {
         MainBar(model) { Text("Games", style = MaterialTheme.typography.titleMedium) }
         if (model.gameCount == 0) {
             NoGames(model)
             return
         }
-        Segments(GamesFilter.entries.map { it to it.label }, filter, Modifier.padding(16.dp, 4.dp), fill = true) { filter = it }
+        Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Segments(GamesFilter.entries.map { it to it.label }, filter, Modifier.weight(1f), fill = true) { filter = it }
+            IconButton({ showsStrictness = true }) { Icon(Icons.Outlined.Tune, "Strictness", tint = Palette.brand) }
+        }
         val shown = model.reviews.filter {
             filter == GamesFilter.ALL || (it.slip == null) == (filter == GamesFilter.CLEAN)
         }
@@ -86,19 +95,39 @@ fun GamesView(model: AppModel, nav: Navigator) {
     }
 }
 
-/** Who stands better: White's share is light. The player's color is at the bottom, like on the board. */
+/** Sets what counts as a clean opening. The list behind it follows at once. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EvaluationBar(whiteChance: Double, side: Side, modifier: Modifier) {
-    val share by animateFloatAsState((whiteChance / 100).toFloat().coerceIn(0.02f, 0.98f), label = "evaluation")
-    val white = Color(0xFFF1F3F1)
-    val black = Color(0xFF55595A)
-    Column(modifier.clip(RoundedCornerShape(3.dp)).clearAndSetSemantics {
-        contentDescription = "White has a ${whiteChance.roundToInt()}% winning chance"
-    }) {
-        Box(Modifier.fillMaxWidth().weight(if (side == Side.WHITE) 1 - share else share).background(if (side == Side.WHITE) black else white))
-        Box(Modifier.fillMaxWidth().weight(if (side == Side.WHITE) share else 1 - share).background(if (side == Side.WHITE) white else black))
+private fun StrictnessSheet(model: AppModel, onClose: () -> Unit) =
+    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.card) {
+        val strictness = model.strictness
+        Column(Modifier.padding(24.dp, 0.dp, 24.dp, 24.dp), Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Text("Strictness", style = MaterialTheme.typography.titleLarge)
+                Text(strictness.label, style = MaterialTheme.typography.titleMedium, color = Palette.brand)
+            }
+            Slider(
+                strictness.ordinal.toFloat(),
+                {
+                    val new = Strictness.entries[it.roundToInt()]
+                    // The slider also reports values that haven't changed.
+                    if (new != model.strictness) model.judge(new)
+                },
+                Modifier.semantics {
+                    contentDescription = "Strictness"
+                    stateDescription = strictness.label
+                },
+                valueRange = 0f..Strictness.entries.lastIndex.toFloat(), steps = Strictness.entries.size - 2)
+            Text(strictness.explanation, Modifier.fillMaxWidth(), color = Palette.dim)
+            if (model.reviews.isNotEmpty()) {
+                val clean = model.reviews.count { it.slip == null }
+                val verb = if (clean == 1) "is" else "are"
+                Text(
+                    "$clean of your latest ${counted(model.reviews.size, "opening")} $verb clean.",
+                    style = MaterialTheme.typography.titleMedium)
+            }
+        }
     }
-}
 
 /** Marks a mistake that wasn't the first of its kind. */
 @Composable
@@ -145,7 +174,7 @@ class ReviewState(val review: GameReview) {
     var ply by mutableIntStateOf(review.slip?.let { it.path.size + 1 } ?: review.end.size)
 }
 
-/** The opening of one game, move by move, with the first move that really hurt. */
+/** The opening of one game, move by move, with the move that cost the most. */
 @Composable
 fun ReviewView(model: AppModel, nav: Navigator, state: ReviewState) {
     val review = state.review
@@ -168,9 +197,7 @@ fun ReviewView(model: AppModel, nav: Navigator, state: ReviewState) {
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 16.dp), Arrangement.spacedBy(14.dp)
         ) {
-            Text(
-                if (slip == null) "No serious mistake" else "${slip.position.san(slip.move)} was the mistake",
-                style = MaterialTheme.typography.titleLarge)
+            Text(review.title, style = MaterialTheme.typography.titleLarge)
             val repeats = model.repeats(review)
             if (repeats > 1) RepeatMark(repeats)
             Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(6.dp)) {

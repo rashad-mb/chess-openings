@@ -56,6 +56,21 @@ final class Engine: Sendable {
         return line.settled(minimum: 8)
     }
 
+    /// The best moves in a position, and what follows a certain move. All of them are searched carefully and on the
+    /// same scale, so their scores can be compared.
+    func lines(_ move: Move, in position: Position, count: Int) async -> (best: [EngineMove], played: EngineMove)? {
+        if let known = await Lichess.shared.evaluate(position, count: count) {
+            if let played = known.first(where: { $0.move == move }) { return (known, played) }
+            if let reply = await Lichess.shared.evaluate(position.after(move), count: 1)?.first {
+                return (known, EngineMove(move: move, score: -reply.score, line: [move] + reply.line))
+            }
+        }
+        let best = await search(position.fen, depth: Engine.careful, count: count)
+        if let played = best.first(where: { $0.move == move }) { return (best, played) }
+        guard let played = await search(position.fen, only: move, depth: Engine.careful).first else { return nil }
+        return (best, played)
+    }
+
     /// Compares a move with the best one. A quick search overrates space and center control, so moves that
     /// look bad are searched again more carefully before they count as mistakes. `doubt` is the cost from which
     /// that happens.
@@ -70,15 +85,16 @@ final class Engine: Sendable {
     /// on the phone are on different scales, so one can't be compared with the other.
     private func judgeInCloud(_ move: Move, in position: Position) async -> Verdict? {
         guard let best = await Lichess.shared.evaluate(position, count: 1)?.first else { return nil }
-        if best.move == move { return Verdict(best: move, bestScore: best.score, playedScore: best.score) }
+        if best.move == move { return Verdict(best: move, bestScore: best.score, playedScore: best.score, isCareful: true) }
         guard let reply = await Lichess.shared.evaluate(position.after(move), count: 1)?.first else { return nil }
-        return Verdict(best: best.move, bestScore: best.score, playedScore: -reply.score)
+        return Verdict(best: best.move, bestScore: best.score, playedScore: -reply.score, isCareful: true)
     }
 
     private func compare(_ move: Move, in position: Position, depth: Int32) async -> Verdict? {
+        let isCareful = depth == Engine.careful
         guard let best = await search(position.fen, depth: depth).first else { return nil }
-        if best.move == move { return Verdict(best: move, bestScore: best.score, playedScore: best.score) }
+        if best.move == move { return Verdict(best: move, bestScore: best.score, playedScore: best.score, isCareful: isCareful) }
         guard let played = await search(position.fen, only: move, depth: depth).first else { return nil }
-        return Verdict(best: best.move, bestScore: best.score, playedScore: played.score)
+        return Verdict(best: best.move, bestScore: best.score, playedScore: played.score, isCareful: isCareful)
     }
 }

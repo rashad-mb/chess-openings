@@ -30,8 +30,11 @@ import com.rashadmb.chess.core.Position
 import com.rashadmb.chess.core.Puzzle
 import com.rashadmb.chess.core.PuzzleRecord
 import com.rashadmb.chess.core.Repertoire
+import com.rashadmb.chess.core.PlayOn
 import com.rashadmb.chess.core.ScoredMove
+import com.rashadmb.chess.core.Slip
 import com.rashadmb.chess.core.Side
+import com.rashadmb.chess.core.Strictness
 import com.rashadmb.chess.core.Verdict
 import com.rashadmb.chess.core.Fix
 import com.rashadmb.chess.core.OpeningPlan
@@ -49,6 +52,7 @@ import java.time.Instant
 import java.time.ZonedDateTime
 import java.util.concurrent.Executors
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -88,6 +92,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Null shows every time control. */
     var timeClass by mutableStateOf(settings.getString("timeClass", null))
+        private set
+
+    /** What counts as a clean opening in the latest games. */
+    var strictness by mutableStateOf(
+        Strictness.entries.firstOrNull { it.name == settings.getString("strictness", null) } ?: Strictness.NORMAL)
         private set
 
     var archive by mutableStateOf(GameArchive())
@@ -206,6 +215,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         refresh()
     }
 
+    fun judge(strictness: Strictness) {
+        this.strictness = strictness
+        settings.edit().putString("strictness", strictness.name).apply()
+        updateReviews()
+    }
+
     fun signIn(text: String) {
         val name = text.trim()
         if (name.isEmpty() || name.equals(username, ignoreCase = true)) return
@@ -311,7 +326,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             reviewGames(REVIEWED_GAMES)
             findAnswers()
             // Missed chances are rare, so more games are searched for them once everything else is done.
-            reviewGames(SEARCHED_GAMES)
+            reviewGames(SEARCHED_GAMES, Mistake.THRESHOLD)
         }
     }
 
@@ -327,32 +342,33 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private fun updateReviews() {
         val latest = latestGames(REVIEWED_GAMES)
-        reviews = latest.mapNotNull { GameReview.of(it, book, verdicts) }
+        reviews = latest.mapNotNull { GameReview.of(it, book, verdicts, tree(it.side), strictness) }
         unreviewed = latest.size - reviews.size
         chances = MissedChance.find(trees.values.flatMap { it.games }, steps, verdicts)
     }
 
-    /** Judges every move of the latest games up to the first that really hurt. */
-    private suspend fun reviewGames(count: Int) {
+    /** Judges every move of the latest games. Moves that seem to give away [doubt] or more are searched carefully. */
+    private suspend fun reviewGames(count: Int, doubt: Double = GameReview.DOUBT) {
+        var hasNews = false
         for (game in latestGames(count)) {
-            if (GameReview.of(game, book, verdicts) != null) continue
+            val waiting = game.ownMoves.filter { verdicts[it.id]?.isSettled(doubt) != true }
+            if (waiting.isEmpty()) continue
             val found = HashMap<String, Verdict>()
             try {
-                for (item in game.ownMoves) {
-                    val verdict = verdicts[item.id] ?: run {
-                        letScreensGoFirst()
-                        inBackground { Engine.judge(item.move, item.position)?.also { found[item.id] = it } }
-                    }
-                    if (verdict == null || GameReview.isSlip(item.move, verdict)) break
+                for (item in waiting) {
+                    letScreensGoFirst()
+                    found[item.id] = inBackground { Engine.judge(item.move, item.position, doubt) } ?: break
                 }
             } finally {
                 // Also when newer games interrupt this.
                 verdicts = verdicts + found
                 store.save("verdicts", verdictMap, verdicts)
             }
+            hasNews = true
             updateReviews()
         }
-        updateReviews()
+        // A careful search can turn a move of the openings into a mistake, or the other way round.
+        if (hasNews) updateMistakes()
     }
 
     private val uncheckedHabits get() = habits.values.flatten().filter { it.id !in verdicts }
@@ -472,16 +488,45 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** White's winning chance after some moves, in percent. */
-    suspend fun whiteChance(path: List<Move>): Double? {
+    suspend fun whiteChance(path: List<Move>): Double? = whiteScore(path)?.let(Verdict::winChance)
+
+    /** The evaluation after some moves, in centipawns for White. */
+    suspend fun whiteScore(path: List<Move>): Int? {
         val position = path.position
         val mover = if (position.legalMoves().isEmpty()) {
-            if (position.isCheck) 0.0 else 50.0
+            if (position.isCheck) -10_000 else 0
         } else {
             val known = path.lastOrNull()?.let { verdicts[Verdict.id(it, path.dropLast(1).position)] }
-            if (known != null) 100 - Verdict.winChance(known.playedScore)
-            else Verdict.winChance(suggest(position).firstOrNull()?.score ?: return null)
+            if (known != null) -known.playedScore else suggest(position).firstOrNull()?.score ?: return null
         }
-        return if (position.turn == Side.WHITE) mover else 100 - mover
+        return if (position.turn == Side.WHITE) mover else -mover
+    }
+
+    // Playing against the engine
+
+    /** The opponent's next move after [path], or null when there is none. */
+    suspend fun reply(path: List<Move>, side: Side): Move? {
+        val position = path.position
+        val played = tree(side)[position.key]?.branches.orEmpty()
+        // The engine is only needed where the player's opponents haven't shown what they play.
+        val engine = if (played.any { it.tally.total >= 2 }) emptyList() else suggest(position)
+        return PlayOn.reply(played, engine, Random.nextDouble())
+    }
+
+    /** What the engine says about a move after [path]. */
+    suspend fun check(move: Move, path: List<Move>): Check {
+        val verdict = verdict(move, path.position, PlayOn.TOLERANCE)
+        if (verdict == null || verdict.best == move || verdict.cost < PlayOn.TOLERANCE) return Check(verdict?.playedScore, null)
+        val slip = slip(move, path)
+        return Check(slip?.played?.score ?: verdict.playedScore, slip?.takeIf { it.cost >= PlayOn.TOLERANCE })
+    }
+
+    /** Compares a move after [path] with the engine's favourites. */
+    suspend fun slip(move: Move, path: List<Move>): Slip? {
+        val position = path.position
+        val (best, played) = askEngine { Engine.lines(move, position, 3) } ?: return null
+        val others = best.filter { it.move != move }.take(2)
+        return if (others.isEmpty()) null else Slip(path, position, others, played)
     }
 
     // Engine
@@ -511,7 +556,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Moves that give away [doubt] or more have been searched carefully. */
     suspend fun verdict(move: Move, position: Position, doubt: Double = Mistake.THRESHOLD): Verdict? =
-        verdicts[Verdict.id(move, position)]?.takeIf { it.cost !in doubt..<Mistake.THRESHOLD }
+        verdicts[Verdict.id(move, position)]?.takeIf { it.isSettled(doubt) }
             ?: askEngine { Engine.judge(move, position, doubt) }
 
     /** Whether the engine has nothing serious against a move that isn't in the repertoire. */
@@ -697,3 +742,6 @@ private class Store(private val folder: File) {
         }
     }
 }
+
+/** What the engine says about a move: its [score] for the player who made it, and the [slip] if it gave something away. */
+class Check(val score: Int?, val slip: Slip?)

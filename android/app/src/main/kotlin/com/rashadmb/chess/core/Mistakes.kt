@@ -5,9 +5,21 @@ import kotlinx.serialization.Serializable
 
 /** What the engine says about one move in one position. Scores are centipawns for the player who moves. */
 @Serializable
-data class Verdict(val best: Move, val bestScore: Int, val playedScore: Int) {
+data class Verdict(
+    val best: Move,
+    val bestScore: Int,
+    val playedScore: Int,
+    /** False in verdicts saved before version 1.1.1, which didn't say. */
+    val isCareful: Boolean = false,
+) {
     /** Percentage points of winning chance given away. */
     val cost get() = maxOf(0.0, winChance(bestScore) - winChance(playedScore))
+
+    /**
+     * Whether the cost can be relied on where moves count from [doubt] on: the quick search is off by up to 4 points.
+     * Moves that cost as much as a mistake have always been searched carefully.
+     */
+    fun isSettled(doubt: Double) = isCareful || cost < doubt || cost >= Mistake.THRESHOLD
 
     companion object {
         /** The key under which the verdict on a move is saved. */
@@ -28,11 +40,10 @@ data class Habit(
 ) {
     /** Same on every launch; also the key of the saved verdict. */
     val id = Verdict.id(move, position)
-
-    /** A slightly inferior move that has kept winning over many games is a style, not a failure. */
-    fun worksInPractice(verdict: Verdict) =
-        verdict.cost < 2 * Mistake.THRESHOLD && tally.total >= 20 && tally.score > 0.5
 }
+
+/** A slightly inferior move that has kept winning over many games is a style, not a failure. */
+fun Tally.worksInPractice(verdict: Verdict) = verdict.cost < 2 * Mistake.THRESHOLD && total >= 20 && score > 0.5
 
 data class Mistake(val habit: Habit, val reason: Reason) {
     sealed interface Reason {
@@ -88,7 +99,7 @@ fun mistakes(habits: List<Habit>, verdicts: Map<String, Verdict>, repertoire: Re
         // Where the repertoire already has an answer, show that one instead of the engine's.
         known.firstOrNull()?.let { return@mapNotNull Mistake(habit, Mistake.Reason.LeftRepertoire(it.move)) }
         val verdict = verdicts[habit.id] ?: return@mapNotNull null
-        val isBad = verdict.best != habit.move && verdict.cost >= Mistake.THRESHOLD && !habit.worksInPractice(verdict)
+        val isBad = verdict.best != habit.move && verdict.cost >= Mistake.THRESHOLD && !habit.tally.worksInPractice(verdict)
         if (isBad) Mistake(habit, Mistake.Reason.BadMove(verdict)) else null
     }
     .sortedWith(Mistake.costliestFirst)
