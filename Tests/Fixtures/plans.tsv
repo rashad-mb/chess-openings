@@ -45,7 +45,7 @@ r2qkb1r/ppp1p1pp/1nn1p3/2P5/3P2b1/5N2/PP4PP/RNBQKB1R b KQkq - 0 1		f1c4 f3e5 h2h
 rnbqk1nr/p1ppppbp/6p1/1p6/2BPP3/8/PPP2PPP/RNBQK1NR w KQkq - 0 1	h2h4 d1d2 g1h3	d7d6 c8b7 c7c5
 rnb1k1nr/pp1pppbp/6p1/q1p5/4PP2/2N2N2/PPPP2PP/R1BQKB1R w KQkq - 0 1	a2a4 e4e5 c3e2	e7e6 g8e7 b8c6d4
 r1bqkb1r/pp1n1ppp/2p2n2/3p4/2BQPP2/2N2N2/PPP3PP/R1B1K2R w KQkq - 0 1	e4e5 d4d2 h2h3	f8c5 e8g8
-rnbqk2r/ppp1ppbp/3p1np1/8/2BPPP2/2N5/PPP3PP/R1BQK1NR b KQkq - 0 1	b7b5 f6d5 c7c5	a2a4 e4e5 c3e2
+rnbqk2r/ppp1ppbp/3p1np1/8/2BPPP2/2N5/PPP3PP/R1BQK1NR b KQkq - 0 1	b7b5 f6d5 c7c5	g1f3 a2a4 e4e5
 rnbqkbnr/pp2pppp/2p5/7Q/4p3/1B6/PPPP1PPP/RNB1K1NR b KQkq - 0 1	c8f5 e7e6 b8d7	b1c3 d2d4 h2h3
 rn1qkbnr/pp3ppp/4p1b1/2ppP3/3P2PP/2N5/PPP1NP2/R1BQKB1R b KQkq - 0 1	b8c6 g8e7 d8a5	c3b5 c2c3 e2f4
 r1bqkb1r/pp2pppp/2n2n2/3p4/2PP4/2N5/PP3PPP/R1BQKBNR w KQkq - 0 1	g1f3 c4c5 f1b5	g7g6 c8g4 e7e6
@@ -54,7 +54,7 @@ rnbqkbnr/pp1ppppp/8/2p5/4P1Q1/8/PPPP1PPP/RNB1KBNR b KQkq - 0 1	a7a6 b7b5 b8c6d4	
 rnb1kbnr/pp3ppp/4q3/4p3/1pP5/P2B1N2/3P1PPP/RNBQK2R b KQkq - 0 1	b8c6 e6g6 c8f5	c1b2 e1g1
 rnbqkbnr/pp1ppp1p/6p1/8/4P3/2N5/PP3PPP/R1BQKBNR w KQkq - 0 1	c1e3 d1d2 c3d5	b8c6 f8g7 a7a6
 rnbqkb1r/pp2pppp/5n2/2pP4/8/2P5/PP1P1PPP/RNBQKBNR w KQkq - 0 1	d2d4 f1c4 b1a3	c5c4 b8c6 e7e6
-rnbqkbnr/pp3ppp/4p3/2pp4/4P3/2N3P1/PPPP1P1P/R1BQKBNR w KQkq - 0 1	d2d4 f1g2 c3e2	b8d7 a7a6 f8e7
+rnbqkbnr/pp3ppp/4p3/2pp4/4P3/2N3P1/PPPP1P1P/R1BQKBNR w KQkq - 0 1	g1f3 d2d4 f1g2	b8d7 a7a6 f8e7
 rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 0 1	a7a6 b7b5 b8c6d4	d2d3 h2h3 a2a4
 rnbqkbnr/1p1ppppp/p7/8/3pP3/2P2N2/PP3PPP/RNBQKB1R b KQkq - 0 1	g8f6 g7g6 d7d6	f1d3 c1e3 h2h3
 r1bqkbnr/pp1ppppp/8/nBp5/1P2P3/5N2/P1PP1PPP/RNBQK2R b KQkq - 0 1	e7e5 g7g6 a7a6	e1g1 d2d3 a2a4
@@ -161,6 +161,6 @@ rnbq1rk1/pp3ppp/4pn2/2pp4/1bPP4/2NBPN2/PP3PPP/R1BQK2R w KQ - 0 1	a2a3 d1e2 e1g1	
 rnbq1rk1/pp2ppbp/2pp1np1/8/2PP4/2N1PN2/PP2BPPP/R1BQK2R w KQ - 0 1	e1g1 d1c2 a2a4	d8c7 b8d7 e7e5
 rnbq1rk1/pp2ppbp/3p1np1/2p5/2PP4/5NP1/PP2PPBP/RNBQ1RK1 w - - 0 1	d4d5 b2b3 c1b2	c8d7 a7a6 d8a5
 r1bq1rk1/ppp1ppbp/2np1np1/6B1/2PPP3/2N5/PP2BPPP/R2QK1NR w KQ - 0 1	d4d5 g5e3 f2f3	e7e5 a7a5
-rnbq1rk1/1p2ppbp/p1pp1np1/8/2PPP3/2NBBP2/PP4PP/R2QK1NR w KQ - 0 1	g2g4 d4d5 d1d2	e7e5 b7b5 f6d7
+rnbq1rk1/1p2ppbp/p1pp1np1/8/2PPP3/2NBBP2/PP4PP/R2QK1NR w KQ - 0 1	g2g4 d4d5 d1d2	c8g4 e7e5 b7b5
 rnbq1rk1/ppp2pbp/3p1np1/4p3/2PPP3/2N1BN2/PP2BPPP/R2QK2R b KQ - 0 1	b8a6 d8e7 c7c6	d4d5 d1c2 g2g4
 r1bq1rk1/pppnn1bp/3p2p1/3Ppp2/2P1P3/2N2P2/PP2B1PP/R1BQNRK1 w - - 0 1	e1d3 c1e3 b2b4	a7a5 d7c5 g6g5

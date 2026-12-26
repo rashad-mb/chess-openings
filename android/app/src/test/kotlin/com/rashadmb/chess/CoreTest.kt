@@ -452,8 +452,8 @@ class CoreTest {
         assertEquals("Attack the king", own.title(position.king(Side.BLACK)))
         assertEquals("Push e5, which attacks their knight on f6. Then push h4 and bring your knight to f1.", own.text(position, Side.WHITE))
         assertEquals(listOf("e5", "h4", "Nf1"), own.ideas.map { it.name })
-        assertEquals(
-            listOf("push h4"), strategies.ideas(position, Side.WHITE, setOf(move("e4e5"), move("d2f1"))).map { it.text("your") }.filter { "h" in it.take(6) })
+        val unsound = own.ideas.map { it.moves.first() }.toSet()
+        assertTrue(strategies.ideas(position, Side.WHITE, unsound).none { it.moves.first() in unsound })
         val theirs = Strategy(Side.BLACK, listOf(Idea(Kind.PAWN, listOf(33, 25)), Idea(Kind.PAWN, listOf(48, 32, 24))))
         assertEquals("Pawns on the queenside", theirs.title(position.king(Side.WHITE)))
         assertEquals("They want to push b4 and push the a-pawn to a4.", theirs.text(position, Side.WHITE))

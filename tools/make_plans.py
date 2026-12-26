@@ -3,6 +3,7 @@
 
     pip install chess
     tools/make_plans.py games/ [--test]
+    tools/make_plans.py    # after a change to `plan`: only rewrites what the apps are tested against
 
 games/ holds months of games as api.chess.com/pub/player/<name>/games/<year>/<month> returns them, one JSON file each.
 Only games of 3 minutes or longer between players rated 2300 or more count. --test keeps a sixth of the games aside and
@@ -172,7 +173,13 @@ def plan(board, white, ideas):
         c = context(piece.piece_type, turned(square, white), kings)
         level = next((l for l in levels if c in ideas.get(l, {})), None)
         idea = level and ideas[level][c]
-        if idea: found.append((idea, [turned(chess.parse_square(s), white) for s in re.findall("[a-h][1-8]", idea[1])]))
+        if not idea: continue
+        route = [turned(chess.parse_square(s), white) for s in re.findall("[a-h][1-8]", idea[1])]
+        # A knight that hasn't moved yet should get there first.
+        if piece.piece_type == chess.KNIGHT and any(
+                s != square and chess.square_rank(turned(s, white)) == 0 and any(t in board.attacks(s) for t in route[1:])
+                for s in board.pieces(chess.KNIGHT, white)): continue
+        found.append((idea, route))
     found.sort(key=lambda x: (-x[0][0], x[0][1]))
 
     def fits(chosen):
@@ -193,7 +200,31 @@ def plan(board, white, ideas):
     return chosen
 
 
+def read():
+    """The ideas in Resources/plans.tsv."""
+    ideas = {}
+    for line in open(os.path.join(ROOT, "Resources/plans.tsv")):
+        level, *items = line.rstrip("\n").split("\t")
+        ideas[level] = {}
+        for parts in (item.split(" ") for item in items):
+            c = re.match("[A-Z]+[a-h][1-8]", parts[0]).group()
+            ideas[level][c] = (int(parts[2]), parts[0], int(parts[1]), int(parts[3])) if len(parts) > 1 else None
+    return ideas
+
+
+def write_tests():
+    """Both apps are tested against these."""
+    ideas = read()
+    openings = [line.split("\t")[0] + " 0 1" for line in open(os.path.join(ROOT, "Resources/openings.tsv"))]
+    with open(os.path.join(ROOT, "Tests/Fixtures/plans.tsv"), "w") as out:
+        for fen in openings[::23]:
+            board = chess.Board(fen)
+            if board.is_check(): continue
+            out.write("\t".join([fen] + [" ".join("".join(map(chess.square_name, r)) for _, r in plan(board, side, ideas)) for side in (board.turn, not board.turn)]) + "\n")
+
+
 def main():
+    if len(sys.argv) == 1: return write_tests()
     files, tests = sorted(glob.glob(os.path.join(sys.argv[1], "*.json"))), "--test" in sys.argv
     games, ideas = table(files, tests)
     print(games, "games,", len(ideas), "structures")
@@ -221,13 +252,7 @@ def main():
         for level in sorted(ideas):
             row = [f"{i[1]} {i[2]} {i[0]} {i[3]}" if i else c for c, i in sorted(ideas[level].items())]
             out.write("\t".join([level] + row) + "\n")
-    # Both apps are tested against these.
-    openings = [line.split("\t")[0] + " 0 1" for line in open(os.path.join(ROOT, "Resources/openings.tsv"))]
-    with open(os.path.join(ROOT, "Tests/Fixtures/plans.tsv"), "w") as out:
-        for fen in openings[::23]:
-            board = chess.Board(fen)
-            if board.is_check(): continue
-            out.write("\t".join([fen] + [" ".join("".join(map(chess.square_name, r)) for _, r in plan(board, side, ideas)) for side in (board.turn, not board.turn)]) + "\n")
+    write_tests()
 
 
 if __name__ == "__main__": main()

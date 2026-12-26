@@ -1,5 +1,7 @@
 package com.rashadmb.chess.core
 
+import kotlin.math.abs
+
 /** One idea of a plan: a piece on its way, square by square. */
 data class Idea(val kind: Kind, val route: List<Square>) {
     val moves get() = route.zipWithNext { from, to -> Move(from, to) }
@@ -116,7 +118,11 @@ class StrategyBook(text: String) {
             val context = (if (isFlank) kings else "") + (if (kind == Kind.PAWN) "P" else kind.letter) + squareName(turned(s))
             val parts = levels.firstNotNullOfOrNull { it?.get(context) }?.takeIf { it.size == 4 } ?: return@mapNotNull null
             val route = parts[0].drop(context.length - 2).chunked(2).map { turned((it[0] - 'a') + (it[1] - '1') * 8) }
-            Entry(parts[0], parts[2].toInt(), parts[3].toInt(), Idea(kind, route)).takeIf { it.idea.moves.first() !in unsound }
+            // A knight that hasn't moved yet should get there first.
+            val isLate = kind == Kind.KNIGHT && (0..63).any {
+                it != s && position[it] == position[s] && turned(it) shr 3 == 0 && route.drop(1).any { goal -> isKnightMove(it, goal) }
+            }
+            Entry(parts[0], parts[2].toInt(), parts[3].toInt(), Idea(kind, route)).takeIf { !isLate && it.idea.moves.first() !in unsound }
         }.sortedWith(compareBy({ -it.score }, { it.text }))
 
         var chosen = emptyList<Entry>()
@@ -145,6 +151,8 @@ class StrategyBook(text: String) {
 
         /** The table starts where openings begin to differ. */
         const val FIRST_PLY = 9
+
+        private fun isKnightMove(a: Square, b: Square) = abs((a and 7) - (b and 7)) * abs((a shr 3) - (b shr 3)) == 2
 
         private fun wing(position: Position, side: Side) = when (position.king(side) and 7) {
             6, 7 -> "K"

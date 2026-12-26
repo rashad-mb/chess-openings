@@ -134,6 +134,11 @@ struct StrategyBook: Sendable {
             let squares = Array(parts[0].utf8.dropFirst(context.utf8.count - 2))
             let route = stride(from: 0, to: squares.count, by: 2).map { turned(Int(squares[$0] - 97) + Int(squares[$0 + 1] - 49) * 8) }
             let idea = Idea(kind: kind, route: route)
+            // A knight that hasn't moved yet should get there first.
+            if kind == .knight, (0..<64).contains(where: { other in
+                other != s && position.board[other] == position.board[s] && turned(other) >> 3 == 0
+                    && route.dropFirst().contains { StrategyBook.isKnightMove(other, $0) }
+            }) { return nil }
             return unsound.contains(idea.moves[0]) ? nil : Entry(text: String(parts[0]), score: score, time: time, idea: idea)
         }.sorted { ($1.score, $0.text) < ($0.score, $1.text) }
 
@@ -156,6 +161,8 @@ struct StrategyBook: Sendable {
         }
         return true
     }
+
+    private static func isKnightMove(_ a: Square, _ b: Square) -> Bool { abs(a & 7 - b & 7) * abs(a >> 3 - b >> 3) == 2 }
 
     private static func wing(_ position: Position, _ side: Side) -> String {
         switch position.king(side).map({ $0 & 7 }) ?? 4 {
