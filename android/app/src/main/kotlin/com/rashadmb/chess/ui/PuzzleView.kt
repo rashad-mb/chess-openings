@@ -46,9 +46,9 @@ import kotlinx.coroutines.launch
 /**
  * Asks for the best move in positions from the player's own games, and then for the next ones, against an opponent who
  * answers. Goes through the positions in the [queue] until each was right, or without one, through frequent positions
- * for as long as the player likes. [isCourse] when it is a step of a course.
+ * for as long as the player likes.
  */
-class PuzzleSession(private val model: AppModel, private val side: Side, private var queue: List<Puzzle>? = null, val isCourse: Boolean = false) {
+class PuzzleSession(private val model: AppModel, private val side: Side, private var queue: List<Puzzle>? = null) {
     sealed interface Phase {
         data object Asking : Phase
         data class Checking(val move: Move, val before: List<Move>) : Phase
@@ -208,7 +208,7 @@ class PuzzleSession(private val model: AppModel, private val side: Side, private
 }
 
 @Composable
-fun PuzzleView(model: AppModel, session: PuzzleSession, onDone: () -> Unit, onClose: () -> Unit) {
+fun PuzzleView(model: AppModel, session: PuzzleSession, onClose: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val phase = session.phase
     BackHandler(onBack = onClose)
@@ -219,13 +219,11 @@ fun PuzzleView(model: AppModel, session: PuzzleSession, onDone: () -> Unit, onCl
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         val answered = session.right + session.wrong
         CloseBar(onClose) {
-            if (session.isCourse) StepBar(Step.FIX)
-            else Text(if (answered == 0) "Puzzles" else "${session.right} of $answered right", style = MaterialTheme.typography.titleMedium)
+            Text(if (answered == 0) "Puzzles" else "${session.right} of $answered right", style = MaterialTheme.typography.titleMedium)
         }
         val puzzle = session.puzzle
         if (puzzle == null) {
-            if (session.isCourse) LaunchedEffect(Unit) { onDone() }
-            else DoneView("If it goes wrong in a game again, it comes back to its opening.", onClose)
+            DoneView("If it goes wrong in a game again, it comes back to its opening.", onClose)
             return
         }
         val slip = (phase as? PuzzleSession.Phase.Wrong)?.slip
@@ -242,7 +240,7 @@ fun PuzzleView(model: AppModel, session: PuzzleSession, onDone: () -> Unit, onCl
             if (player != null) {
                 SlipPanel(player, "${player.slip.position.san(player.slip.move)} isn't it", Palette.loss, note(model, session, puzzle, player.slip))
             } else if (phase == PuzzleSession.Phase.Solved) {
-                Reasons(model, session, puzzle)
+                session.answer?.let { Reasons(model, puzzle, it) }
             } else {
                 Status(session, puzzle)
             }
@@ -309,8 +307,7 @@ private fun Status(session: PuzzleSession, puzzle: Puzzle) {
 
 /** Why the answer is good, and what is wrong with what the player did in their games. */
 @Composable
-private fun Reasons(model: AppModel, session: PuzzleSession, puzzle: Puzzle) {
-    val answer = session.answer ?: return
+fun Reasons(model: AppModel, puzzle: Puzzle, answer: Move) {
     val worse = puzzle.mistake?.takeIf { it != answer && it != puzzle.best }
     var text by remember(puzzle.id) { mutableStateOf<Explanation?>(null) }
     LaunchedEffect(puzzle.id) {

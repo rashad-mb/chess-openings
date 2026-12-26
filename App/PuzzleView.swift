@@ -42,14 +42,11 @@ final class PuzzleSession: Identifiable {
     @ObservationIgnored private var task: Task<Void, Never>?
     /// Whether these are the player's own mistakes, rather than any frequent position.
     let isFixing: Bool
-    /// Whether this is a step of a course.
-    let isCourse: Bool
 
     init(model: AppModel, side: Side) {
         self.model = model
         self.side = side
         isFixing = false
-        isCourse = false
         next()
     }
 
@@ -58,16 +55,14 @@ final class PuzzleSession: Identifiable {
         self.model = model
         side = lesson.side
         isFixing = true
-        isCourse = false
         queue = lesson.mistakes.map(Puzzle.init)
         next()
     }
 
     /// Practises some positions until each was right.
-    init(model: AppModel, side: Side, puzzles: [Puzzle], isCourse: Bool = false) {
+    init(model: AppModel, side: Side, puzzles: [Puzzle]) {
         self.model = model
         self.side = side
-        self.isCourse = isCourse
         isFixing = true
         queue = puzzles
         next()
@@ -207,23 +202,19 @@ struct PuzzleView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State var session: PuzzleSession
-    /// Called at the end instead of showing a summary.
-    var onDone: (() -> Void)?
 
     var body: some View {
         NavigationStack {
             Group {
-                if let puzzle = session.puzzle { page(puzzle) } else if session.isCourse { Color.clear } else { summary }
+                if let puzzle = session.puzzle { page(puzzle) } else { summary }
             }
             .navigationTitle(session.right + session.wrong == 0 ? "Puzzles" : "\(session.right) of \(session.right + session.wrong) right")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if session.isCourse { ToolbarItem(placement: .principal) { StepBar(step: .fix) } }
                 ToolbarItem(placement: .topBarLeading) { Button("Close", systemImage: "xmark") { dismiss() } }
             }
         }
         .tint(.brand)
-        .onChange(of: session.phase) { if session.phase == .finished { onDone?() } }
         .onDisappear { session.stop() }
         .sensoryFeedback(.success, trigger: session.found) { $1 > $0 }
         .sensoryFeedback(.error, trigger: session.player == nil) { $0 && !$1 }
@@ -326,13 +317,23 @@ struct PuzzleView: View {
     }
 
     private var summary: some View {
+        DoneView(text: "If it goes wrong in a game again, it comes back to its opening.") { dismiss() }
+    }
+}
+
+/// The end of a training or puzzle session.
+struct DoneView: View {
+    let text: String
+    let onClose: () -> Void
+
+    var body: some View {
         VStack(spacing: 12) {
             Spacer()
             Image(systemName: "checkmark.circle.fill").font(.system(size: 64)).foregroundStyle(.tint)
             Text("Done").font(.largeTitle.bold())
-            Text("If it goes wrong in a game again, it comes back to its opening.").foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(text).foregroundStyle(.secondary).multilineTextAlignment(.center)
             Spacer()
-            Button { dismiss() } label: { Text("Finish").frame(maxWidth: .infinity).padding(.vertical, 6) }
+            Button(action: onClose) { Text("Finish").frame(maxWidth: .infinity).padding(.vertical, 6) }
                 .prominent()
         }
         .padding(28)
@@ -340,7 +341,7 @@ struct PuzzleView: View {
 }
 
 /// Why the answer is good, and what is wrong with what the player did in their games.
-private struct ReasonsView: View {
+struct ReasonsView: View {
     @Environment(AppModel.self) private var model
     let puzzle: Puzzle
     let answer: Move

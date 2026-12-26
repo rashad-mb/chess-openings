@@ -86,7 +86,7 @@ adb("shell", "input", "text", username)
 adb("shell", "input", "keyevent", "KEYCODE_ENTER")
 
 # The connection of an emulator that has just started isn't always there yet.
-HOME = "^(Work on this next|Keep it fresh)$"
+HOME = "^Your openings$"
 for _ in range(5):
     wait(f"{HOME}|^Try again$", 600)
     if not any(text == "Try again" for text, _ in nodes()):
@@ -97,7 +97,7 @@ for _ in range(5):
 wait(HOME, 600)
 tap("^Filter$")
 tap("^All games$")
-wait("^(One|Two|Three) mistakes? costs? you the most", 900)
+wait("^[0-9]+ shaky", 900)
 # Checking the other moves must run at low priority, or it heats up the phone.
 for _ in range(30):
     threads = adb("shell", f"ps -T -p $(pidof {APP}) -o TID,NI,CMD").decode()
@@ -120,26 +120,23 @@ tap("^Clean$")
 time.sleep(1)
 snap("3b-clean")
 
-# The other steps need every move to be checked.
+# Lines need every move to be checked.
 tap("^Openings$")
 for _ in range(180):
     if not any("Checking" in text for text, _ in nodes()):
         break
     time.sleep(10)
-tap("^Start$")
-wait("^Fix your mistakes$")
-snap("4-opening")
-tap("^Fix your mistakes$")
-wait("^Your move$")
-snap("5-fix")
-tap("^Hint$")
-tap("^Show me$")
-wait("^Find the next good move, 2 of 3$", 60)
-time.sleep(5)
-snap("5a-answer")
-tap("^Close$")
-tap("^Play your lines?$")
-wait("^Your move$", 60)
+tap("^Build my lines$")
+for _ in range(120):
+    if not any("Extending" in text for text, _ in nodes()):
+        break
+    time.sleep(5)
+snap("4-openings")
+tap("^[0-9]+ games$")
+wait("^[0-9]+ of [0-9]+ lines? known$")
+snap("5-opening")
+tap("^Practice$")
+tap("^Hint$", 60)
 snap("6-line")
 tap("^Close$")
 
@@ -156,16 +153,6 @@ if any(re.search("^Extend .* to move 12", text) for text, _ in nodes()):
     sys.exit("Some lines still stop early.")
 snap("7-lines")
 tap("^Back$")
-tap("^Play on$")
-wait("^(Play it|Your line ends here. What now\\?|Your move)$", 60)
-if any(text == "Play it" for text, _ in nodes()):
-    time.sleep(5)
-    snap("8-plan")
-    tap("^Play it$")
-tap("^Hint$")
-time.sleep(5)
-snap("8-play-on")
-tap("^Close$")
 tap("^Back$")
 
 tap("^Puzzles$")
@@ -199,7 +186,7 @@ snap("10-tree")
 adb("shell", "am", "force-stop", APP)
 adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
 wait(HOME, 60)
-tap("^Start$")
+tap("^[0-9]+ games$")
 tap("^More$")
 tap("^Edit lines$")
 wait("^Your lines$")

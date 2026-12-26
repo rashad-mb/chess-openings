@@ -63,6 +63,7 @@ final class AppModel {
     private(set) var extending: (side: Side, done: Int, total: Int)?
     /// Every opening with one color, those with the most to gain first.
     private(set) var plans: [Side: [OpeningPlan]] = [:]
+    private var openingLines: [Side: [String: [OpeningLine]]] = [:]
     /// Positions the player often gets, to find their answer in.
     private(set) var puzzles: [Side: [Puzzle]] = [:]
     /// The latest games, as far as they have been looked at.
@@ -321,28 +322,38 @@ final class AppModel {
 
     // MARK: Openings and puzzles
 
-    private func updatePlans() {
+    /// Works out again what there is to do in the openings. After training, because reviews of single moves don't.
+    func updatePlans() {
         for side in Side.allCases {
             // Leaving the repertoire with a good move isn't a mistake.
             let own = lessons.filter { $0.side == side }.compactMap { lesson -> Lesson? in
                 let bad = lesson.mistakes.filter { !isPlayable($0.habit.move, in: $0.habit.position) }
                 return bad.isEmpty ? nil : Lesson(side: side, opening: lesson.opening, mistakes: bad, latest: lesson.latest)
             }
+            let gaps = gaps(side)
             let fixes = Fix.find(
-                lessons: own, chances: chances.filter { $0.side == side }, gaps: gaps(side), answers: answers, records: puzzleRecords, book: book)
-            let lines = Dictionary(openings(side).map { ($0.name, $0.lines) }) { first, _ in first }
-            plans[side] = OpeningPlan.all(side: side, results: results[side] ?? [], fixes: fixes, lines: lines)
+                lessons: own, chances: chances.filter { $0.side == side }, gaps: gaps, answers: answers, records: puzzleRecords, book: book)
+            let saved = Dictionary(openings(side).map { ($0.name, $0.lines) }) { first, _ in first }
+            plans[side] = OpeningPlan.all(side: side, results: results[side] ?? [], fixes: fixes, lines: saved)
+            openingLines[side] = OpeningLine.all(
+                repertoire: repertoire(side), tree: tree(side), gaps: gaps, fixes: fixes, answers: answers, records: puzzleRecords, book: book)
         }
     }
 
     func plan(_ side: Side, _ name: String) -> OpeningPlan? { plans[side]?.first { $0.name == name } }
+
+    /// The lines of an opening with what the player knows of them, weakest first.
+    func lines(_ side: Side, _ opening: String) -> [OpeningLine] { openingLines[side]?[opening] ?? [] }
 
     private func gaps(_ side: Side) -> [Repertoire.Gap] { repertoire(side).gaps(in: tree(side), minimum: commonGames(side)) }
 
     /// Finds the best replies to common moves that the repertoire has no answer to.
     private func findAnswers() async {
         for side in Side.allCases {
-            let open = gaps(side).filter { $0.tally.score < 0.5 }.map(\.path.position).filter { answers[$0.epd] == nil }
+            let gaps = gaps(side)
+            // Those that cost points come first.
+            let open = (gaps.filter { $0.tally.score < 0.5 } + gaps.filter { $0.tally.score >= 0.5 })
+                .map(\.path.position).filter { answers[$0.epd] == nil }
             for position in open.prefix(20) {
                 await letScreensGoFirst()
                 let best = await inBackground { await Engine.shared.best(in: position, count: 1, carefully: true) }.first
@@ -367,12 +378,6 @@ final class AppModel {
         if repertoire.isEmpty || !repertoire.answers(at: puzzle.position.key).isEmpty || !repertoire.agrees(with: puzzle.path) { return false }
         add(puzzle.path + [move], to: puzzle.side)
         return true
-    }
-
-    /// A few lines of an opening to play next.
-    func linesToPlay(_ side: Side, _ opening: String, through: Set<UInt64> = []) -> [[Move]] {
-        guard let lines = openings(side).first(where: { $0.name == opening })?.lines else { return [] }
-        return repertoire(side).linesToPlay(lines, tree: tree(side), through: through)
     }
 
     /// How often the player has made the mistake of this game, in this and all other games.
@@ -542,29 +547,15 @@ final class AppModel {
     func extendLines(_ side: Side) {
         guard extending == nil else { return }
         let tree = tree(side)
-        let bad = Set(verdicts.filter { $0.value.cost >= Mistake.threshold }.keys)
+        let bad = badMoves
         for line in repertoire(side).moveOrders(in: tree, bad: bad).prefix(30) { edit(side) { $0.add(line) } }
         let short = repertoire(side).shortLines()
         extending = (side, 0, short.count)
         Task {
             openRequests += 1
             for (index, start) in short.enumerated() {
-                var line = start
                 await coolDown()
-                while line.count < Repertoire.depth {
-                    let position = line.position
-                    // It has come back to a position with an answer.
-                    if position.turn == side, !repertoire(side).answers(at: position.key).isEmpty { break }
-                    let played = tree[position.key]?.branches.first
-                    let usable = played.map { $0.tally.total >= 2 && !bad.contains("\(position.epd)|\($0.move.uci)") } ?? false
-                    if let played, usable {
-                        line.append(played.move)
-                    } else if let best = await Engine.shared.best(in: position, count: 1).first {
-                        line.append(best.move)
-                    } else {
-                        break
-                    }
-                }
+                let line = await extended(start, side, tree, bad)
                 edit(side) { $0.add(line) }
                 extending = (side, index + 1, short.count)
             }
@@ -572,6 +563,38 @@ final class AppModel {
             extending = nil
             updateMistakes()
         }
+    }
+
+    private var badMoves: Set<String> { Set(verdicts.filter { $0.value.cost >= Mistake.threshold }.keys) }
+
+    /// Carries a line that has just been added on to move 12.
+    func extend(_ line: [Move], _ side: Side) {
+        Task {
+            openRequests += 1
+            let longer = await extended(line, side, tree(side), badMoves)
+            openRequests -= 1
+            edit(side) { $0.add(longer) }
+            updateMistakes()
+        }
+    }
+
+    private func extended(_ start: [Move], _ side: Side, _ tree: GameTree, _ bad: Set<String>) async -> [Move] {
+        var line = start
+        while line.count < Repertoire.depth {
+            let position = line.position
+            // It has come back to a position with an answer.
+            if position.turn == side, !repertoire(side).answers(at: position.key).isEmpty { break }
+            let played = tree[position.key]?.branches.first
+            let usable = played.map { $0.tally.total >= 2 && !bad.contains("\(position.epd)|\($0.move.uci)") } ?? false
+            if let played, usable {
+                line.append(played.move)
+            } else if let best = await Engine.shared.best(in: position, count: 1).first {
+                line.append(best.move)
+            } else {
+                break
+            }
+        }
+        return line
     }
 
     /// Repertoire lines by opening family, the largest first.

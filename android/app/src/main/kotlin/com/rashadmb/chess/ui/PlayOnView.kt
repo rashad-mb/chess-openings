@@ -11,15 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -42,14 +39,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rashadmb.chess.AppModel
-import com.rashadmb.chess.core.Idea
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.PlayOn
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.Slip
 import com.rashadmb.chess.core.Square
-import com.rashadmb.chess.core.Strategy
-import com.rashadmb.chess.core.StrategyBook
 import com.rashadmb.chess.core.Verdict
 import com.rashadmb.chess.core.label
 import com.rashadmb.chess.core.position
@@ -64,12 +58,6 @@ import kotlinx.coroutines.launch
  */
 class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map<String, List<List<Move>>>, val isFrequent: Boolean = false) {
     sealed interface Phase {
-        /** Looking for what to do from here, before the player's first move. */
-        data object Planning : Phase
-
-        /** The plan is on the board. */
-        data object Briefing : Phase
-
         /** The opponent is about to move. */
         data object Replying : Phase
         data object Asking : Phase
@@ -108,17 +96,6 @@ class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map
     var isGameOver by mutableStateOf(false)
         private set
 
-    /** What the player could do from where they took over, or null when that isn't clear. */
-    var plan by mutableStateOf<Strategy?>(null)
-        private set
-
-    /** What the opponent could do from there. */
-    var theirPlan by mutableStateOf<Strategy?>(null)
-        private set
-
-    /** How long [path] was when the plan was made, or null before that. */
-    private var planned: Int? = null
-
     /** Null for all openings. */
     var opening by mutableStateOf<String?>(null)
         private set
@@ -133,16 +110,6 @@ class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map
 
     /** Whether the player is about to make their first move. */
     val isFresh get() = path.size <= start.size + 1
-
-    /** What is left of a plan: ideas whose piece is still on its way. */
-    fun rest(plan: Strategy?): Strategy? {
-        val played = path.drop(planned ?: return null)
-        return plan?.ideas?.mapNotNull { it.after(played).rest }?.ifEmpty { null }?.let { Strategy(plan.side, it) }
-    }
-
-    /** The ideas of the player's plan, and whether they were carried out. */
-    val planResults: List<Pair<Idea, Boolean>>
-        get() = plan?.ideas.orEmpty().map { it to it.after(path.drop(planned ?: path.size)).isDone }
 
     fun choose(opening: String?) {
         if (opening == this.opening) return
@@ -166,9 +133,6 @@ class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map
         slips = emptyList()
         inaccuracies = emptyList()
         chances = null
-        plan = null
-        theirPlan = null
-        planned = null
         goOn()
     }
 
@@ -179,17 +143,8 @@ class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map
             isGameOver -> Phase.Finished
             position.turn != side -> Phase.Replying
             good >= PlayOn.MOVES || good + inaccuracies.size >= PlayOn.LIMIT -> Phase.Finished
-            planned == null && path.size >= StrategyBook.FIRST_PLY -> Phase.Planning
             else -> Phase.Asking
         }
-    }
-
-    fun showPlan() {
-        if (phase == Phase.Asking) phase = Phase.Briefing
-    }
-
-    fun hidePlan() {
-        if (phase == Phase.Briefing) phase = Phase.Asking
     }
 
     /** Does what the phase calls for: the opponent's move, a look at the player's, or the evaluation. */
@@ -204,16 +159,6 @@ class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map
                     path = path + move
                     goOn()
                 }
-            }
-            Phase.Planning -> {
-                val found = model.strategy(position, side)
-                planned = path.size
-                plan = found
-                phase = if (found == null) Phase.Asking else Phase.Briefing
-            }
-            Phase.Briefing -> {
-                if (path.size == planned && theirPlan == null) theirPlan = model.strategy(position, side.other)
-                model.whiteScore(path)?.let { score = it }
             }
             is Phase.Checking -> check(now)
             Phase.Asking -> model.whiteScore(path)?.let { score = it }
@@ -263,7 +208,7 @@ class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map
 }
 
 @Composable
-fun PlayOnView(model: AppModel, session: PlayOnSession, course: Course?, onClose: () -> Unit) {
+fun PlayOnView(model: AppModel, session: PlayOnSession, onClose: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     BackHandler(onBack = onClose)
     LaunchedEffect(session, session.phase, session.path) { session.advance() }
@@ -272,9 +217,9 @@ fun PlayOnView(model: AppModel, session: PlayOnSession, course: Course?, onClose
 
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         CloseBar(onClose, { if (session.starts.size > 1) OpeningMenu(session) }) {
-            if (course != null) StepBar(Step.PLAY_ON) else Text("Play on", style = MaterialTheme.typography.titleMedium)
+            Text("Play on", style = MaterialTheme.typography.titleMedium)
         }
-        if (session.phase == PlayOnSession.Phase.Finished) Result(session, course, onClose) else Game(model, session)
+        if (session.phase == PlayOnSession.Phase.Finished) Result(session) else Game(model, session)
     }
 }
 
@@ -303,11 +248,6 @@ private fun Game(model: AppModel, session: PlayOnSession) = Column(Modifier.fill
     val stopped = session.phase as? PlayOnSession.Phase.Stopped
     val player = remember(stopped) { stopped?.let { LinePlayer(it.slip) } }
     val score = player?.score ?: session.score
-    val isBriefing = session.phase == PlayOnSession.Phase.Briefing
-    var showsTheirs by remember(isBriefing, path) { mutableStateOf(false) }
-    val own = remember(isBriefing, path, session.plan) { if (isBriefing) session.rest(session.plan) else null }
-    val theirs = remember(isBriefing, path, session.theirPlan) { if (isBriefing) session.rest(session.theirPlan) else null }
-    val shown = if (showsTheirs) theirs else own
     Column(Modifier.weight(1f), Arrangement.spacedBy(12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp)) {
@@ -320,21 +260,16 @@ private fun Game(model: AppModel, session: PlayOnSession) = Column(Modifier.fill
         }
         EvaluatedBoard(
             score, player?.position ?: remember(path) { path.position }, session.side, player?.lastMove ?: path.lastOrNull(),
-            routes = shown?.ideas.orEmpty().mapIndexed { i, idea -> RouteArrow(idea.route, i + 1, if (shown?.side == session.side) Palette.plan else Palette.threat) },
             hint = session.hint.takeIf { stopped == null }, onMove = if (session.phase == PlayOnSession.Phase.Asking) session::play else null)
         if (stopped != null && player != null) {
             val name = stopped.slip.position.san(stopped.slip.move)
             if (stopped.isMistake) SlipPanel(player, "$name is a mistake", Palette.loss, stopped.slip.problem)
             else SlipPanel(player, "$name is playable, but not best", Color.White, null)
-        } else if (shown != null) {
-            PlanText(shown, session, theirs != null, showsTheirs) { showsTheirs = it }
         } else {
             Status(session)
         }
     }
-    if (isBriefing) {
-        ProminentButton("Play it", Modifier.fillMaxWidth().padding(16.dp, 8.dp), onClick = session::hidePlan)
-    } else if (stopped == null) {
+    if (stopped == null) {
         Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
             Progress(session.good, PlayOn.MOVES)
             Text("${session.good} of ${PlayOn.MOVES} good moves", color = Palette.dim)
@@ -347,17 +282,6 @@ private fun Game(model: AppModel, session: PlayOnSession) = Column(Modifier.fill
     }
 }
 
-/** Under the arrows: what they are for. */
-@Composable
-private fun PlanText(plan: Strategy, session: PlayOnSession, hasTheirs: Boolean, showsTheirs: Boolean, onSelect: (Boolean) -> Unit) {
-    val position = session.position
-    Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-        if (hasTheirs) Segments(listOf(false to "Your plan", true to "Their plan"), showsTheirs, Modifier.fillMaxWidth(), fill = true, onSelect = onSelect)
-        Text(remember(plan, position) { plan.title(position.king(plan.side.other)) }, style = MaterialTheme.typography.titleMedium)
-        Text(remember(plan, position) { plan.text(position, session.side) }, color = Palette.dim)
-    }
-}
-
 @Composable
 private fun Status(session: PlayOnSession) {
     val scope = rememberCoroutineScope()
@@ -367,18 +291,16 @@ private fun Status(session: PlayOnSession) {
                 Text(
                     if (!session.isFresh) "Your move" else if (session.isFrequent) "You often get here. What now?" else "Your line ends here. What now?", Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium)
-                if (remember(session.path, session.plan) { session.rest(session.plan) } != null) PlainButton("Plan", Modifier.padding(end = 8.dp), onClick = session::showPlan)
                 PlainButton("Hint", enabled = session.hint == null) { scope.launch { session.showHint() } }
             }
             is PlayOnSession.Phase.Checking -> Waiting("Checking your move")
-            PlayOnSession.Phase.Planning -> Waiting("Looking for a plan")
             else -> Text("${session.side.other.label} is thinking", color = Palette.dim)
         }
     }
 }
 
 @Composable
-private fun Result(session: PlayOnSession, course: Course?, onClose: () -> Unit) = Column(Modifier.fillMaxSize()) {
+private fun Result(session: PlayOnSession) = Column(Modifier.fillMaxSize()) {
     Column(Modifier.weight(1f), Arrangement.spacedBy(12.dp)) {
         Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(4.dp)) {
             Text(title(session), style = MaterialTheme.typography.titleLarge)
@@ -387,7 +309,6 @@ private fun Result(session: PlayOnSession, course: Course?, onClose: () -> Unit)
             }
         }
         EvaluatedBoard(session.score, session.position, session.side, session.path.lastOrNull())
-        if (session.plan != null) PlanResults(session)
         val slips = session.slips + session.inaccuracies
         if (slips.isNotEmpty()) {
             Text("What was better", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
@@ -405,29 +326,9 @@ private fun Result(session: PlayOnSession, course: Course?, onClose: () -> Unit)
             }
         }
     }
-    Column(Modifier.padding(16.dp, 8.dp), Arrangement.spacedBy(8.dp)) {
-        if (course != null) ProminentButton("Finish ${course.name}", Modifier.fillMaxWidth(), onClick = onClose)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PlainButton("Play again", Modifier.weight(1f).heightIn(min = 48.dp), onClick = session::replay)
-            if (course != null) PlainButton("Next position", Modifier.weight(1f).heightIn(min = 48.dp), onClick = session::newGame)
-            else ProminentButton("Next position", Modifier.weight(1f), onClick = session::newGame)
-        }
-    }
-}
-
-/** How much of the plan the player got in, in one row. */
-@Composable
-private fun PlanResults(session: PlayOnSession) = Row(
-    Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically
-) {
-    Text("Your plan", style = MaterialTheme.typography.titleMedium)
-    for ((idea, isDone) in session.planResults) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                if (isDone) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked, if (isDone) "Done" else "Not yet",
-                Modifier.size(18.dp), tint = if (isDone) Palette.win else Palette.dim)
-            Text(idea.name, color = if (isDone) Color.White else Palette.dim)
-        }
+    Row(Modifier.padding(16.dp, 8.dp), Arrangement.spacedBy(8.dp)) {
+        PlainButton("Play again", Modifier.weight(1f).heightIn(min = 48.dp), onClick = session::replay)
+        ProminentButton("Next position", Modifier.weight(1f), onClick = session::newGame)
     }
 }
 

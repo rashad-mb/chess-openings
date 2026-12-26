@@ -2,6 +2,19 @@
 
 The section of a version becomes the notes of its release on GitHub.
 
+## 1.2.2
+
+**Openings: your lines, and what you know of them**
+- An opening is now simply the list of its lines, grouped by the moves they begin with. Each one is known, shaky, new, or missing an answer.
+- One Practice button plays all of them, not just three, starting with the weakest. Tap a line to play only that one.
+- Your mistakes come up inside the line they happen in, with the explanation.
+- Common replies you have no answer to come up too. The move you find goes into your lines, carried on to move 12.
+- When you finish a line without a miss, you see the plan for the moves after it: yours, and your opponent's.
+- Your lines and what you have learned stay as they are.
+
+**Play on**
+- Back to how it was before 1.2.1, without the plan. You find it under Puzzles.
+
 ## 1.2.1
 
 **Play on: see the plan first**

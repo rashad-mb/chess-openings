@@ -1,99 +1,76 @@
 import SwiftUI
 
-/// What to do in an opening, in this order.
-enum Step: Int, CaseIterable { case fix, lines, playOn }
+// MARK: Status
 
-/// How far a course is: one bar for each step.
-struct StepBar: View {
-    let step: Step
+private extension OpeningLine.Status {
+    /// From what is learned to what is not.
+    static let shown: [OpeningLine.Status] = [.known, .shaky, .new, .missing]
 
-    var body: some View {
-        HStack(spacing: 6) {
-            ForEach(Step.allCases, id: \.self) { item in
-                Capsule().fill(item.rawValue <= step.rawValue ? Color.brand : Color.gray.opacity(0.35)).frame(height: 5)
-            }
+    var color: Color {
+        switch self {
+        case .known: .win
+        case .shaky: .shaky
+        case .missing: .loss
+        case .new: .gray
         }
-        .frame(width: 150)
-        .accessibilityElement()
-        .accessibilityLabel("Step \(step.rawValue + 1) of 3")
+    }
+
+    var label: String {
+        switch self {
+        case .known: "known"
+        case .shaky: "shaky"
+        case .missing: "missing"
+        case .new: "new"
+        }
+    }
+
+    var icon: some View {
+        let name = switch self {
+        case .known: "checkmark.circle.fill"
+        case .shaky: "exclamationmark.circle.fill"
+        case .missing: "questionmark.circle"
+        case .new: "circle"
+        }
+        return Image(systemName: name).foregroundStyle(color).accessibilityLabel(label)
     }
 }
 
-// MARK: Course
+/// How many of some lines have each status.
+private struct StatusCount: Identifiable {
+    let status: OpeningLine.Status
+    let count: Int
+    var id: OpeningLine.Status { status }
 
-/// Goes through the steps of one opening. What there is to fix is taken from when it started.
-@MainActor @Observable
-final class Course: Identifiable {
-    enum Stage {
-        case fix(PuzzleSession), lines(TrainingSession), playOn(PlayOnSession)
+    static func of(_ lines: [OpeningLine]) -> [StatusCount] {
+        OpeningLine.Status.shown.map { status in StatusCount(status: status, count: lines.filter { $0.status == status }.count) }
+            .filter { $0.count > 0 }
     }
+}
 
-    let plan: OpeningPlan
-    private(set) var stage: Stage?
+/// How many of the lines are known, shaky, new and missing. Lines without an answer are only an outline.
+private struct StatusBar: View {
+    let lines: [OpeningLine]
 
-    private let model: AppModel
-    /// The lines that were just played, to play on from.
-    private var lines: [[Move]] = []
-
-    /// Nil when neither the step nor a later one has anything in it.
-    init?(model: AppModel, plan: OpeningPlan, from step: Step) {
-        self.model = model
-        self.plan = plan
-        open(step)
-        if stage == nil { return nil }
-    }
-
-    /// Opens a step, or the next one that has something in it.
-    private func open(_ first: Step) {
-        stage = nil
-        for step in Step.allCases where step.rawValue >= first.rawValue && stage == nil {
-            switch step {
-            case .fix:
-                if !plan.fixes.isEmpty {
-                    stage = .fix(PuzzleSession(model: model, side: plan.side, puzzles: plan.fixes.flatMap(\.puzzles), isCourse: true))
+    var body: some View {
+        let counts = StatusCount.of(lines)
+        GeometryReader { space in
+            let width = space.size.width - CGFloat(counts.count - 1) * 3
+            HStack(spacing: 3) {
+                ForEach(counts) { item in
+                    Group {
+                        switch item.status {
+                        case .missing: Capsule().strokeBorder(item.status.color, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                        case .new: Capsule().fill(Color.gray.opacity(0.35))
+                        default: Capsule().fill(item.status.color)
+                        }
+                    }
+                    .frame(width: max(0, width * CGFloat(item.count) / CGFloat(max(1, lines.count))))
                 }
-            case .lines:
-                if model.repertoire(plan.side).isEmpty, model.unchecked == 0 { model.buildRepertoire(plan.side) }
-                lines = model.linesToPlay(plan.side, plan.name, through: Set(plan.fixes.flatMap(\.puzzles).map(\.position.key)))
-                if !lines.isEmpty { stage = .lines(TrainingSession(model: model, side: plan.side, lines: lines)) }
-            case .playOn:
-                let ends = lines.filter { $0.count >= 6 && !$0.position.legalMoves().isEmpty }
-                let starts = ends.isEmpty ? model.starts(plan) : ends
-                if !starts.isEmpty { stage = .playOn(PlayOnSession(model: model, side: plan.side, starts: [plan.name: starts])) }
             }
         }
+        .frame(height: 8)
+        .accessibilityHidden(true)
     }
-
-    /// Goes on to the next step. Returns false when there is none.
-    func goOn() -> Bool {
-        switch stage {
-        case .fix: open(.lines)
-        case .lines: open(.playOn)
-        case .playOn, nil: stage = nil
-        }
-        return stage != nil
-    }
-}
-
-private extension AppModel {
-    /// Where to play on in an opening.
-    func starts(_ plan: OpeningPlan) -> [[Move]] { playOnStarts(plan.side)[plan.name] ?? frequentStarts(plan.side)[plan.name] ?? [] }
-}
-
-struct CourseView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State var course: Course
-
-    var body: some View {
-        switch course.stage {
-        case .fix(let session): PuzzleView(session: session, onDone: goOn)
-        case .lines(let session): TrainingView(session: session, onDone: goOn)
-        case .playOn(let session): PlayOnView(session: session, course: course.plan.name)
-        case nil: Color.clear
-        }
-    }
-
-    private func goOn() { if !course.goOn() { dismiss() } }
 }
 
 // MARK: Openings
@@ -110,7 +87,7 @@ struct LinesLink: Hashable {
     let name: String
 }
 
-/// The opening to work on next, and the ones after it.
+/// All openings of one color with how well the player knows them, those with the most to gain first.
 struct OpeningsView: View {
     @Environment(AppModel.self) private var model
     @State private var side = Side.white
@@ -122,8 +99,9 @@ struct OpeningsView: View {
             Group {
                 if model.gameCount == 0 {
                     NoGamesView()
-                } else if let plans = model.plans[side], let first = plans.first {
-                    list(first, Array(plans.dropFirst()))
+                } else if let plans = model.plans[side], !plans.isEmpty {
+                    // A mistake can belong to an opening that no game or line ends in.
+                    list(plans.filter { $0.tally.total > 0 || !model.lines(side, $0.name).isEmpty })
                 } else {
                     ContentUnavailableView("No games with \(side.name)", systemImage: "book", description: Text("Try a longer period."))
                 }
@@ -131,7 +109,7 @@ struct OpeningsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .mainToolbar()
             .toolbar { ToolbarItem(placement: .principal) { SidePicker(side: $side) } }
-            .navigationDestination(for: PlanLink.self) { PlanView(side: $0.side, name: $0.name, path: $path) }
+            .navigationDestination(for: PlanLink.self) { OpeningView(side: $0.side, name: $0.name, path: $path) }
             .navigationDestination(for: LinesLink.self) { LinesView(side: $0.side, name: $0.name) }
             .navigationDestination(for: Lesson.self) { LessonView(lesson: $0) }
             .navigationDestination(for: MissedChance.self) { ChanceView(chance: $0) }
@@ -139,125 +117,112 @@ struct OpeningsView: View {
         }
     }
 
-    private func list(_ first: OpeningPlan, _ rest: [OpeningPlan]) -> some View {
-        let common = rest.filter { !$0.fixes.isEmpty || $0.tally.total >= model.commonGames(side) }
-        let shown = showsAll ? rest : Array(common.prefix(4))
-        return List {
-            if let error = model.syncError {
-                Label(error, systemImage: "wifi.exclamationmark").foregroundStyle(.secondary)
-            }
-            Section {
-                nextUp(first)
-            } header: {
-                VStack(alignment: .leading, spacing: 8) {
-                    if model.unchecked > 0 {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                            Text("Checking \(counted(model.unchecked, "more move"))").font(.subheadline)
-                        }
-                    }
-                    Text(first.fixes.isEmpty ? "Keep it fresh" : "Work on this next").font(.title2.bold()).foregroundStyle(Color.primary)
+    private func list(_ plans: [OpeningPlan]) -> some View {
+        let frequent = plans.filter { !$0.fixes.isEmpty || $0.tally.total >= model.commonGames(side) }
+        let common = Array((frequent.isEmpty ? plans : frequent).prefix(6))
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                if let error = model.syncError {
+                    Label(error, systemImage: "wifi.exclamationmark").foregroundStyle(.secondary)
                 }
-                .textCase(nil)
-            }
-            if !shown.isEmpty {
-                Section("Then these") {
-                    ForEach(shown, id: \.name) { plan in
-                        NavigationLink(value: PlanLink(side: side, name: plan.name)) { row(plan) }
-                    }
+                if model.unchecked > 0 { BusyRow(text: "Checking \(counted(model.unchecked, "more move"))") }
+                ExtendingRow(side: side)
+                Text("Your openings").font(.title2.bold()).padding(.top, 4)
+                if model.repertoire(side).isEmpty { BuildCard(side: side) }
+                ForEach(showsAll ? plans : common, id: \.name) { plan in
+                    NavigationLink(value: PlanLink(side: side, name: plan.name)) { row(plan) }.buttonStyle(.plain)
                 }
-            }
-            if showsAll || rest.count > shown.count {
-                Section {
+                if plans.count > common.count {
                     Button(showsAll ? "Show fewer" : "All \(side.name) openings") { withAnimation { showsAll.toggle() } }
+                        .padding(.vertical, 8)
                 }
             }
-        }
-    }
-
-    private func nextUp(_ plan: OpeningPlan) -> some View {
-        Button { path.append(PlanLink(side: side, name: plan.name)) } label: {
-            VStack(spacing: 16) {
-                HStack(spacing: 16) {
-                    Group {
-                        if let fix = plan.fixes.first { FixBoard(fix: fix) } else { BoardView(position: plan.path.position, side: side) }
-                    }
-                    .frame(width: 132)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(plan.name).font(.title3.bold()).foregroundStyle(Color.primary)
-                        Text(summary(plan)).foregroundStyle(Color.secondary)
-                    }
-                    .multilineTextAlignment(.leading)
-                    Spacer(minLength: 0)
-                }
-                Text("Start")
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 13)
-                    .background(Color.button, in: .capsule)
-            }
-            .padding(.vertical, 8)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func summary(_ plan: OpeningPlan) -> String {
-        switch plan.fixes.count {
-        case 0: "Nothing goes wrong here repeatedly."
-        case 1: "One mistake costs you the most points here."
-        case 2: "Two mistakes cost you the most points here."
-        default: "Three mistakes cost you the most points here."
+            .padding()
         }
     }
 
     private func row(_ plan: OpeningPlan) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
+        let lines = model.lines(side, plan.name)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
                 Text(plan.name).font(.headline)
-                Text(plan.fixes.isEmpty ? "Nothing repeated lately" : "\(counted(plan.fixes.count, "mistake")) to fix")
+                Spacer(minLength: 0)
+                Text(counted(plan.tally.total, "game")).font(.subheadline).foregroundStyle(.secondary)
+            }
+            if lines.isEmpty {
+                Text("No lines yet").font(.subheadline).foregroundStyle(.secondary)
+            } else {
+                StatusBar(lines: lines)
+                Text(StatusCount.of(lines).map { "\($0.count) \($0.status.label)" }.joined(separator: ", "))
                     .font(.subheadline).foregroundStyle(.secondary)
             }
-            Spacer()
-            if plan.fixes.isEmpty { Image(systemName: "checkmark").foregroundStyle(.tint) }
         }
-        .padding(.vertical, 4)
+        .multilineTextAlignment(.leading)
+        .card()
+        .contentShape(.rect)
     }
 }
 
-/// The position with what goes wrong in it.
-private struct FixBoard: View {
-    let fix: Fix
+private struct BusyRow: View {
+    let text: String
 
     var body: some View {
-        let puzzle = fix.puzzle
-        BoardView(position: puzzle.position, side: puzzle.side, arrows: arrow(puzzle).map { [$0] } ?? [])
+        HStack(spacing: 8) {
+            ProgressView()
+            Text(text).font(.subheadline).foregroundStyle(.secondary)
+        }
     }
+}
 
-    private func arrow(_ puzzle: Puzzle) -> Arrow? {
-        if let mistake = puzzle.mistake { return Arrow(move: mistake, color: .loss) }
-        return puzzle.path.last.map { Arrow(move: $0, color: .orange) }
+private struct ExtendingRow: View {
+    @Environment(AppModel.self) private var model
+    let side: Side
+
+    var body: some View {
+        if let extending = model.extending, extending.side == side {
+            BusyRow(text: "Extending your lines to move 12, \(extending.done) of \(extending.total)")
+        }
+    }
+}
+
+/// Shown until there are lines.
+private struct BuildCard: View {
+    @Environment(AppModel.self) private var model
+    let side: Side
+
+    var body: some View {
+        let isReady = model.unchecked == 0
+        VStack(alignment: .leading, spacing: 12) {
+            Text("You have no \(side.name) lines yet").font(.headline)
+            Text(isReady ? "Made from the moves you already play, with better ones where yours cost you points." : "Ready when your moves are checked.")
+                .foregroundStyle(.secondary)
+            Button { model.buildRepertoire(side) } label: { Text("Build my lines").frame(maxWidth: .infinity).padding(.vertical, 6) }
+                .prominent()
+                .disabled(!isReady)
+        }
+        .card()
     }
 }
 
 // MARK: One opening
 
-/// One opening: its three steps, from top to bottom.
-struct PlanView: View {
+/// One opening: its lines by the moves they begin with, and practice that starts with the weakest.
+struct OpeningView: View {
     @Environment(AppModel.self) private var model
     let side: Side
     let name: String
     /// Every screen from here on has to go through the path. A screen pushed in any other way can't open links itself:
     /// the stack puts itself back to what the path says.
     @Binding var path: NavigationPath
-    @State private var course: Course?
+    @State private var session: TrainingSession?
+    /// Groups that were opened or closed, by the moves they begin with.
+    @State private var toggled: [[Move]: Bool] = [:]
 
     var body: some View {
         Group {
-            // A mistake can move to another opening when more games come in.
+            // The last line of an opening can be removed, or belong to another when more games come in.
             if let plan = model.plan(side, name) {
-                steps(plan)
+                page(plan)
             } else {
                 ContentUnavailableView("Nothing here any more", systemImage: "checkmark.circle")
             }
@@ -265,43 +230,39 @@ struct PlanView: View {
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
-        .fullScreenCover(item: $course) { CourseView(course: $0) }
+        .fullScreenCover(item: $session) { TrainingView(session: $0) }
     }
 
-    private func start(_ plan: OpeningPlan, _ step: Step) { course = Course(model: model, plan: plan, from: step) }
+    private func practise(_ lines: [OpeningLine]) { session = TrainingSession(model: model, side: side, lines: lines) }
 
-    private func steps(_ plan: OpeningPlan) -> some View {
-        let fixes = plan.fixes
-        let lines = model.linesToPlay(side, name)
-        let canBuild = model.repertoire(side).isEmpty && model.unchecked == 0
-        let starts = model.starts(plan)
+    private func page(_ plan: OpeningPlan) -> some View {
+        let lines = model.lines(side, name)
+        let groups = LineGroup.of(lines, tree: model.tree(side))
         return ScrollView {
-            VStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 14) {
-                    header(1, "Fix your mistakes", fixText(fixes.count), isDone: fixes.isEmpty, action: fixes.isEmpty ? nil : { start(plan, .fix) })
-                    if !fixes.isEmpty {
-                        HStack(alignment: .top, spacing: 14) {
-                            ForEach(fixes, id: \.puzzle.id) { cell($0) }
-                            // Boards keep their size when there are fewer.
-                            ForEach(fixes.count..<OpeningPlan.fixes, id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
-                        }
+            LazyVStack(alignment: .leading, spacing: 12) {
+                ExtendingRow(side: side)
+                if !lines.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("\(lines.filter { $0.status == .known }.count) of \(counted(lines.count, "line")) known").font(.title3.bold())
+                        StatusBar(lines: lines)
                     }
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 4)
                 }
-                .card()
-                header(
-                    2, lines.count > 1 ? "Play your lines" : "Play your line", lineText(!lines.isEmpty, !fixes.isEmpty),
-                    action: lines.isEmpty && !canBuild ? nil : { start(plan, .lines) })
-                    .card()
-                header(
-                    3, "Play on", starts.isEmpty ? "Needs a few more games" : "The line ends. Find \(PlayOn.moves) good moves on your own.",
-                    action: starts.isEmpty ? nil : { start(plan, .playOn) })
-                    .card()
+                if model.repertoire(side).isEmpty {
+                    BuildCard(side: side)
+                } else if lines.isEmpty {
+                    Text("No lines here yet. You can add some under Edit lines.").foregroundStyle(.secondary)
+                }
+                ForEach(groups, id: \.self) { group in
+                    let isOpen = toggled[group.path] ?? (group == groups.first)
+                    GroupCard(group: group, isOpen: isOpen, onToggle: { withAnimation { toggled[group.path] = !isOpen } }, onPlay: { practise([$0]) })
+                }
             }
             .padding()
         }
         .safeAreaInset(edge: .bottom) {
-            PractiseButton(title: "Start") { start(plan, .fix) }
-                .disabled(fixes.isEmpty && lines.isEmpty && starts.isEmpty)
+            if !lines.isEmpty { PractiseButton(title: "Practice") { practise(lines) } }
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -312,81 +273,99 @@ struct PlanView: View {
             }
         }
     }
+}
 
-    private func fixText(_ count: Int) -> String {
-        switch count {
-        case 0: "Nothing goes wrong here repeatedly"
-        case 1: "The one that costs you the most"
-        case 2: "The two that cost you the most"
-        default: "The three that cost you the most"
-        }
+/// Lines that begin alike. A single one needs no header.
+private struct GroupCard: View {
+    let group: LineGroup
+    let isOpen: Bool
+    let onToggle: () -> Void
+    let onPlay: (OpeningLine) -> Void
+
+    private var title: String {
+        // Two moves are enough to tell the groups apart.
+        let names = group.heads.suffix(2).map { LineRow.lastMove(Array(group.path.prefix($0))) }.filter { !$0.isEmpty }
+        return names.isEmpty ? "All lines" : "After \(names.joined(separator: ", "))"
     }
 
-    private func lineText(_ hasLines: Bool, _ hasFixes: Bool) -> String {
-        if hasLines { return hasFixes ? "Up to move 12, starting with those your mistakes happen in" : "The ones you get most, up to move 12" }
-        if !model.repertoire(side).isEmpty { return "No lines saved here yet. Add them under Edit lines." }
-        return model.unchecked > 0 ? "Ready when your moves are checked" : "Made from the moves you already play"
-    }
-
-    private func header(_ number: Int, _ title: String, _ text: String, isDone: Bool = false, action: (() -> Void)?) -> some View {
-        Button { action?() } label: {
-            HStack(spacing: 12) {
-                ZStack {
-                    Circle().fill(number == 1 && !isDone ? Color.brand : Color.gray.opacity(0.3))
-                    if isDone {
-                        Image(systemName: "checkmark").foregroundStyle(Color.brand)
-                    } else {
-                        Text("\(number)").foregroundStyle(number == 1 ? Color.black : Color.white)
+    var body: some View {
+        VStack(spacing: 0) {
+            if group.rows.count == 1 {
+                row(group.rows[0].line, title)
+            } else {
+                header
+                if isOpen {
+                    ForEach(group.rows, id: \.self) { item in
+                        Divider().padding(.leading)
+                        let names = item.forks.map { LineRow.lastMove(Array(item.line.path.prefix($0))) }
+                        row(item.line, names.isEmpty ? "Main line" : names.joined(separator: ", "))
                     }
                 }
-                .font(.subheadline.bold())
-                .frame(width: 32, height: 32)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.headline).foregroundStyle(Color.primary)
-                    Text(text).font(.subheadline).foregroundStyle(Color.secondary)
-                }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                if action != nil { Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary) }
             }
+        }
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 24))
+    }
+
+    private var header: some View {
+        Button(action: onToggle) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline)
+                    if group.games > 0 { Text(counted(group.games, "game")).font(.subheadline).foregroundStyle(.secondary) }
+                }
+                Spacer(minLength: 0)
+                if !isOpen {
+                    ForEach(StatusCount.of(group.rows.map(\.line))) { item in
+                        HStack(spacing: 3) {
+                            item.status.icon
+                            Text("\(item.count)").foregroundStyle(.secondary)
+                        }
+                        .font(.footnote)
+                    }
+                }
+                Image(systemName: isOpen ? "chevron.up" : "chevron.down").font(.footnote.bold()).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 12)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .allowsHitTesting(action != nil)
+        .accessibilityHint(isOpen ? "Closes the group" : "Opens the group")
     }
 
-    @ViewBuilder
-    private func cell(_ fix: Fix) -> some View {
-        switch fix.source {
-        case .repeated(let lesson): NavigationLink(value: lesson) { label(fix) }.buttonStyle(.plain)
-        case .missed(let chance): NavigationLink(value: chance) { label(fix) }.buttonStyle(.plain)
-        case .unanswered: NavigationLink(value: Spot(side: side, line: fix.puzzle.path)) { label(fix) }.buttonStyle(.plain)
+    private func row(_ line: OpeningLine, _ title: String) -> some View {
+        Button { onPlay(line) } label: {
+            HStack(spacing: 12) {
+                line.status.icon.font(.title3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                    if let problem = problem(line) { Text(problem).font(.subheadline).foregroundStyle(line.status.color) }
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                if line.games > 0 {
+                    Text("\(line.games)").font(.subheadline).foregroundStyle(.secondary).accessibilityLabel(counted(line.games, "game"))
+                }
+                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 12)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Plays this line")
+    }
+
+    private func problem(_ line: OpeningLine) -> String? {
+        switch line.status {
+        case .missing: return "No answer yet"
+        case .new, .known: return nil
+        case .shaky:
+            guard let (puzzle, move) = line.problem else { return "Missed when you practised" }
+            if puzzle.isChance { return "You missed a chance on move \(move)" }
+            return puzzle.games > 1 ? "You often go wrong on move \(move)" : "You went wrong on move \(move)"
         }
     }
-
-    private func label(_ fix: Fix) -> some View {
-        let words = words(fix)
-        return VStack(alignment: .leading, spacing: 4) {
-            FixBoard(fix: fix)
-            Text(words.title).font(.subheadline.bold())
-            Text(words.detail).font(.caption).foregroundStyle(.secondary)
-        }
-        .multilineTextAlignment(.leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(.rect)
-    }
-
-    private func words(_ fix: Fix) -> (title: String, detail: String) {
-        let puzzle = fix.puzzle
-        let last = puzzle.path.last.map { Array(puzzle.path.dropLast()).position.san($0) } ?? ""
-        switch fix.source {
-        case .repeated: return (puzzle.mistake.map(puzzle.position.san) ?? "", times(fix.count))
-        case .missed: return ("After \(last)", "Chance missed \(times(fix.count).lowercased())")
-        case .unanswered(let gap): return ("Against \(last)", "\(counted(fix.count, "game")), \(gap.tally.percent) score")
-        }
-    }
-
-    private func times(_ n: Int) -> String { n == 1 ? "Once" : "\(n) times" }
 }
 
 extension View {
@@ -418,6 +397,18 @@ struct LinesView: View {
                 }
             }
             ExtendSection(side: side)
+            let fixes = (model.plan(side, name)?.fixes ?? []).filter { if case .unanswered = $0.source { false } else { true } }
+            if !fixes.isEmpty {
+                Section("What costs you the most") {
+                    ForEach(fixes, id: \.puzzle.id) { fix in
+                        switch fix.source {
+                        case .repeated(let lesson): NavigationLink(value: lesson) { row(fix) }
+                        case .missed(let chance): NavigationLink(value: chance) { row(fix) }
+                        case .unanswered: EmptyView()
+                        }
+                    }
+                }
+            }
             if !gaps.isEmpty {
                 Section("Replies you have no answer to") {
                     ForEach(gaps.prefix(8)) { gap in
@@ -446,6 +437,15 @@ struct LinesView: View {
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
+    }
+
+    private func row(_ fix: Fix) -> some View {
+        let puzzle = fix.puzzle, games = counted(fix.count, "game")
+        let last = puzzle.path.last.map { Array(puzzle.path.dropLast()).position.san($0) } ?? ""
+        return LineRow(
+            line: puzzle.path, side: side, title: puzzle.mistake.map(puzzle.position.san) ?? "After \(last)",
+            subtitle: model.book.name(of: puzzle.path)?.name ?? "Opening",
+            detail: puzzle.mistake == nil ? "Chance missed in \(games)" : "Played in \(games)")
     }
 
     private func variation(_ line: [Move]) -> String {

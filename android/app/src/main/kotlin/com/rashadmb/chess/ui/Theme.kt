@@ -15,6 +15,7 @@ object Palette {
     val darkSquare = Color(0xFF4F8270)
     val win = Color(0xFF5CBF7A)
     val loss = Color(0xFFF06B63)
+    val shaky = Color(0xFFE0A53A)
 
     /** The arrows of a plan, readable on both square colors. */
     val plan = Color(0xFF2E9E5B)

@@ -39,10 +39,10 @@ import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.Strictness
 import com.rashadmb.chess.core.Verdict
 import com.rashadmb.chess.core.Fix
+import com.rashadmb.chess.core.OpeningLine
 import com.rashadmb.chess.core.OpeningPlan
 import com.rashadmb.chess.core.answerPuzzles
 import com.rashadmb.chess.core.frequentPositions
-import com.rashadmb.chess.core.linesToPlay
 import com.rashadmb.chess.core.habits
 import com.rashadmb.chess.core.mistakes
 import com.rashadmb.chess.core.ownMoves
@@ -153,7 +153,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** The best replies to moves that the repertoire has no answer to, by position. */
     private var answers by mutableStateOf(emptyMap<String, Move>())
 
-    private val plans = Side.entries.associateWith { side -> derivedStateOf { makePlans(side) } }
+    private val fixes = Side.entries.associateWith { side -> derivedStateOf { findFixes(side) } }
+    private val plans = Side.entries.associateWith { side ->
+        derivedStateOf {
+            OpeningPlan.all(side, results[side].orEmpty(), fixes.getValue(side).value, openings(side).associate { it.name to it.lines })
+        }
+    }
+    private val lines = Side.entries.associateWith { side ->
+        derivedStateOf {
+            OpeningLine.all(repertoire(side), tree(side), gaps(side), fixes.getValue(side).value, answers, puzzleRecords, book)
+        }
+    }
     private val answerPuzzles = Side.entries.associateWith { side ->
         derivedStateOf { answerPuzzles(habits[side].orEmpty(), verdicts, repertoire(side)) }
     }
@@ -432,14 +442,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Every opening with one color, those with the most to gain first. */
     fun plans(side: Side): List<OpeningPlan> = plans.getValue(side).value
 
-    private fun makePlans(side: Side): List<OpeningPlan> {
+    /** The lines of an opening with what the player knows of them, weakest first. */
+    fun lines(side: Side, opening: String): List<OpeningLine> = lines.getValue(side).value[opening].orEmpty()
+
+    private fun findFixes(side: Side): List<Fix> {
         // Leaving the repertoire with a good move isn't a mistake.
         val own = lessons.filter { it.side == side }.mapNotNull { lesson ->
             lesson.mistakes.filter { !isPlayable(it.habit.move, it.habit.position) }
                 .ifEmpty { null }?.let { lesson.copy(mistakes = it) }
         }
-        val fixes = Fix.find(own, chances.filter { it.side == side }, gaps(side), answers, puzzleRecords, book)
-        return OpeningPlan.all(side, results[side].orEmpty(), fixes, openings(side).associate { it.name to it.lines })
+        return Fix.find(own, chances.filter { it.side == side }, gaps(side), answers, puzzleRecords, book)
     }
 
     private fun gaps(side: Side) = repertoire(side).gaps(tree(side), commonGames(side))
@@ -447,7 +459,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Finds the best replies to common moves that the repertoire has no answer to. */
     private suspend fun findAnswers() {
         for (side in Side.entries) {
-            val open = gaps(side).filter { it.tally.score < 0.5 }.map { it.path.position }.filter { it.epd !in answers }
+            // Those that cost points come first.
+            val open = gaps(side).sortedBy { it.tally.score >= 0.5 }.map { it.path.position }.filter { it.epd !in answers }
             for (position in open.take(20)) {
                 letScreensGoFirst()
                 val best = inBackground { Engine.best(position, 1, true) }.firstOrNull() ?: continue
@@ -472,12 +485,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (repertoire.isEmpty || repertoire.answers(puzzle.position.key).isNotEmpty() || !repertoire.agrees(puzzle.path)) return false
         add(puzzle.path + move, puzzle.side)
         return true
-    }
-
-    /** A few lines of an opening to play next. */
-    fun linesToPlay(side: Side, opening: String, through: Set<Long>): List<List<Move>> {
-        val lines = openings(side).firstOrNull { it.name == opening }?.lines ?: return emptyList()
-        return repertoire(side).linesToPlay(lines, tree(side), through)
     }
 
     /** How often the player has made the mistake of this game, in this and all other games. */
@@ -636,7 +643,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun extendLines(side: Side) {
         if (extending != null) return
         val tree = tree(side)
-        val bad = verdicts.filterValues { it.cost >= Mistake.THRESHOLD }.keys
+        val bad = badMoves
         for (line in repertoire(side).moveOrders(tree, bad).take(30)) edit(side) { it.adding(line) }
         val short = repertoire(side).shortLines()
         extending = Extension(side, 0, short.size)
@@ -650,6 +657,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             extending = null
+            updateMistakes()
+        }
+    }
+
+    private val badMoves get() = verdicts.filterValues { it.cost >= Mistake.THRESHOLD }.keys
+
+    /** Carries a line that has just been added on to move 12. */
+    fun extend(line: List<Move>, side: Side) {
+        viewModelScope.launch {
+            val longer = askEngine { extended(line, side, tree(side), badMoves) }
+            edit(side) { it.adding(longer) }
             updateMistakes()
         }
     }
