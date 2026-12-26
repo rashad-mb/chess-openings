@@ -43,6 +43,13 @@ final class AppModel {
             refresh()
         }
     }
+    /// What counts as a clean opening in the latest games.
+    var strictness: Strictness {
+        didSet {
+            UserDefaults.standard.set(strictness.rawValue, forKey: "strictness")
+            updateReviews()
+        }
+    }
 
     private(set) var archive: GameArchive
     private(set) var isSyncing = false
@@ -92,6 +99,7 @@ final class AppModel {
         username = defaults.string(forKey: "username") ?? ""
         range = GameRange(rawValue: defaults.string(forKey: "range") ?? "") ?? .year
         timeClass = defaults.string(forKey: "timeClass")
+        strictness = (defaults.object(forKey: "strictness") as? Int).flatMap(Strictness.init) ?? .normal
         tab = AppTab(rawValue: defaults.string(forKey: "tab") ?? "") ?? .openings
         archive = Store.load("games") ?? GameArchive()
         verdicts = Store.load("verdicts") ?? [:]
@@ -207,7 +215,7 @@ final class AppModel {
             if !Task.isCancelled { await reviewGames(AppModel.reviewedGames) }
             if !Task.isCancelled { await findAnswers() }
             // Missed chances are rare, so more games are searched for them once everything else is done.
-            if !Task.isCancelled { await reviewGames(AppModel.searchedGames) }
+            if !Task.isCancelled { await reviewGames(AppModel.searchedGames, doubt: Mistake.threshold) }
         }
     }
 
@@ -231,7 +239,9 @@ final class AppModel {
 
     private func updateReviews() {
         let latest = latestGames(AppModel.reviewedGames)
-        reviews = latest.compactMap { GameReview($0, book: book, verdicts: verdicts) }
+        reviews = latest.compactMap {
+            GameReview($0, book: book, verdicts: verdicts, tree: tree($0.side), strictness: strictness)
+        }
         unreviewed = latest.count - reviews.count
         let found = MissedChance.find(in: trees.values.flatMap(\.games), steps: steps, verdicts: verdicts)
         if found != chances {
@@ -240,23 +250,25 @@ final class AppModel {
         }
     }
 
-    /// Judges every move of the latest games up to the first that really hurt.
-    private func reviewGames(_ count: Int) async {
-        for game in latestGames(count) where GameReview(game, book: book, verdicts: verdicts) == nil {
-            for item in game.ownMoves {
-                if verdicts[item.id] == nil {
-                    await letScreensGoFirst()
-                    let verdict = await inBackground { await Engine.shared.judge(item.move, in: item.position) }
-                    if Task.isCancelled { return }
-                    guard let verdict else { break }
-                    verdicts[item.id] = verdict
-                }
-                if let verdict = verdicts[item.id], verdict.best != item.move, verdict.cost >= GameReview.threshold { break }
+    /// Judges every move of the latest games. Moves that seem to give away `doubt` or more are searched carefully.
+    private func reviewGames(_ count: Int, doubt: Double = GameReview.doubt) async {
+        var hasNews = false
+        for game in latestGames(count) {
+            let waiting = game.ownMoves.filter { verdicts[$0.id]?.isSettled(from: doubt) != true }
+            if waiting.isEmpty { continue }
+            for item in waiting {
+                await letScreensGoFirst()
+                let verdict = await inBackground { await Engine.shared.judge(item.move, in: item.position, doubt: doubt) }
+                if Task.isCancelled { return }
+                guard let verdict else { break }
+                verdicts[item.id] = verdict
+                hasNews = true
             }
             Store.save(verdicts, "verdicts")
             updateReviews()
         }
-        updateReviews()
+        // A careful search can turn a move of the openings into a mistake, or the other way round.
+        if hasNews { updateMistakes() }
     }
 
     private var uncheckedHabits: [Habit] { habits.values.flatMap { $0 }.filter { verdicts[$0.id] == nil } }
@@ -417,8 +429,7 @@ final class AppModel {
     }
 
     func verdict(on move: Move, in position: Position, doubt: Double = Mistake.threshold) async -> Verdict? {
-        // A saved verdict between the two may come from the quick search only.
-        if let known = verdicts[Verdict.id(move, in: position)], !(doubt..<Mistake.threshold ~= known.cost) { return known }
+        if let known = verdicts[Verdict.id(move, in: position)], known.isSettled(from: doubt) { return known }
         openRequests += 1
         defer { openRequests -= 1 }
         return await Engine.shared.judge(move, in: position, doubt: doubt)

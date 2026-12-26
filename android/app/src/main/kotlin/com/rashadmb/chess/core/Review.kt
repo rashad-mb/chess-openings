@@ -17,11 +17,21 @@ val Game.ownMoves: List<GameMove>
         return result
     }
 
+/**
+ * How good the moves of an opening must be for it to count as clean. [move] is the winning chance that a single move may
+ * not give away.
+ */
+enum class Strictness(val label: String, val move: Double) {
+    RELAXED("Relaxed", 10.0), NORMAL("Normal", 6.0), STRICT("Strict", 4.0);
+
+    val explanation get() = "An opening is clean when no move costs ${move.toInt()} or more points of your winning chance."
+}
+
 /** How the opening of one game went. */
 data class GameReview(
     val game: Game,
     val opening: String,
-    /** The first move that really hurt. Null if there was none. */
+    /** The costliest move. Null if the opening was clean. */
     val slip: Slip?,
     /** White's winning chance after the slip, or where the opening ends without one. In percent. */
     val whiteChance: Double,
@@ -33,29 +43,33 @@ data class GameReview(
     /** Where the opening stands: after move 12, or at the end of a shorter game. */
     val end get() = game.moves.take(Mistake.PLIES)
 
+    /** Sums up the opening in a few words. */
+    val title: String
+        get() {
+            val name = slip?.position?.san(slip.move) ?: return "Clean opening"
+            return if (slip.verdict.cost < Mistake.THRESHOLD) "$name was inaccurate" else "$name was the mistake"
+        }
+
     companion object {
-        /**
-         * Winning chance a move must give away to count here. Higher than for repeated mistakes, because this is about
-         * the one moment that mattered.
-         */
-        const val THRESHOLD = 10.0
+        /** Moves that seem to cost this much are searched carefully, because in truth they may cost enough to count. */
+        const val DOUBT = 3.0
 
-        fun isSlip(move: Move, verdict: Verdict) = verdict.best != move && verdict.cost >= THRESHOLD
-
-        /** Null while some of the moves before the first slip haven't been judged. */
-        fun of(game: Game, book: OpeningBook, verdicts: Map<String, Verdict>): GameReview? {
-            var slip: Slip? = null
+        /** Null while some of the moves haven't been judged. [tree] tells which dubious moves work for the player. */
+        fun of(game: Game, book: OpeningBook, verdicts: Map<String, Verdict>, tree: GameTree, strictness: Strictness): GameReview? {
+            var worst: Slip? = null
             var chance = 50.0
+            var worstChance = 50.0
             for (item in game.ownMoves) {
-                val verdict = verdicts[item.id] ?: return null
+                val verdict = verdicts[item.id]?.takeIf { it.isSettled(DOUBT) } ?: return null
                 val own = Verdict.winChance(verdict.playedScore)
                 chance = if (game.side == Side.WHITE) own else 100 - own
-                if (isSlip(item.move, verdict)) {
-                    slip = Slip(game.moves.take(item.ply), item.position, item.move, verdict)
-                    break
-                }
+                if (verdict.best == item.move || verdict.cost < strictness.move || verdict.cost <= (worst?.verdict?.cost ?: 0.0)) continue
+                val tally = tree[item.position.key]?.branches?.firstOrNull { it.move == item.move }?.tally
+                if (tally?.worksInPractice(verdict) == true) continue
+                worst = Slip(game.moves.take(item.ply), item.position, item.move, verdict)
+                worstChance = chance
             }
-            return GameReview(game, book.name(game.moves)?.family ?: "Opening", slip, chance)
+            return GameReview(game, book.name(game.moves)?.family ?: "Opening", worst, if (worst == null) chance else worstChance)
         }
     }
 }

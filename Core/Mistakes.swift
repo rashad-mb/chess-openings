@@ -5,6 +5,8 @@ struct Verdict: Codable, Hashable, Sendable {
     let best: Move
     let bestScore: Int
     let playedScore: Int
+    /// Nil in verdicts saved before version 1.1.1, which didn't say.
+    var isCareful: Bool?
 
     static func winChance(_ centipawns: Int) -> Double { 100 / (1 + exp(-0.00368208 * Double(centipawns))) }
 
@@ -13,6 +15,10 @@ struct Verdict: Codable, Hashable, Sendable {
 
     /// Percentage points of winning chance given away.
     var cost: Double { max(0, Verdict.winChance(bestScore) - Verdict.winChance(playedScore)) }
+
+    /// Whether the cost can be relied on where moves count from `doubt` on: the quick search is off by up to 4 points.
+    /// Moves that cost as much as a mistake have always been searched carefully.
+    func isSettled(from doubt: Double) -> Bool { isCareful == true || cost < doubt || cost >= Mistake.threshold }
 }
 
 /// A move the player has chosen in the opening, with everything needed to judge it.
@@ -28,10 +34,10 @@ struct Habit: Identifiable, Hashable, Sendable {
     var id: String { "\(position.epd)|\(move.uci)" }
 }
 
-extension Habit {
+extension Tally {
     /// A slightly inferior move that has kept winning over many games is a style, not a failure.
     func worksInPractice(_ verdict: Verdict) -> Bool {
-        verdict.cost < 2 * Mistake.threshold && tally.total >= 20 && tally.score > 0.5
+        verdict.cost < 2 * Mistake.threshold && total >= 20 && score > 0.5
     }
 }
 
@@ -86,7 +92,7 @@ extension GameTree {
         habits.compactMap { habit -> Mistake? in
             let known = repertoire.answers(at: habit.position.key)
             if known.contains(where: { $0.move == habit.move }) { return nil }
-            if let verdict = verdicts[habit.id], verdict.best != habit.move, verdict.cost >= Mistake.threshold, !habit.worksInPractice(verdict) {
+            if let verdict = verdicts[habit.id], verdict.best != habit.move, verdict.cost >= Mistake.threshold, !habit.tally.worksInPractice(verdict) {
                 // The repertoire already has an answer here, so show that one instead of the engine's.
                 if let expected = known.first { return Mistake(habit: habit, reason: .leftRepertoire(expected: expected.move)) }
                 return Mistake(habit: habit, reason: .badMove(verdict))

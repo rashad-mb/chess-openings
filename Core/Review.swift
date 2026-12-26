@@ -24,6 +24,30 @@ extension Game {
     }
 }
 
+/// How good the moves of an opening must be for it to count as clean.
+enum Strictness: Int, CaseIterable, Sendable {
+    case relaxed, normal, strict
+
+    var name: String {
+        switch self {
+        case .relaxed: "Relaxed"
+        case .normal: "Normal"
+        case .strict: "Strict"
+        }
+    }
+
+    /// Winning chance that a single move may not give away.
+    var move: Double {
+        switch self {
+        case .relaxed: 10
+        case .normal: 6
+        case .strict: 4
+        }
+    }
+
+    var explanation: String { "An opening is clean when no move costs \(Int(move)) or more points of your winning chance." }
+}
+
 /// How the opening of one game went.
 struct GameReview: Identifiable, Hashable, Sendable {
     struct Slip: Hashable, Sendable {
@@ -41,30 +65,30 @@ struct GameReview: Identifiable, Hashable, Sendable {
     let url: String
     /// Where the opening stands: after move 12, or at the end of a shorter game.
     let end: [Move]
-    /// The first move that really hurt. Nil if there was none.
+    /// The costliest move. Nil if the opening was clean.
     let slip: Slip?
     /// White's winning chance after the slip, or where the opening ends without one. In percent.
     let whiteChance: Double
 
-    /// Winning chance a move must give away to count here. Higher than for repeated mistakes, because this is
-    /// about the one moment that mattered.
-    static let threshold = 10.0
+    /// Moves that seem to cost this much are searched carefully, because in truth they may cost enough to count.
+    static let doubt = 3.0
 
-    /// Nil while some of the moves before the first slip haven't been judged.
-    init?(_ game: Game, book: OpeningBook, verdicts: [String: Verdict]) {
-        var slip: Slip?
-        var chance = 50.0
+    /// Nil while some of the moves haven't been judged. `tree` tells which dubious moves work for the player.
+    init?(_ game: Game, book: OpeningBook, verdicts: [String: Verdict], tree: GameTree, strictness: Strictness) {
+        var worst: Slip?
+        var chance = 50.0, worstChance = 50.0
         for item in game.ownMoves {
-            guard let verdict = verdicts[item.id] else { return nil }
+            guard let verdict = verdicts[item.id], verdict.isSettled(from: GameReview.doubt) else { return nil }
             let own = Verdict.winChance(verdict.playedScore)
             chance = game.side == .white ? own : 100 - own
-            if verdict.best != item.move, verdict.cost >= GameReview.threshold {
-                slip = Slip(path: Array(game.moves.prefix(item.ply)), position: item.position, move: item.move, verdict: verdict)
-                break
-            }
+            guard verdict.best != item.move, verdict.cost >= strictness.move, verdict.cost > worst?.verdict.cost ?? 0 else { continue }
+            let tally = tree[item.position.key]?.branches.first { $0.move == item.move }?.tally
+            if tally?.worksInPractice(verdict) == true { continue }
+            worst = Slip(path: Array(game.moves.prefix(item.ply)), position: item.position, move: item.move, verdict: verdict)
+            worstChance = chance
         }
-        self.slip = slip
-        whiteChance = chance
+        slip = worst
+        whiteChance = worst == nil ? chance : worstChance
         id = game.id
         side = game.side
         opponent = game.opponent
@@ -73,6 +97,15 @@ struct GameReview: Identifiable, Hashable, Sendable {
         url = game.url
         end = Array(game.moves.prefix(Mistake.plies))
         opening = book.name(of: game.moves)?.family ?? "Opening"
+    }
+}
+
+extension GameReview {
+    /// Sums up the opening in a few words.
+    var title: String {
+        guard let slip else { return "Clean opening" }
+        let name = slip.position.san(slip.move)
+        return slip.verdict.cost < Mistake.threshold ? "\(name) was inaccurate" : "\(name) was the mistake"
     }
 }
 

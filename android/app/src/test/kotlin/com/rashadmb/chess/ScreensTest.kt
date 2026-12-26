@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.os.Looper
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -271,6 +272,17 @@ class ScreensTest {
         waitFor(hasText("Played", substring = true))
         assertEquals(0, app.onAllNodes(hasText("Clean opening")).fetchSemanticsNodes().size)
         snap("9b-games-mistakes")
+        app.onNodeWithContentDescription("Strictness").performClick()
+        waitFor(hasText("Normal"))
+        fun set(level: Float) = app.onNode(hasContentDescription("Strictness") and SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(level) }
+        set(2f)
+        waitFor(hasText("Strict"))
+        snap("9e-strictness")
+        set(1f)
+        waitFor(hasText("Normal"))
+        app.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).onFirst().performSemanticsAction(SemanticsActions.Dismiss)
+        app.waitForIdle()
         app.onAllNodes(hasText("against opponent", substring = true)).onFirst().performClick()
         waitFor(hasText("was the mistake", substring = true))
         waitUntil(30_000) { app.onAllNodes(hasText("Working out the next moves")).fetchSemanticsNodes().isEmpty() }

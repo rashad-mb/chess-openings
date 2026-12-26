@@ -106,15 +106,16 @@ object Engine {
      */
     private suspend fun judgeInCloud(move: Move, position: Position): Verdict? {
         val best = Lichess.evaluate(position, 1)?.first() ?: return null
-        if (best.move == move) return Verdict(move, best.score, best.score)
+        if (best.move == move) return Verdict(move, best.score, best.score, isCareful = true)
         val reply = Lichess.evaluate(position.after(move), 1)?.first() ?: return null
-        return Verdict(best.move, best.score, -reply.score)
+        return Verdict(best.move, best.score, -reply.score, isCareful = true)
     }
 
     private suspend fun compare(move: Move, position: Position, depth: Int): Verdict? {
+        val isCareful = depth == CAREFUL
         val best = search(position.fen, depth = depth).firstOrNull() ?: return null
-        if (best.move == move) return Verdict(move, best.score, best.score)
+        if (best.move == move) return Verdict(move, best.score, best.score, isCareful)
         val played = search(position.fen, only = move, depth = depth).firstOrNull() ?: return null
-        return Verdict(best.move, best.score, played.score)
+        return Verdict(best.move, best.score, played.score, isCareful)
     }
 }

@@ -70,15 +70,16 @@ final class Engine: Sendable {
     /// on the phone are on different scales, so one can't be compared with the other.
     private func judgeInCloud(_ move: Move, in position: Position) async -> Verdict? {
         guard let best = await Lichess.shared.evaluate(position, count: 1)?.first else { return nil }
-        if best.move == move { return Verdict(best: move, bestScore: best.score, playedScore: best.score) }
+        if best.move == move { return Verdict(best: move, bestScore: best.score, playedScore: best.score, isCareful: true) }
         guard let reply = await Lichess.shared.evaluate(position.after(move), count: 1)?.first else { return nil }
-        return Verdict(best: best.move, bestScore: best.score, playedScore: -reply.score)
+        return Verdict(best: best.move, bestScore: best.score, playedScore: -reply.score, isCareful: true)
     }
 
     private func compare(_ move: Move, in position: Position, depth: Int32) async -> Verdict? {
+        let isCareful = depth == Engine.careful
         guard let best = await search(position.fen, depth: depth).first else { return nil }
-        if best.move == move { return Verdict(best: move, bestScore: best.score, playedScore: best.score) }
+        if best.move == move { return Verdict(best: move, bestScore: best.score, playedScore: best.score, isCareful: isCareful) }
         guard let played = await search(position.fen, only: move, depth: depth).first else { return nil }
-        return Verdict(best: best.move, bestScore: best.score, playedScore: played.score)
+        return Verdict(best: best.move, bestScore: best.score, playedScore: played.score, isCareful: isCareful)
     }
 }

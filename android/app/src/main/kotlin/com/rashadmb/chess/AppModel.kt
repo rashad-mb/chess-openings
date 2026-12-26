@@ -32,6 +32,7 @@ import com.rashadmb.chess.core.PuzzleRecord
 import com.rashadmb.chess.core.Repertoire
 import com.rashadmb.chess.core.ScoredMove
 import com.rashadmb.chess.core.Side
+import com.rashadmb.chess.core.Strictness
 import com.rashadmb.chess.core.Verdict
 import com.rashadmb.chess.core.Fix
 import com.rashadmb.chess.core.OpeningPlan
@@ -88,6 +89,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Null shows every time control. */
     var timeClass by mutableStateOf(settings.getString("timeClass", null))
+        private set
+
+    /** What counts as a clean opening in the latest games. */
+    var strictness by mutableStateOf(
+        Strictness.entries.firstOrNull { it.name == settings.getString("strictness", null) } ?: Strictness.NORMAL)
         private set
 
     var archive by mutableStateOf(GameArchive())
@@ -206,6 +212,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         refresh()
     }
 
+    fun judge(strictness: Strictness) {
+        this.strictness = strictness
+        settings.edit().putString("strictness", strictness.name).apply()
+        updateReviews()
+    }
+
     fun signIn(text: String) {
         val name = text.trim()
         if (name.isEmpty() || name.equals(username, ignoreCase = true)) return
@@ -311,7 +323,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             reviewGames(REVIEWED_GAMES)
             findAnswers()
             // Missed chances are rare, so more games are searched for them once everything else is done.
-            reviewGames(SEARCHED_GAMES)
+            reviewGames(SEARCHED_GAMES, Mistake.THRESHOLD)
         }
     }
 
@@ -327,32 +339,33 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private fun updateReviews() {
         val latest = latestGames(REVIEWED_GAMES)
-        reviews = latest.mapNotNull { GameReview.of(it, book, verdicts) }
+        reviews = latest.mapNotNull { GameReview.of(it, book, verdicts, tree(it.side), strictness) }
         unreviewed = latest.size - reviews.size
         chances = MissedChance.find(trees.values.flatMap { it.games }, steps, verdicts)
     }
 
-    /** Judges every move of the latest games up to the first that really hurt. */
-    private suspend fun reviewGames(count: Int) {
+    /** Judges every move of the latest games. Moves that seem to give away [doubt] or more are searched carefully. */
+    private suspend fun reviewGames(count: Int, doubt: Double = GameReview.DOUBT) {
+        var hasNews = false
         for (game in latestGames(count)) {
-            if (GameReview.of(game, book, verdicts) != null) continue
+            val waiting = game.ownMoves.filter { verdicts[it.id]?.isSettled(doubt) != true }
+            if (waiting.isEmpty()) continue
             val found = HashMap<String, Verdict>()
             try {
-                for (item in game.ownMoves) {
-                    val verdict = verdicts[item.id] ?: run {
-                        letScreensGoFirst()
-                        inBackground { Engine.judge(item.move, item.position)?.also { found[item.id] = it } }
-                    }
-                    if (verdict == null || GameReview.isSlip(item.move, verdict)) break
+                for (item in waiting) {
+                    letScreensGoFirst()
+                    found[item.id] = inBackground { Engine.judge(item.move, item.position, doubt) } ?: break
                 }
             } finally {
                 // Also when newer games interrupt this.
                 verdicts = verdicts + found
                 store.save("verdicts", verdictMap, verdicts)
             }
+            hasNews = true
             updateReviews()
         }
-        updateReviews()
+        // A careful search can turn a move of the openings into a mistake, or the other way round.
+        if (hasNews) updateMistakes()
     }
 
     private val uncheckedHabits get() = habits.values.flatten().filter { it.id !in verdicts }
@@ -511,7 +524,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Moves that give away [doubt] or more have been searched carefully. */
     suspend fun verdict(move: Move, position: Position, doubt: Double = Mistake.THRESHOLD): Verdict? =
-        verdicts[Verdict.id(move, position)]?.takeIf { it.cost !in doubt..<Mistake.THRESHOLD }
+        verdicts[Verdict.id(move, position)]?.takeIf { it.isSettled(doubt) }
             ?: askEngine { Engine.judge(move, position, doubt) }
 
     /** Whether the engine has nothing serious against a move that isn't in the repertoire. */
