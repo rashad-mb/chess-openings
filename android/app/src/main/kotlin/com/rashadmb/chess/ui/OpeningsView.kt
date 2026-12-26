@@ -236,9 +236,12 @@ fun OpeningView(model: AppModel, nav: Navigator, state: OpeningState) {
 private fun GroupCard(group: LineGroup, isOpen: Boolean, onToggle: () -> Unit, onPlay: (OpeningLine) -> Unit) = Column(
     Modifier.padding(bottom = 12.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Palette.card)
 ) {
+    // Two moves are enough to tell the groups apart.
+    val names = group.heads.takeLast(2).map { lastMove(group.path.take(it)) }.filter { it.isNotEmpty() }
+    val title = if (names.isEmpty()) "All lines" else "After ${names.joinToString(", ")}"
     val single = group.rows.singleOrNull()
     if (single != null) {
-        LineStatusRow(single.line, "After ${lastMove(group.path.take(group.head))}", onPlay)
+        LineStatusRow(single.line, title, onPlay)
         return@Column
     }
     Row(
@@ -246,7 +249,7 @@ private fun GroupCard(group: LineGroup, isOpen: Boolean, onToggle: () -> Unit, o
         Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(if (group.head == 0) "All lines" else "After ${lastMove(group.path.take(group.head))}", style = MaterialTheme.typography.titleMedium)
+            Text(title, style = MaterialTheme.typography.titleMedium)
             if (group.games > 0) Text(counted(group.games, "game"), style = MaterialTheme.typography.bodyMedium, color = Palette.dim)
         }
         if (!isOpen) for ((status, count) in counts(group.rows.map { it.line })) {
@@ -259,8 +262,7 @@ private fun GroupCard(group: LineGroup, isOpen: Boolean, onToggle: () -> Unit, o
     }
     if (isOpen) for (row in group.rows) {
         HorizontalDivider(Modifier.padding(start = 16.dp))
-        val names = row.forks.map { lastMove(row.line.path.take(it)) }
-        LineStatusRow(row.line, names.ifEmpty { listOf("Main line") }.joinToString(", "), onPlay)
+        LineStatusRow(row.line, row.forks.joinToString(", ") { lastMove(row.line.path.take(it)) }.ifEmpty { "Main line" }, onPlay)
     }
 }
 

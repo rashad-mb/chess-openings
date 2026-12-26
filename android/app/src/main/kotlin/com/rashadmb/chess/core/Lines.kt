@@ -129,8 +129,8 @@ fun Fix.waiting(records: Map<String, PuzzleRecord>): List<Puzzle> {
 data class LineGroup(
     /** The moves the lines share. */
     val path: List<Move>,
-    /** How many of [path] tell this group from the others. */
-    val head: Int,
+    /** The lengths of [path] at which the group leaves others, or its whole length when there are none. */
+    val heads: List<Int>,
     /** How many games have begun like this. */
     val games: Int,
     val rows: List<Row>,
@@ -160,11 +160,12 @@ data class LineGroup(
                 parts.remove(part)
                 parts += split
             }
-            return parts.map { part ->
+            val heads = OpeningLine.forks(parts.map { it.items[0].path.take(it.head) })
+            return parts.mapIndexed { index, part ->
                 val path = part.items[0].path.take(part.shared)
                 val head = if (part.head == 0) part.shared else part.head
                 val forks = OpeningLine.forks(part.items.map { it.path })
-                LineGroup(path, head, tree[path.take(head).position.key]?.tally?.total ?: 0, part.items.mapIndexed { i, line -> Row(line, forks[i]) })
+                LineGroup(path, heads[index].ifEmpty { listOf(head) }, tree[path.take(head).position.key]?.tally?.total ?: 0, part.items.mapIndexed { i, line -> Row(line, forks[i]) })
             }.sortedByDescending { it.games }
         }
     }

@@ -446,8 +446,10 @@ class CoreTest {
         assertEquals(listOf("1. e4"), LineGroup.of(few, tree).map { it.path.notation })
         val many = listOf("a6", "b6", "d6", "g6", "h6", "Nc6").map { line("1. e4 e5 2. Nf3 $it 3. Nc3") }
         val groups = LineGroup.of(few.take(1) + many, tree)
-        assertEquals(listOf("1. e4 e5", "1. e4 c5"), groups.map { it.path.take(it.head).notation })
+        assertEquals(listOf("1. e4 e5", "1. e4 c5"), groups.map { it.path.take(it.heads.single()).notation })
         assertEquals(listOf(2, 1), groups.map { it.games })
+        val deep = LineGroup.of(few.take(1) + many + many.map { line -> OpeningLine(moves(line.path.notation.replace("2. Nf3", "2. d4")), line.status, false, emptyMap(), 0) }, tree)
+        assertEquals(setOf(listOf(2, 3), listOf(2)), deep.map { it.heads }.toSet())
         assertEquals(listOf(listOf(4)), groups[0].rows.map { it.forks }.distinct())
         assertEquals(emptyList<Int>(), groups[1].rows.single().forks)
         assertEquals("a line can go on where another ends", listOf(emptyList(), listOf(4)),

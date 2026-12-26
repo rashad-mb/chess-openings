@@ -153,8 +153,8 @@ struct LineGroup: Hashable, Sendable {
 
     /// The moves the lines share.
     let path: [Move]
-    /// How many of `path` tell this group from the others.
-    let head: Int
+    /// The lengths of `path` at which the group leaves others, or its whole length when there are none.
+    let heads: [Int]
     /// How many games have begun like this.
     let games: Int
     let rows: [Row]
@@ -197,11 +197,13 @@ struct LineGroup: Hashable, Sendable {
             guard let index = large.first(where: { parts.count - 1 + parts[$0].split().count <= groups }) else { break }
             parts += parts.remove(at: index).split()
         }
-        return parts.map { part in
+        let heads = OpeningLine.forks(parts.map { Array($0.lines[0].path.prefix($0.head)) })
+        return zip(parts, heads).map { part, heads in
             let path = Array(part.lines[0].path.prefix(part.shared))
             let head = part.head == 0 ? part.shared : part.head
             let rows = zip(part.lines, OpeningLine.forks(part.lines.map(\.path))).map { Row(line: $0, forks: $1) }
-            return LineGroup(path: path, head: head, games: tree[Array(path.prefix(head)).position.key]?.tally.total ?? 0, rows: rows)
+            return LineGroup(
+                path: path, heads: heads.isEmpty ? [head] : heads, games: tree[Array(path.prefix(head)).position.key]?.tally.total ?? 0, rows: rows)
         }
         .enumerated().sorted { ($1.element.games, $0.offset) < ($0.element.games, $1.offset) }.map(\.element)
     }

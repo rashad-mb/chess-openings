@@ -531,8 +531,10 @@ final class PlanTests: XCTestCase {
         XCTAssertEqual(LineGroup.of(few, tree: tree).map(\.path.notation), ["1. e4"])
         let many = ["a6", "b6", "d6", "g6", "h6", "Nc6"].map { line("1. e4 e5 2. Nf3 \($0) 3. Nc3") }
         let groups = LineGroup.of([few[0]] + many, tree: tree)
-        XCTAssertEqual(groups.map { Array($0.path.prefix($0.head)).notation }, ["1. e4 e5", "1. e4 c5"])
+        XCTAssertEqual(groups.map { Array($0.path.prefix($0.heads[0])).notation }, ["1. e4 e5", "1. e4 c5"])
         XCTAssertEqual(groups.map(\.games), [2, 1])
+        let queenPawn = many.map { line($0.path.notation.replacingOccurrences(of: "2. Nf3", with: "2. d4")) }
+        XCTAssertEqual(Set(LineGroup.of([few[0]] + many + queenPawn, tree: tree).map(\.heads)), [[2, 3], [2]])
         XCTAssertEqual(Set(groups[0].rows.map(\.forks)), [[4]])
         XCTAssertEqual(groups[1].rows.map(\.forks), [[]])
         let nested = LineGroup.of([line("1. e4 e5 2. Nf3"), line("1. e4 e5 2. Nf3 a6")], tree: tree)

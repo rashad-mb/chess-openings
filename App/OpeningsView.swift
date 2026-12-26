@@ -282,7 +282,11 @@ private struct GroupCard: View {
     let onToggle: () -> Void
     let onPlay: (OpeningLine) -> Void
 
-    private var title: String { group.head == 0 ? "All lines" : "After \(LineRow.lastMove(Array(group.path.prefix(group.head))))" }
+    private var title: String {
+        // Two moves are enough to tell the groups apart.
+        let names = group.heads.suffix(2).map { LineRow.lastMove(Array(group.path.prefix($0))) }.filter { !$0.isEmpty }
+        return names.isEmpty ? "All lines" : "After \(names.joined(separator: ", "))"
+    }
 
     var body: some View {
         VStack(spacing: 0) {
