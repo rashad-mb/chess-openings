@@ -157,11 +157,7 @@ if any(re.search("^Extend .* to move 12", text) for text, _ in nodes()):
 snap("7-lines")
 tap("^Back$")
 tap("^Play on$")
-wait("^(Play it|Your line ends here. What now\\?|Your move)$", 60)
-if any(text == "Play it" for text, _ in nodes()):
-    time.sleep(5)
-    snap("8-plan")
-    tap("^Play it$")
+wait("^(Your line ends here. What now\\?|Your move)$", 60)
 tap("^Hint$")
 time.sleep(5)
 snap("8-play-on")

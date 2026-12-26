@@ -137,24 +137,8 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(next.waitForExistence(timeout: 30), "the puzzle did not end")
     }
 
-    /// The plan comes first where there is one.
-    private func passPlan(_ stage: String) {
-        let play = app.buttons["Play it"], hint = app.buttons["Hint"]
-        for _ in 0..<60 where !play.exists && !hint.exists { sleep(1) }
-        guard play.exists else { return }
-        let theirs = app.buttons["Their plan"]
-        snap("\(stage)-plan")
-        if theirs.waitForExistence(timeout: 20) {
-            theirs.tap()
-            sleep(1)
-            snap("\(stage)-plan-theirs")
-        }
-        play.tap()
-    }
-
     /// Plays pawn moves until the engine objects to one or all eight are done.
     private func checkPlayOn(_ stage: String) {
-        passPlan(stage)
         XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 30), "playing on did not start")
         sleep(1)
         snap("\(stage)-play-on")
@@ -189,7 +173,6 @@ final class WalkthroughTests: XCTestCase {
         app.buttons.matching(identifier: "Start").element(boundBy: 1).tap()
         let hint = app.buttons["Hint"], next = app.buttons["Next position"], keepGoing = app.buttons["Keep going"]
         for round in 1...8 {
-            passPlan("playon-\(round)")
             game: for file in ["a", "h", "b", "g", "c", "f"] {
                 for (from, to) in [("2", "3"), ("3", "4"), ("4", "5"), ("5", "6")] {
                     for _ in 0..<30 where !hint.exists && !next.exists {
@@ -208,8 +191,7 @@ final class WalkthroughTests: XCTestCase {
             next.tap()
             sleep(2)
             XCTAssertEqual(app.state, .runningForeground, "the app crashed")
-            for _ in 0..<60 where !hint.exists && !app.buttons["Play it"].exists { sleep(1) }
-            XCTAssertTrue(hint.exists || app.buttons["Play it"].exists, "the next position did not start")
+            XCTAssertTrue(hint.waitForExistence(timeout: 30), "the next position did not start")
             snap("playon-\(round)-next")
             if hadList { return }
         }
