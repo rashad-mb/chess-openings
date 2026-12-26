@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.rashadmb.chess.AppModel
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.PlayOn
+import com.rashadmb.chess.core.Puzzle
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.position
 
@@ -47,7 +48,7 @@ fun PuzzlesView(model: AppModel, nav: Navigator) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp, 8.dp), Arrangement.spacedBy(16.dp)) {
             Card(
                 "Answer the move",
-                if (puzzles.isEmpty()) "Ready when your moves are checked" else "Your opponent plays an opening move. Find your best reply.",
+                if (puzzles.isEmpty()) "Ready when your moves are checked" else "Find your reply to a move you often meet, and the ${Puzzle.MOVES - 1} good moves after it.",
                 puzzles.firstOrNull()?.path, side) { nav.puzzles = PuzzleSession(model, side) }
             Card(
                 "Play on",

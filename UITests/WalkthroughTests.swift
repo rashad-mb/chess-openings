@@ -52,11 +52,9 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 10), "the first step did not start")
         sleep(1)
         snap("4a-fix")
-        app.buttons["Hint"].tap()
-        app.buttons["Show me"].tap()
-        XCTAssertTrue(app.buttons["Next"].waitForExistence(timeout: 10), "no answer")
+        solvePuzzle("4b")
         sleep(8)
-        snap("4b-answer")
+        snap("4c-solved")
         app.buttons["Next"].tap()
         XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 10), "a missed position must come back")
         close()
@@ -116,13 +114,27 @@ final class WalkthroughTests: XCTestCase {
             XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 20), "no puzzle")
             sleep(1)
             snap("7b-puzzle-\(number)")
-            app.buttons["Hint"].tap()
-            app.buttons["Show me"].tap()
+            solvePuzzle("7b-puzzle-\(number)")
             app.buttons["Next"].tap()
         }
         close()
         start.element(boundBy: 1).tap()
         checkPlayOn("7c")
+    }
+
+    /// Has every move of a puzzle shown.
+    private func solvePuzzle(_ stage: String) {
+        let next = app.buttons["Next"], hint = app.buttons["Hint"], show = app.buttons["Show me"]
+        for move in 1...3 {
+            for _ in 0..<30 where !hint.exists && !next.exists { sleep(1) }
+            if next.exists { return }
+            hint.tap()
+            XCTAssertTrue(show.waitForExistence(timeout: 30), "no hint")
+            show.tap()
+            sleep(2)
+            snap("\(stage)-move-\(move)")
+        }
+        XCTAssertTrue(next.waitForExistence(timeout: 30), "the puzzle did not end")
     }
 
     /// Plays pawn moves until the engine objects to one or all eight are done.
@@ -159,11 +171,14 @@ final class WalkthroughTests: XCTestCase {
         waitForOpenings()
         app.tabBars.buttons["Puzzles"].tap()
         app.buttons.matching(identifier: "Start").element(boundBy: 1).tap()
-        let hint = app.buttons["Hint"], next = app.buttons["Next position"]
+        let hint = app.buttons["Hint"], next = app.buttons["Next position"], keepGoing = app.buttons["Keep going"]
         for round in 1...8 {
             game: for file in ["a", "h", "b", "g", "c", "f"] {
                 for (from, to) in [("2", "3"), ("3", "4"), ("4", "5"), ("5", "6")] {
-                    for _ in 0..<30 where !hint.exists && !next.exists { sleep(1) }
+                    for _ in 0..<30 where !hint.exists && !next.exists {
+                        if keepGoing.exists { keepGoing.tap() }
+                        sleep(1)
+                    }
                     if next.exists { break game }
                     tapSquare(file + from)
                     tapSquare(file + to)
@@ -172,7 +187,7 @@ final class WalkthroughTests: XCTestCase {
             }
             XCTAssertTrue(next.waitForExistence(timeout: 30), "the game did not end")
             snap("playon-\(round)-summary")
-            let hadList = app.staticTexts["What was playable, but not best"].exists
+            let hadList = app.staticTexts["What was better"].exists
             next.tap()
             sleep(2)
             XCTAssertEqual(app.state, .runningForeground, "the app crashed")
@@ -244,6 +259,9 @@ final class WalkthroughTests: XCTestCase {
         waitForExpectations(timeout: 600)
         XCTAssertTrue(app.staticTexts["Your lines"].waitForExistence(timeout: 10))
         snap("11-lines")
+        button("Browse and add moves").tap()
+        XCTAssertTrue(app.buttons["Play on from here"].waitForExistence(timeout: 10), "the board to add moves on did not open")
+        back()
         back()
         back()
         checkGameMistakes()

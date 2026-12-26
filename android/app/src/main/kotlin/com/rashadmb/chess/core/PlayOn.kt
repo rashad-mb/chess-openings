@@ -41,6 +41,24 @@ object PlayOn {
     }
 }
 
+/** A move that gave something away. [best] holds what the engine would rather have played, [played] what follows the move. */
+data class Slip(val path: List<Move>, val position: Position, val best: List<ScoredMove>, val played: ScoredMove) {
+    val move get() = played.move
+    val better get() = best[0].move
+
+    /** Winning chance given away, in percentage points. */
+    val cost get() = Verdict.winChance(best[0].score) - Verdict.winChance(played.score)
+
+    /** What goes wrong, in words. Null when the engine's lines are too short to tell how things settle. */
+    val problem: String?
+        get() {
+            val lines = listOf(played, best[0]).map { Continuation(position, it.line) }
+            val settled = lines.map { it.settled(8) }
+            if (lines.zip(settled).any { (line, end) -> line.moves.size == end.moves.size }) return null
+            return Explanation(settled[0], settled[1]).problem
+        }
+}
+
 /** Reads the UCI notation of Lichess, which writes castling as the king taking its own rook. */
 fun Position.lichessMove(uci: String): Move? {
     val move = Move.of(uci) ?: return null

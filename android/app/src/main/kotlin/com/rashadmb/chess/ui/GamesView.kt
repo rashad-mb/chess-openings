@@ -1,9 +1,7 @@
 package com.rashadmb.chess.ui
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
@@ -47,10 +44,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -133,20 +128,6 @@ private fun StrictnessSheet(model: AppModel, onClose: () -> Unit) =
             }
         }
     }
-
-/** Who stands better: White's share is light. The player's color is at the bottom, like on the board. */
-@Composable
-private fun EvaluationBar(whiteChance: Double, side: Side, modifier: Modifier) {
-    val share by animateFloatAsState((whiteChance / 100).toFloat().coerceIn(0.02f, 0.98f), label = "evaluation")
-    val white = Color(0xFFF1F3F1)
-    val black = Color(0xFF55595A)
-    Column(modifier.clip(RoundedCornerShape(3.dp)).clearAndSetSemantics {
-        contentDescription = "White has a ${whiteChance.roundToInt()}% winning chance"
-    }) {
-        Box(Modifier.fillMaxWidth().weight(if (side == Side.WHITE) 1 - share else share).background(if (side == Side.WHITE) black else white))
-        Box(Modifier.fillMaxWidth().weight(if (side == Side.WHITE) share else 1 - share).background(if (side == Side.WHITE) white else black))
-    }
-}
 
 /** Marks a mistake that wasn't the first of its kind. */
 @Composable

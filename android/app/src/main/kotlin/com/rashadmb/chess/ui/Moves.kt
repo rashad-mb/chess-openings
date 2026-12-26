@@ -80,7 +80,7 @@ fun MoveStrip(moves: List<Move>, ply: Int, onSelect: ((Int) -> Unit)? = null) {
 
 /** Moves as flowing text: dim numbers, and the current move highlighted. [ply] moves were played before [start]. */
 @Composable
-fun MoveText(start: Position, ply: Int, moves: List<Move>, modifier: Modifier = Modifier, current: Int? = null) {
+fun MoveText(start: Position, ply: Int, moves: List<Move>, modifier: Modifier = Modifier, current: Int? = null, maxLines: Int = Int.MAX_VALUE) {
     val names = remember(start, moves) { names(start, moves) }
     Text(
         buildAnnotatedString {
@@ -92,7 +92,8 @@ fun MoveText(start: Position, ply: Int, moves: List<Move>, modifier: Modifier = 
                 append("  ")
             }
         },
-        modifier, style = MaterialTheme.typography.bodyMedium, lineHeight = MaterialTheme.typography.bodyLarge.lineHeight)
+        modifier, style = MaterialTheme.typography.bodyMedium, lineHeight = MaterialTheme.typography.bodyLarge.lineHeight,
+        maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
 /** The last move of a line, such as "4. b4". */

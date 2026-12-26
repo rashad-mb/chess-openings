@@ -99,7 +99,7 @@ final class AppModel {
         username = defaults.string(forKey: "username") ?? ""
         range = GameRange(rawValue: defaults.string(forKey: "range") ?? "") ?? .year
         timeClass = defaults.string(forKey: "timeClass")
-        strictness = (defaults.object(forKey: "strictness") as? Int).flatMap(Strictness.init) ?? .normal
+        strictness = (defaults.object(forKey: "strictness") as? Int).flatMap(Strictness.init(rawValue:)) ?? .normal
         tab = AppTab(rawValue: defaults.string(forKey: "tab") ?? "") ?? .openings
         archive = Store.load("games") ?? GameArchive()
         verdicts = Store.load("verdicts") ?? [:]
@@ -385,19 +385,51 @@ final class AppModel {
     }
 
     /// White's winning chance after some moves, in percent.
-    func whiteChance(after path: [Move]) async -> Double? {
+    func whiteChance(after path: [Move]) async -> Double? { await whiteScore(after: path).map(Verdict.winChance) }
+
+    /// The evaluation after some moves, in centipawns for White.
+    func whiteScore(after path: [Move]) async -> Int? {
         let position = path.position
-        let mover: Double
+        let mover: Int
         if position.legalMoves().isEmpty {
-            mover = position.isCheck ? 0 : 50
+            mover = position.isCheck ? -10_000 : 0
         } else if let last = path.last, let known = verdicts[Verdict.id(last, in: Array(path.dropLast()).position)] {
-            mover = 100 - Verdict.winChance(known.playedScore)
+            mover = -known.playedScore
         } else if let score = await suggest(for: position).first?.score {
-            mover = Verdict.winChance(score)
+            mover = score
         } else {
             return nil
         }
-        return position.turn == .white ? mover : 100 - mover
+        return position.turn == .white ? mover : -mover
+    }
+
+    // MARK: Playing against the engine
+
+    /// The opponent's next move, or nil when there is none.
+    func reply(after path: [Move], side: Side) async -> Move? {
+        let position = path.position
+        let played = tree(side)[position.key]?.branches ?? []
+        // The engine is only needed where the player's opponents haven't shown what they play.
+        let engine = played.contains { $0.tally.total >= 2 } ? [] : await suggest(for: position)
+        return PlayOn.reply(played: played, engine: engine.map { ($0.move, $0.score) }, chance: .random(in: 0..<1))
+    }
+
+    /// What the engine says about a move: its score for the player who made it, and the slip if it gave something away.
+    func check(_ move: Move, after path: [Move]) async -> (score: Int?, slip: Slip?) {
+        let verdict = await verdict(on: move, in: path.position, doubt: PlayOn.tolerance)
+        guard let verdict, verdict.best != move, verdict.cost >= PlayOn.tolerance else { return (verdict?.playedScore, nil) }
+        guard let slip = await slip(move, after: path) else { return (verdict.playedScore, nil) }
+        return (slip.played.score, slip.cost >= PlayOn.tolerance ? slip : nil)
+    }
+
+    /// Compares a move with the engine's favourites.
+    func slip(_ move: Move, after path: [Move]) async -> Slip? {
+        let position = path.position
+        openRequests += 1
+        defer { openRequests -= 1 }
+        guard let found = await Engine.shared.lines(move, in: position, count: 3) else { return nil }
+        let others = Array(found.best.filter { $0.move != move }.prefix(2))
+        return others.isEmpty ? nil : Slip(path: path, position: position, best: others, played: found.played)
     }
 
     // MARK: Engine

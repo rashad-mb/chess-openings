@@ -4,16 +4,16 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.FilterList
@@ -26,7 +26,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,21 +41,20 @@ import androidx.compose.ui.unit.dp
 import com.rashadmb.chess.AppModel
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.PlayOn
-import com.rashadmb.chess.core.Position
 import com.rashadmb.chess.core.Side
+import com.rashadmb.chess.core.Slip
 import com.rashadmb.chess.core.Square
 import com.rashadmb.chess.core.Verdict
 import com.rashadmb.chess.core.label
 import com.rashadmb.chess.core.position
 import kotlin.math.roundToInt
-import kotlin.random.Random
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Plays on against the engine from where a prepared line ends. A serious mistake stops the game, is explained, and can
- * be taken back. [starts] holds the lines to start from, by opening. [isFrequent] when these are positions from games
- * rather than the ends of lines.
+ * Plays on against the engine from where a prepared line ends. A move that gives something away stops the game: the
+ * engine shows its lines, and the move can be taken back. [starts] holds the lines to start from, by opening.
+ * [isFrequent] when these are positions from games rather than the ends of lines.
  */
 class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map<String, List<List<Move>>>, val isFrequent: Boolean = false) {
     sealed interface Phase {
@@ -63,15 +62,20 @@ class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map
         data object Replying : Phase
         data object Asking : Phase
         data class Checking(val move: Move, val before: List<Move>) : Phase
-        data class Stopped(val slip: Slip) : Phase
+        data class Stopped(val slip: Slip) : Phase {
+            /** Anything less was playable, so the game may go on. */
+            val isMistake get() = slip.cost >= PlayOn.THRESHOLD
+        }
         data object Finished : Phase
     }
-
-    data class Slip(val path: List<Move>, val position: Position, val move: Move, val better: Move)
 
     var phase by mutableStateOf<Phase>(Phase.Replying)
         private set
     var path by mutableStateOf(emptyList<Move>())
+        private set
+
+    /** The evaluation in centipawns for White. */
+    var score by mutableStateOf<Int?>(null)
         private set
     var good by mutableIntStateOf(0)
         private set
@@ -80,10 +84,6 @@ class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map
 
     /** Moves that were playable, when there was something clearly better. */
     var inaccuracies by mutableStateOf(emptyList<Slip>())
-        private set
-
-    /** Said about the player's last move. */
-    var note by mutableStateOf<String?>(null)
         private set
 
     /** The square of the piece to move, once the player asked for help. */
@@ -128,10 +128,10 @@ class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map
     /** The same position from the beginning. */
     fun replay() {
         path = start
+        score = null
         good = 0
         slips = emptyList()
         inaccuracies = emptyList()
-        note = null
         chances = null
         goOn()
     }
@@ -147,28 +147,23 @@ class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map
         }
     }
 
-    /** Does what the phase calls for: the opponent's move, or a look at the player's. */
+    /** Does what the phase calls for: the opponent's move, a look at the player's, or the evaluation. */
     suspend fun advance() {
         when (val now = phase) {
-            Phase.Replying -> reply()
+            Phase.Replying -> {
+                val move = model.reply(path, side)
+                delay(500)
+                if (move == null) {
+                    phase = Phase.Finished
+                } else {
+                    path = path + move
+                    goOn()
+                }
+            }
             is Phase.Checking -> check(now)
+            Phase.Asking -> model.whiteScore(path)?.let { score = it }
             else -> {}
         }
-    }
-
-    private suspend fun reply() {
-        val position = position
-        val played = model.tree(side)[position.key]?.branches.orEmpty()
-        // The engine is only needed where the player's opponents haven't shown what they play.
-        val engine = if (played.any { it.tally.total >= 2 }) emptyList() else model.suggest(position)
-        delay(500)
-        val move = PlayOn.reply(played, engine, Random.nextDouble())
-        if (move == null) {
-            phase = Phase.Finished
-            return
-        }
-        path = path + move
-        goOn()
     }
 
     fun play(move: Move) {
@@ -178,29 +173,28 @@ class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map
     }
 
     private suspend fun check(now: Phase.Checking) {
-        val position = now.before.position
-        val verdict = model.verdict(now.move, position, PlayOn.TOLERANCE)
-        if (verdict != null && verdict.best != now.move && verdict.cost >= PlayOn.THRESHOLD) {
-            val slip = Slip(now.before, position, now.move, verdict.best)
-            slips = slips + slip
-            phase = Phase.Stopped(slip)
-            return
-        }
-        if (verdict != null) {
-            val chance = Verdict.winChance(verdict.playedScore)
-            chances = (chances?.first ?: chance) to chance
-        }
-        if (verdict != null && verdict.best != now.move && verdict.cost >= PlayOn.TOLERANCE) {
-            inaccuracies = inaccuracies + Slip(now.before, position, now.move, verdict.best)
-            note = "${position.san(now.move)} is playable, but ${position.san(verdict.best)} was better."
+        val check = model.check(now.move, now.before)
+        if (check.score != null) score = if (side == Side.WHITE) check.score else -check.score
+        if (check.slip != null) {
+            val stop = Phase.Stopped(check.slip)
+            if (stop.isMistake) slips = slips + check.slip else inaccuracies = inaccuracies + check.slip
+            phase = stop
         } else {
             good++
-            note = null
+            keepGoing()
+        }
+    }
+
+    /** Leaves the player's last move on the board. */
+    fun keepGoing() {
+        score?.let {
+            val chance = Verdict.winChance(if (side == Side.WHITE) it else -it)
+            chances = (chances?.first ?: chance) to chance
         }
         goOn()
     }
 
-    /** Back to the position before the mistake. */
+    /** Back to the position before the slip. */
     fun takeBack() {
         path = (phase as? Phase.Stopped)?.slip?.path ?: return
         goOn()
@@ -216,9 +210,8 @@ class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map
 @Composable
 fun PlayOnView(model: AppModel, session: PlayOnSession, course: Course?, onClose: () -> Unit) {
     val haptics = LocalHapticFeedback.current
-    val phase = session.phase
     BackHandler(onBack = onClose)
-    LaunchedEffect(session, phase, session.path) { session.advance() }
+    LaunchedEffect(session, session.phase, session.path) { session.advance() }
     LaunchedEffect(session.good) { if (session.good > 0) haptics.performHapticFeedback(HapticFeedbackType.Confirm) }
     LaunchedEffect(session.slips.size) { if (session.slips.isNotEmpty()) haptics.performHapticFeedback(HapticFeedbackType.Reject) }
 
@@ -226,11 +219,7 @@ fun PlayOnView(model: AppModel, session: PlayOnSession, course: Course?, onClose
         CloseBar(onClose, { if (session.starts.size > 1) OpeningMenu(session) }) {
             if (course != null) StepBar(Step.PLAY_ON) else Text("Play on", style = MaterialTheme.typography.titleMedium)
         }
-        when (phase) {
-            is PlayOnSession.Phase.Stopped -> key(session.slips.size) { Stopped(model, session, phase.slip) }
-            PlayOnSession.Phase.Finished -> Result(session, course, onClose)
-            else -> Game(model, session)
-        }
+        if (session.phase == PlayOnSession.Phase.Finished) Result(session, course, onClose) else Game(model, session)
     }
 }
 
@@ -254,89 +243,95 @@ private fun OpeningMenu(session: PlayOnSession) {
 }
 
 @Composable
-private fun Game(model: AppModel, session: PlayOnSession) {
+private fun Game(model: AppModel, session: PlayOnSession) = Column(Modifier.fillMaxSize()) {
     val path = session.path
-    val phase = session.phase
-    val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize(), Arrangement.spacedBy(14.dp)) {
+    val stopped = session.phase as? PlayOnSession.Phase.Stopped
+    val player = remember(stopped) { stopped?.let { LinePlayer(it.slip) } }
+    val score = player?.score ?: session.score
+    Column(Modifier.weight(1f), Arrangement.spacedBy(12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                remember(path, model.book) { model.book.name(path)?.name } ?: "Opening", Modifier.padding(horizontal = 16.dp),
-                style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp)) {
+                Text(
+                    remember(path, model.book) { model.book.name(path)?.name } ?: "Opening", Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (score != null) Text(evaluation(score, Side.WHITE), color = Palette.dim, style = MaterialTheme.typography.titleMedium)
+            }
             MoveStrip(path, path.size)
         }
-        BoardView(
-            remember(path) { path.position }, session.side, Modifier.padding(horizontal = 8.dp), path.lastOrNull(), hint = session.hint,
-            onMove = if (phase == PlayOnSession.Phase.Asking) session::play else null)
-        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            when (phase) {
-                PlayOnSession.Phase.Asking -> {
-                    Text(
-                        if (!session.isFresh) "Your move" else if (session.isFrequent) "You often get here. What now?" else "Your line ends here. What now?", Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium)
-                    PlainButton("Hint", enabled = session.hint == null) { scope.launch { session.showHint() } }
-                }
-                is PlayOnSession.Phase.Checking -> Waiting("Checking your move")
-                else -> Text("${session.side.other.label} is thinking", color = Palette.dim)
-            }
+        EvaluatedBoard(
+            score, player?.position ?: remember(path) { path.position }, session.side, player?.lastMove ?: path.lastOrNull(),
+            hint = session.hint.takeIf { stopped == null }, onMove = if (session.phase == PlayOnSession.Phase.Asking) session::play else null)
+        if (stopped != null && player != null) {
+            val name = stopped.slip.position.san(stopped.slip.move)
+            if (stopped.isMistake) SlipPanel(player, "$name is a mistake", Palette.loss, stopped.slip.problem)
+            else SlipPanel(player, "$name is playable, but not best", Color.White, null)
+        } else {
+            Status(session)
         }
-        session.note?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = Palette.dim) }
-        Spacer(Modifier.weight(1f))
+    }
+    if (stopped == null) {
         Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
             Progress(session.good, PlayOn.MOVES)
             Text("${session.good} of ${PlayOn.MOVES} good moves", color = Palette.dim)
         }
+    } else {
+        Row(Modifier.padding(16.dp, 8.dp), Arrangement.spacedBy(8.dp)) {
+            if (!stopped.isMistake) PlainButton("Keep going", Modifier.weight(1f).heightIn(min = 48.dp), onClick = session::keepGoing)
+            ProminentButton("Try again", Modifier.weight(1f), onClick = session::takeBack)
+        }
     }
 }
 
 @Composable
-private fun Stopped(model: AppModel, session: PlayOnSession, slip: PlayOnSession.Slip) = Column(Modifier.fillMaxSize()) {
-    Column(
-        Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 16.dp),
-        Arrangement.spacedBy(14.dp),
-    ) {
-        Text("${slip.position.san(slip.move)} is a mistake", color = Palette.loss, style = MaterialTheme.typography.titleLarge)
-        CompareView(model, slip.position, slip.path, slip.move, slip.better)
+private fun Status(session: PlayOnSession) {
+    val scope = rememberCoroutineScope()
+    Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        when (session.phase) {
+            PlayOnSession.Phase.Asking -> {
+                Text(
+                    if (!session.isFresh) "Your move" else if (session.isFrequent) "You often get here. What now?" else "Your line ends here. What now?", Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium)
+                PlainButton("Hint", enabled = session.hint == null) { scope.launch { session.showHint() } }
+            }
+            is PlayOnSession.Phase.Checking -> Waiting("Checking your move")
+            else -> Text("${session.side.other.label} is thinking", color = Palette.dim)
+        }
     }
-    ProminentButton("Try again", Modifier.fillMaxWidth().padding(16.dp, 8.dp), onClick = session::takeBack)
 }
 
 @Composable
 private fun Result(session: PlayOnSession, course: Course?, onClose: () -> Unit) = Column(Modifier.fillMaxSize()) {
-    Column(
-        Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 16.dp),
-        Arrangement.spacedBy(16.dp),
-    ) {
-        Text(title(session), style = MaterialTheme.typography.titleLarge)
-        session.chances?.let { (first, last) ->
-            Text("Your winning chance went from ${first.roundToInt()}% to ${last.roundToInt()}%.", color = Palette.dim)
+    Column(Modifier.weight(1f), Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(4.dp)) {
+            Text(title(session), style = MaterialTheme.typography.titleLarge)
+            session.chances?.let { (first, last) ->
+                Text("Your winning chance went from ${first.roundToInt()}% to ${last.roundToInt()}%.", color = Palette.dim)
+            }
         }
-        BoardView(session.position, session.side, lastMove = session.path.lastOrNull())
-        Slips("What went wrong", session.slips, session.side)
-        Slips("What was playable, but not best", session.inaccuracies, session.side)
+        EvaluatedBoard(session.score, session.position, session.side, session.path.lastOrNull())
+        val slips = session.slips + session.inaccuracies
+        if (slips.isNotEmpty()) {
+            Text("What was better", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+                items(slips) { slip ->
+                    Column(Modifier.width(92.dp), Arrangement.spacedBy(4.dp)) {
+                        BoardView(
+                            slip.position, session.side,
+                            arrows = listOf(Arrow(slip.move, Palette.loss), Arrow(slip.better, Palette.win)))
+                        Text(
+                            "${slip.position.san(slip.better)}, not ${slip.position.san(slip.move)}",
+                            style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
     }
     Column(Modifier.padding(16.dp, 8.dp), Arrangement.spacedBy(8.dp)) {
-        if (course != null) {
-            ProminentButton("Finish ${course.name}", Modifier.fillMaxWidth(), onClick = onClose)
-            PlainButton("Next position", Modifier.fillMaxWidth(), onClick = session::newGame)
-        } else {
-            ProminentButton("Next position", Modifier.fillMaxWidth(), onClick = session::newGame)
-        }
-        PlainButton("Play this one again", Modifier.fillMaxWidth(), onClick = session::replay)
-    }
-}
-
-@Composable
-private fun Slips(title: String, slips: List<PlayOnSession.Slip>, side: Side) {
-    if (slips.isNotEmpty()) Text(title, style = MaterialTheme.typography.titleMedium)
-    for (slip in slips) {
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            BoardView(
-                slip.position, side, Modifier.width(92.dp),
-                arrows = listOf(Arrow(slip.move, Palette.loss), Arrow(slip.better, Palette.win)))
-            Text(
-                "${slip.position.san(slip.better)} instead of ${slip.position.san(slip.move)}",
-                style = MaterialTheme.typography.titleMedium)
+        if (course != null) ProminentButton("Finish ${course.name}", Modifier.fillMaxWidth(), onClick = onClose)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PlainButton("Play again", Modifier.weight(1f).heightIn(min = 48.dp), onClick = session::replay)
+            if (course != null) PlainButton("Next position", Modifier.weight(1f).heightIn(min = 48.dp), onClick = session::newGame)
+            else ProminentButton("Next position", Modifier.weight(1f), onClick = session::newGame)
         }
     }
 }

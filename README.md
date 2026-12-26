@@ -4,7 +4,7 @@ An app for iPhone and Android that finds the mistakes in your chess openings fro
 
 - **Openings:** what to work on next, one opening at a time and always in the same three steps. Fix the mistakes that cost you the most (three at most), play your line up to move 12, then play on against the engine until you have found eight good moves. Every mistake comes with an explanation and plays out on the board.
 - **Games:** how the opening went in each of your latest games, with an evaluation bar. Filter for mistakes or clean openings, and set how strict that is with a slider; mistakes you have made before are marked.
-- **Puzzles:** find your answer to moves you often meet, or play on from positions you often get.
+- **Puzzles:** find your answer to moves you often meet and the good moves after it, or play on from positions you often get. After a wrong move, the engine shows its lines under the board.
 - **Tree:** every opening you have played, with your results for each move.
 
 ## Install on Android
@@ -26,11 +26,11 @@ With a free Apple ID the app stops opening after 7 days. Install the IPA again o
 
 ## Development
 
-Both apps share the version number in `VERSION`. Pushing a new number to `main` tests and releases both, so the same number always means the same features; other pushes release nothing. `swift test` runs the same tests on any machine. On a Mac, `xcodegen generate` makes the Xcode project. The "Simulator walkthrough" workflow runs the app and saves screenshots.
+Both apps share the version number in `VERSION`. Describe a new version in `CHANGELOG.md` first: that section becomes the notes of its release. Pushing a new number to `main` tests and releases both, so the same number always means the same features; other pushes release nothing. `swift test` runs the same tests on any machine. On a Mac, `xcodegen generate` makes the Xcode project. The "Simulator walkthrough" workflow runs the app and saves screenshots.
 
 Test a new feature on Android first, which needs no Mac, then run one short walkthrough (`testQuick`) and merge. Releases are built on [Codemagic](https://codemagic.io) (`codemagic.yaml`, repository secret `CODEMAGIC_TOKEN`), or on GitHub's Macs when Codemagic can't do it. Codemagic has 250 free minutes a month, so keep them for releases: tests run on GitHub's Macs, unless their queue holds up something urgent and you choose `codemagic` as the runner.
 
-The Android app is in `android/`, written in Kotlin. It uses the same engine, opening names and pieces, and its `core` package follows `Core/` file by file, so a change to one belongs in the other too. `./gradlew :app:testDebugUnitTest` runs its tests and `./gradlew :app:installRelease` installs it. Each release replaces the APK in the `android` release, signed with the key in the repository secret `ANDROID_SIGNING_KEY`. Pull requests also run it on an emulator.
+The Android app is in `android/`, written in Kotlin. It uses the same engine, opening names and pieces, and its `core` package follows `Core/` file by file, so a change to one belongs in the other too. `./gradlew :app:testDebugUnitTest` runs its tests and `./gradlew :app:installRelease` installs it. Each release also replaces the APK in the `android` release, whose link never changes, signed with the key in the repository secret `ANDROID_SIGNING_KEY`. Pull requests also run it on an emulator.
 
 Evaluations come from the [Lichess cloud](https://lichess.org/api#tag/Analysis/operation/apiCloudEval) where it has the position, one request at a time, and otherwise from Stockfish on the phone. This needs no account. (iPhone only so far.)
 

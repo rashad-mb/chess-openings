@@ -15,7 +15,7 @@ struct PuzzlesView: View {
                 VStack(spacing: 16) {
                     section(
                         "Answer the move",
-                        answers.isEmpty ? "Ready when your moves are checked" : "Your opponent plays an opening move. Find your best reply.",
+                        answers.isEmpty ? "Ready when your moves are checked" : "Find your reply to a move you often meet, and the \(Puzzle.moves - 1) good moves after it.",
                         answers.first?.path
                     ) { puzzles = PuzzleSession(model: model, side: side) }
                     section(
