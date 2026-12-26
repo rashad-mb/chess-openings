@@ -152,16 +152,6 @@ class CoreTest {
         assertEquals(5, r.lines().flatMap(r::answersIn).toSet().size)
     }
 
-    @Test fun trainingAsksUnknownMovesFirstAndEndsWhenAllAreDone() {
-        val long = moves("1. e4 c5 2. Nc3 Nc6 3. g3")
-        var r = Repertoire(Side.WHITE).adding(moves("1. e4 e5 2. Nf3")).adding(long)
-        val lines = r.lines()
-        assertEquals(long, r.nextLine(lines, emptySet()))
-        for (item in r.answersIn(long)) repeat(2) { r = r.reviewed(item.move, Position.of(item.epd)!!.key, true) }
-        assertEquals("1. e4 e5 2. Nf3", r.nextLine(lines, emptySet())?.notation)
-        assertNull(r.nextLine(lines, lines.toSet()))
-    }
-
     @Test fun merge() {
         val b = Repertoire(Side.WHITE).adding(moves("1. e4 e5 2. Nf3")).reviewed(move("e2e4"), Position.START.key, true)
         val r = Repertoire(Side.WHITE).adding(moves("1. e4 c5 2. Nc3")).merged(b)
@@ -391,18 +381,78 @@ class CoreTest {
         assertFalse(r.agrees(moves("1. e4 e5 2. Nf3 f6 3. Nxe5")))
     }
 
-    @Test fun linesThroughAFixComeFirst() {
-        val a = moves("1. e4 e5 2. Nf3 Nc6 3. Bb5")
-        val b = moves("1. e4 c5 2. Nf3")
-        val c = moves("1. e4 e6 2. d4")
-        var r = Repertoire(Side.WHITE)
-        for (line in listOf(a, b, c)) r = r.adding(line)
-        val tree = GameTree(Side.WHITE, (0..3).map { game("1. e4 e5 2. Nf3 Nc6", Outcome.WIN, it) })
-        assertEquals(a, r.linesToPlay(r.lines(), tree, emptySet()).first())
-        assertEquals(c, r.linesToPlay(r.lines(), tree, setOf(c.dropLast(1).position.key)).first())
-        assertEquals(2, r.linesToPlay(r.lines(), tree, emptySet(), 2).size)
-        for (item in r.answersIn(a)) r = r.reviewed(item.move, Position.of(item.epd)!!.key, true)
-        assertEquals("known lines come last", a, r.linesToPlay(r.lines(), tree, emptySet()).last())
+    /** Lines of White after 1. e4, by their last move: "e5", "c5" and "e6" have answers, "d5" has none. */
+    private class Lines {
+        val book = OpeningBook("${moves("1. e4").position.epd}\tB00\tKing's Pawn Game\n")
+        val tree = GameTree(Side.WHITE, listOf("e5 2. Qh5 Nc6" to 5, "c5 2. Nf3" to 4, "e6 2. d4" to 3, "d5 2. exd5" to 2)
+            .flatMap { (moves, count) -> (0 until count).map { game("1. e4 $moves", Outcome.LOSS, it) } })
+        var repertoire = Repertoire(Side.WHITE)
+        var records = emptyMap<String, PuzzleRecord>()
+        val fixes: List<Fix>
+
+        init {
+            for (line in listOf("e5 2. Nf3 Nc6 3. Bb5", "c5 2. Nf3", "e6 2. d4")) repertoire = repertoire.adding(moves("1. e4 $line"))
+            val bad = mistakes(tree.habits(2), emptyMap(), repertoire)
+            fixes = Fix.find(Lesson.group(bad, book, mapOf(Side.WHITE to tree)), emptyList(), emptyList(), emptyMap(), emptyMap(), book)
+        }
+
+        fun know(text: String) {
+            for (item in repertoire.answersIn(moves(text))) repertoire = repertoire.reviewed(item.move, Position.of(item.epd)!!.key, true)
+        }
+
+        fun all(fixes: List<Fix> = this.fixes) =
+            OpeningLine.all(repertoire, tree, repertoire.gaps(tree, 2), fixes, emptyMap(), records, book).getValue("King's Pawn Game")
+    }
+
+    @Test fun linesShowWhatThePlayerKnowsWeakestFirst() {
+        val it = Lines()
+        fun states() = it.all().map { line -> line.path.notation.removePrefix("1. e4 ") to line.status }
+        it.know("1. e4 e6 2. d4")
+        assertEquals(
+            listOf(
+                "e5 2. Nf3 Nc6 3. Bb5" to OpeningLine.Status.SHAKY, "d5" to OpeningLine.Status.MISSING,
+                "c5 2. Nf3" to OpeningLine.Status.NEW, "e6 2. d4" to OpeningLine.Status.KNOWN), states())
+        assertEquals(listOf(5, 2, 4, 3), it.all().map { line -> line.games })
+        assertEquals("d1h5" to 2, it.all().first().problem!!.let { (puzzle, move) -> puzzle.mistake!!.uci to move })
+
+        // Solved, the mistake no longer counts until it happens again.
+        it.records = mapOf(moves("1. e4 e5").position.epd to PuzzleRecord(1, 0, Long.MAX_VALUE))
+        assertEquals(OpeningLine.Status.NEW, it.all().first { line -> line.path.size == 5 }.status)
+        // A move that was missed in practice makes its line shaky.
+        it.repertoire = it.repertoire.reviewed(move("g1f3"), moves("1. e4 c5").position.key, false)
+        assertEquals("c5 2. Nf3" to OpeningLine.Status.SHAKY, states().first())
+        assertTrue(it.all().first { line -> line.status == OpeningLine.Status.MISSING }.isOpen)
+    }
+
+    @Test fun mistakesOutsideTheLinesGetLinesOfTheirOwn() {
+        val it = Lines()
+        fun fix(text: String, best: String): Fix {
+            val puzzle = Puzzle(Side.WHITE, moves(text), move(best), null, 1)
+            return Fix("King's Pawn Game", Fix.Source.Missed(MissedChance(Side.WHITE, puzzle.path, puzzle.position, move(best), Verdict(move(best), 0, 0), listOf("g"), 0)), listOf(puzzle), 1.0)
+        }
+        val far = listOf("a6", "b6", "d6", "g6").map { reply -> fix("1. e4 e5 2. Nc3 $reply", "g1f3") }
+        val extra = it.all(far).filter { line -> line.isOpen && line.status == OpeningLine.Status.SHAKY }
+        assertEquals("only the costliest", 3, extra.size)
+        assertEquals(far[0].puzzle, extra[0].puzzles.values.single())
+        // Where the repertoire plays something else than the engine would, its line stays as it is.
+        val other = it.all(listOf(fix("1. e4 c5", "b1c3")))
+        assertEquals(OpeningLine.Status.NEW, other.first { line -> line.path == moves("1. e4 c5 2. Nf3") }.status)
+    }
+
+    @Test fun groupsSplitUntilTheyAreShortEnoughToRead() {
+        val tree = GameTree(Side.WHITE, listOf(game("1. e4 e5", Outcome.WIN, 0), game("1. e4 e5", Outcome.WIN, 1), game("1. e4 c5", Outcome.WIN, 2)))
+        fun line(text: String) = OpeningLine(moves(text), OpeningLine.Status.NEW, false, emptyMap(), 0)
+        val few = listOf("1. e4 c5 2. Nf3", "1. e4 e5 2. Nf3").map(::line)
+        assertEquals(listOf("1. e4"), LineGroup.of(few, tree).map { it.path.notation })
+        val many = listOf("a6", "b6", "d6", "g6", "h6", "Nc6").map { line("1. e4 e5 2. Nf3 $it 3. Nc3") }
+        val groups = LineGroup.of(few.take(1) + many, tree)
+        assertEquals(listOf("1. e4 e5", "1. e4 c5"), groups.map { it.path.take(it.head).notation })
+        assertEquals(listOf(2, 1), groups.map { it.games })
+        assertEquals(listOf(listOf(4)), groups[0].rows.map { it.forks }.distinct())
+        assertEquals(emptyList<Int>(), groups[1].rows.single().forks)
+        assertEquals("a line can go on where another ends", listOf(emptyList(), listOf(4)),
+            LineGroup.of(listOf("1. e4 e5 2. Nf3", "1. e4 e5 2. Nf3 a6").map(::line), tree).single().rows.map { it.forks })
+        assertEquals(emptyList<LineGroup>(), LineGroup.of(emptyList(), tree))
     }
 
     @Test fun answersComeFromTheRepertoireThenHabitsUnlessBad() {

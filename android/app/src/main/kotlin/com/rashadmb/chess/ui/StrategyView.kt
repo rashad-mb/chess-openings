@@ -14,8 +14,6 @@ import com.rashadmb.chess.core.Position
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.Strategy
 
-// The parts that show a plan (AppModel.strategy). No screen uses them at the moment.
-
 /** The numbered arrows of a plan, for BoardView. */
 fun Strategy.arrows(reader: Side) = ideas.mapIndexed { i, idea -> RouteArrow(idea.route, i + 1, if (side == reader) Palette.plan else Palette.threat) }
 

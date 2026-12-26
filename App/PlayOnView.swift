@@ -158,8 +158,6 @@ struct PlayOnView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State var session: PlayOnSession
-    /// The opening whose last step this is.
-    var course: String?
 
     var body: some View {
         NavigationStack {
@@ -169,7 +167,6 @@ struct PlayOnView: View {
             .navigationTitle("Play on")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if course != nil { ToolbarItem(placement: .principal) { StepBar(step: .playOn) } }
                 ToolbarItem(placement: .topBarLeading) { Button("Close", systemImage: "xmark") { dismiss() } }
                 if session.starts.count > 1 {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -279,17 +276,11 @@ struct PlayOnView: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            VStack(spacing: 8) {
-                if let course {
-                    Button { dismiss() } label: { Text("Finish \(course)").lineLimit(1).frame(maxWidth: .infinity).padding(.vertical, 6) }
-                        .prominent()
-                }
-                HStack(spacing: 8) {
-                    Button { session.replay() } label: { Text("Play again").frame(maxWidth: .infinity).padding(.vertical, 6) }
-                        .buttonStyle(.glass)
-                    let next = Button { session.newGame() } label: { Text("Next position").frame(maxWidth: .infinity).padding(.vertical, 6) }
-                    if course == nil { next.prominent() } else { next.buttonStyle(.glass) }
-                }
+            HStack(spacing: 8) {
+                Button { session.replay() } label: { Text("Play again").frame(maxWidth: .infinity).padding(.vertical, 6) }
+                    .buttonStyle(.glass)
+                Button { session.newGame() } label: { Text("Next position").frame(maxWidth: .infinity).padding(.vertical, 6) }
+                    .prominent()
             }
             .padding(.horizontal)
             .padding(.bottom, 8)

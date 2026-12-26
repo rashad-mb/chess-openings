@@ -33,7 +33,7 @@ import com.rashadmb.chess.core.Puzzle
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.position
 
-/** Practice apart from the opening steps: answers to moves the player often meets, and playing on. */
+/** Practice apart from the openings: answers to moves the player often meets, and playing on. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PuzzlesView(model: AppModel, nav: Navigator) {

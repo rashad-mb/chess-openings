@@ -251,11 +251,6 @@ class Repertoire private constructor(val side: Side, private val moves: Map<Long
         }
     }
 
-    /** The unfinished line with the most moves the player doesn't know yet, or null when all are [finished]. */
-    fun nextLine(lines: List<List<Move>>, finished: Set<List<Move>>): List<Move>? = lines
-        .filter { it !in finished }
-        .maxByOrNull { line -> answersIn(line).count { !it.card!!.isKnown } }
-
     // Backup
 
     /** Adds the moves of another copy. Where both have a move, the better known one counts. */

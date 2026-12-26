@@ -71,7 +71,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
 sealed class Screen {
     class Explorer(val state: ExplorerState) : Screen()
     class LessonDetail(val state: LessonState) : Screen()
-    class Plan(val side: Side, val name: String) : Screen()
+    class Opening(val state: OpeningState) : Screen()
     class Lines(val side: Side, val name: String) : Screen()
     class Review(val state: ReviewState) : Screen()
     class Chance(val chance: MissedChance) : Screen()
@@ -88,25 +88,8 @@ class Navigator {
     var puzzles by mutableStateOf<PuzzleSession?>(null)
     var playOn by mutableStateOf<PlayOnSession?>(null)
 
-    /** The opening whose steps are being gone through. */
-    var course by mutableStateOf<Course?>(null)
-        private set
-
-    fun start(course: Course, step: Step) {
-        close()
-        if (course.open(step, this)) this.course = course
-    }
-
-    /** Goes on to the next step of the course, if there is one. */
-    fun goOn() {
-        val course = course ?: return close()
-        val next = Step.entries.getOrNull(course.step.ordinal + 1) ?: return close()
-        start(course, next)
-    }
-
     /** Back from training. */
     fun close() {
-        course = null
         puzzles = null
         training = null
         playOn = null
@@ -149,18 +132,18 @@ fun App(model: AppModel, nav: Navigator) = Surface(Modifier.fillMaxSize(), color
     val states = rememberSaveableStateHolder()
     val training = nav.training
     if (training != null) {
-        TrainingView(model, training, nav::goOn, nav::close)
+        TrainingView(model, training, nav::close)
         return@Surface
     }
     val puzzles = nav.puzzles
     if (puzzles != null) {
-        PuzzleView(model, puzzles, nav::goOn, nav::close)
+        PuzzleView(model, puzzles, nav::close)
         return@Surface
     }
 
     val playOn = nav.playOn
     if (playOn != null) {
-        PlayOnView(model, playOn, nav.course, nav::close)
+        PlayOnView(model, playOn, nav::close)
         return@Surface
     }
 
@@ -185,7 +168,7 @@ fun App(model: AppModel, nav: Navigator) = Surface(Modifier.fillMaxSize(), color
                     Explorer(model, nav, screen.state)
                 }
                 is Screen.LessonDetail -> LessonView(model, nav, screen.state)
-                is Screen.Plan -> PlanView(model, nav, screen.side, screen.name)
+                is Screen.Opening -> OpeningView(model, nav, screen.state)
                 is Screen.Lines -> LinesView(model, nav, screen.side, screen.name)
                 is Screen.Review -> ReviewView(model, nav, screen.state)
                 is Screen.Chance -> ChanceView(model, nav, screen.chance)

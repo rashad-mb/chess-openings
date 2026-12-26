@@ -208,7 +208,7 @@ class PlayOnSession(private val model: AppModel, val side: Side, val starts: Map
 }
 
 @Composable
-fun PlayOnView(model: AppModel, session: PlayOnSession, course: Course?, onClose: () -> Unit) {
+fun PlayOnView(model: AppModel, session: PlayOnSession, onClose: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     BackHandler(onBack = onClose)
     LaunchedEffect(session, session.phase, session.path) { session.advance() }
@@ -217,9 +217,9 @@ fun PlayOnView(model: AppModel, session: PlayOnSession, course: Course?, onClose
 
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         CloseBar(onClose, { if (session.starts.size > 1) OpeningMenu(session) }) {
-            if (course != null) StepBar(Step.PLAY_ON) else Text("Play on", style = MaterialTheme.typography.titleMedium)
+            Text("Play on", style = MaterialTheme.typography.titleMedium)
         }
-        if (session.phase == PlayOnSession.Phase.Finished) Result(session, course, onClose) else Game(model, session)
+        if (session.phase == PlayOnSession.Phase.Finished) Result(session) else Game(model, session)
     }
 }
 
@@ -300,7 +300,7 @@ private fun Status(session: PlayOnSession) {
 }
 
 @Composable
-private fun Result(session: PlayOnSession, course: Course?, onClose: () -> Unit) = Column(Modifier.fillMaxSize()) {
+private fun Result(session: PlayOnSession) = Column(Modifier.fillMaxSize()) {
     Column(Modifier.weight(1f), Arrangement.spacedBy(12.dp)) {
         Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(4.dp)) {
             Text(title(session), style = MaterialTheme.typography.titleLarge)
@@ -326,13 +326,9 @@ private fun Result(session: PlayOnSession, course: Course?, onClose: () -> Unit)
             }
         }
     }
-    Column(Modifier.padding(16.dp, 8.dp), Arrangement.spacedBy(8.dp)) {
-        if (course != null) ProminentButton("Finish ${course.name}", Modifier.fillMaxWidth(), onClick = onClose)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PlainButton("Play again", Modifier.weight(1f).heightIn(min = 48.dp), onClick = session::replay)
-            if (course != null) PlainButton("Next position", Modifier.weight(1f).heightIn(min = 48.dp), onClick = session::newGame)
-            else ProminentButton("Next position", Modifier.weight(1f), onClick = session::newGame)
-        }
+    Row(Modifier.padding(16.dp, 8.dp), Arrangement.spacedBy(8.dp)) {
+        PlainButton("Play again", Modifier.weight(1f).heightIn(min = 48.dp), onClick = session::replay)
+        ProminentButton("Next position", Modifier.weight(1f), onClick = session::newGame)
     }
 }
 

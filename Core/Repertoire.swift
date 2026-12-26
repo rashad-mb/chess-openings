@@ -258,16 +258,6 @@ struct Repertoire: Codable, Sendable {
         }
     }
 
-    /// The unfinished line with the most moves the player doesn't know yet, or nil when all are finished.
-    func nextLine(of lines: [[Move]], finished: Set<[Move]>) -> [Move]? {
-        var best: (line: [Move], score: Int)?
-        for line in lines where !finished.contains(line) {
-            let score = answers(in: line).filter { !$0.card!.isKnown }.count
-            if score > best?.score ?? -1 { best = (line, score) }
-        }
-        return best?.line
-    }
-
     // MARK: Backup
 
     /// Adds the moves of another copy. Where both have a move, the better known one counts.

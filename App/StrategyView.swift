@@ -1,7 +1,5 @@
 import SwiftUI
 
-// The parts that show a plan (AppModel.strategy). No screen uses them at the moment.
-
 extension Strategy {
     /// The numbered arrows of the plan, for BoardView.
     func arrows(for reader: Side) -> [RouteArrow] {

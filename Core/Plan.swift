@@ -89,32 +89,6 @@ struct OpeningPlan: Hashable, Sendable {
     }
 }
 
-extension Repertoire {
-    /// A few lines to play next: those that lead through the positions in `through` first, then those the player's
-    /// games follow the longest. Lines with moves the player doesn't know yet come before the others.
-    func linesToPlay(_ lines: [[Move]], tree: GameTree, through: Set<UInt64>, count: Int = 3) -> [[Move]] {
-        struct Rank {
-            var isNew = 0, hasFix = 0, games = 0
-        }
-        let ranked = lines.map { line in
-            var rank = Rank(isNew: answers(in: line).allSatisfy { $0.card!.isKnown } ? 0 : 1)
-            var position = Position.start
-            for move in line {
-                if through.contains(position.key) { rank.hasFix = 1 }
-                position = position.after(move)
-                rank.games += tree[position.key]?.tally.total ?? 0
-            }
-            return (line: line, rank: rank)
-        }
-        // Equal ones keep their order.
-        return ranked.enumerated().sorted {
-            let (a, b) = ($0.element.rank, $1.element.rank)
-            return (a.isNew, a.hasFix, a.games, $1.offset) > (b.isNew, b.hasFix, b.games, $0.offset)
-        }
-        .prefix(count).map(\.element.line)
-    }
-}
-
 /// Positions the player often gets, each with their answer: from the repertoire, otherwise the move they usually play,
 /// or the engine's when that one is bad. Most frequent first. Needs no new engine work.
 func answerPuzzles(habits: [Habit], verdicts: [String: Verdict], repertoire: Repertoire) -> [Puzzle] {

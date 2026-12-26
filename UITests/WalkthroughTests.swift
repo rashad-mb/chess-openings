@@ -31,37 +31,39 @@ final class WalkthroughTests: XCTestCase {
     /// A button by part of what it says.
     private func button(_ text: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
 
-    /// Waits for the first opening. chess.com sometimes turns GitHub's machines away for a while.
+    /// Waits for the openings, and for their lines. chess.com sometimes turns GitHub's machines away for a while.
     private func waitForOpenings() {
-        let next = app.staticTexts["Work on this next"]
-        for _ in 0..<30 where !next.exists {
+        let title = app.staticTexts["Your openings"], build = app.buttons["Build my lines"]
+        for _ in 0..<30 where !title.exists {
             if app.buttons["Try again"].exists { app.buttons["Try again"].tap() }
-            _ = next.waitForExistence(timeout: 20)
+            _ = title.waitForExistence(timeout: 20)
         }
-        XCTAssertTrue(next.exists, "nothing to work on")
+        XCTAssertTrue(title.exists, "no openings")
+        guard build.exists else { return }
+        // Lines need every move checked.
+        for _ in 0..<120 where !build.isEnabled { sleep(10) }
+        build.tap()
+        for _ in 0..<60 where app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Extending'")).firstMatch.exists { sleep(5) }
     }
 
-    /// The suggested opening: its page, one mistake, and playing on.
+    /// The suggested opening: its page, and the start of practice.
     private func checkOpening() {
         snap("2-openings")
-        button("the most points here").tap()
-        XCTAssertTrue(button("Fix your mistakes").waitForExistence(timeout: 10), "the opening did not open")
+        button("games").tap()
+        XCTAssertTrue(app.buttons["Practice"].waitForExistence(timeout: 10), "the opening did not open")
         sleep(1)
         snap("3-opening")
-        button("Fix your mistakes").tap()
-        XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 10), "the first step did not start")
+        app.buttons["Practice"].tap()
+        let hint = app.buttons["Hint"], goOn = app.buttons["Go on"]
+        XCTAssertTrue(hint.waitForExistence(timeout: 30), "practice did not start")
         sleep(1)
-        snap("4a-fix")
-        solvePuzzle("4b")
-        sleep(8)
-        snap("4c-solved")
-        app.buttons["Next"].tap()
-        XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 10), "a missed position must come back")
+        snap("4a-practice")
+        hint.tap()
+        sleep(1)
+        snap("4b-hint")
+        if goOn.exists { goOn.tap() }
         close()
-        if !button("Needs a few more games").exists {
-            button("Play on").tap()
-            checkPlayOn("5")
-        }
+        XCTAssertTrue(app.buttons["Practice"].waitForExistence(timeout: 10), "practice did not close")
     }
 
     private func checkGames() {
@@ -242,9 +244,9 @@ final class WalkthroughTests: XCTestCase {
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: checking)
         waitForExpectations(timeout: 1200)
         snap("9-openings-checked")
-        button("the most points here").tap()
-        XCTAssertTrue(button("Fix your mistakes").waitForExistence(timeout: 10))
-        button("Play your line").tap()
+        button("games").tap()
+        XCTAssertTrue(app.buttons["Practice"].waitForExistence(timeout: 10))
+        app.buttons["Practice"].tap()
         XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 60), "the line did not start")
         app.buttons["Hint"].tap()
         sleep(1)

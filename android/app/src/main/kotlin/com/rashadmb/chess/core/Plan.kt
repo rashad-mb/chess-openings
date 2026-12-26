@@ -92,34 +92,6 @@ data class OpeningPlan(
 }
 
 /**
- * A few lines to play next: those that lead through the positions in [through] first, then those the player's games
- * follow the longest. Lines with moves the player doesn't know yet come before the others.
- */
-fun Repertoire.linesToPlay(lines: List<List<Move>>, tree: GameTree, through: Set<Long>, count: Int = 3): List<List<Move>> {
-    class Ranked(val line: List<Move>) {
-        val isKnown = answersIn(line).all { it.card!!.isKnown }
-        val hasFix: Boolean
-        val games: Int
-
-        init {
-            var position = Position.START
-            var hasFix = false
-            var games = 0
-            for (move in line) {
-                if (position.key in through) hasFix = true
-                position = position.after(move)
-                games += tree[position.key]?.tally?.total ?: 0
-            }
-            this.hasFix = hasFix
-            this.games = games
-        }
-    }
-    return lines.map { Ranked(it) }
-        .sortedWith(compareBy<Ranked> { it.isKnown }.thenByDescending { it.hasFix }.thenByDescending { it.games })
-        .take(count).map { it.line }
-}
-
-/**
  * Positions the player often gets, each with their answer: from the repertoire, otherwise the move they usually play,
  * or the engine's when that one is bad. Most frequent first. Needs no new engine work.
  */
