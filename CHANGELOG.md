@@ -15,3 +15,6 @@ The section of a version becomes the notes of its release on GitHub.
 
 **No more scrolling**
 - Play on and the puzzles fit on one screen.
+
+**Fixes**
+- iPhone: "Browse and add moves", and the lines below it, open again.
