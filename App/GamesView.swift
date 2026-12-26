@@ -58,37 +58,6 @@ struct GamesView: View {
     }
 }
 
-/// Who stands better: White's share is light. The player's color is at the bottom, like on the board.
-private struct EvaluationBar: View {
-    /// White's winning chance in percent.
-    let chance: Double
-    let side: Side
-
-    var body: some View {
-        let own = side == .white ? chance : 100 - chance
-        GeometryReader { space in
-            VStack(spacing: 0) {
-                color(side.other)
-                color(side).frame(height: space.size.height * min(max(own / 100, 0.02), 0.98))
-            }
-        }
-        .clipShape(.rect(cornerRadius: 3))
-        .animation(.snappy, value: chance)
-        .accessibilityElement()
-        .accessibilityLabel("White has a \(Int(chance.rounded()))% winning chance")
-    }
-
-    private func color(_ side: Side) -> Color { side == .white ? Color(white: 0.95) : Color(white: 0.35) }
-}
-
-private extension View {
-    /// Puts an evaluation bar to the left of a board, as high as the board.
-    func evaluated(_ chance: Double, side: Side, width: CGFloat) -> some View {
-        overlay(alignment: .leading) { EvaluationBar(chance: chance, side: side).frame(width: width).offset(x: -width - 5) }
-            .padding(.leading, width + 5)
-    }
-}
-
 /// Marks a mistake that wasn't the first of its kind.
 private struct RepeatMark: View {
     let count: Int

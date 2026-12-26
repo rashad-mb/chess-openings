@@ -38,6 +38,8 @@ struct Puzzle: Identifiable, Hashable, Sendable {
 
     /// Another move that gives away less than this is accepted too.
     static let tolerance = 3.0
+    /// How many good moves solve a puzzle, one after the other.
+    static let moves = 3
 }
 
 struct PuzzleRecord: Codable, Hashable, Sendable {

@@ -1,19 +1,13 @@
 import SwiftUI
 
-/// Plays on against the engine from where a prepared line ends. A serious mistake stops the game, is explained,
-/// and can be taken back.
+/// Plays on against the engine from where a prepared line ends. A move that gives something away stops the game: the
+/// engine shows its lines, and the move can be taken back.
 @MainActor @Observable
 final class PlayOnSession: Identifiable {
     enum Phase: Equatable {
         case replying, asking, checking
         case stopped(Slip)
         case finished
-    }
-    struct Slip: Hashable {
-        let path: [Move]
-        let position: Position
-        let move: Move
-        let better: Move
     }
 
     let side: Side
@@ -26,6 +20,10 @@ final class PlayOnSession: Identifiable {
 
     private(set) var phase = Phase.replying
     private(set) var path: [Move] = []
+    /// The evaluation in centipawns for White.
+    private(set) var score: Int?
+    /// Set while the game is stopped.
+    private(set) var player: LinePlayer?
     private(set) var good = 0
     private(set) var slips: [Slip] = []
     /// Moves that were playable, when there was something clearly better.
@@ -34,13 +32,6 @@ final class PlayOnSession: Identifiable {
     /// The player's winning chance after their first and their latest move.
     private(set) var chances: (first: Double, last: Double)?
     private(set) var isGameOver = false
-
-    /// Said about the player's last move.
-    var note: String? {
-        guard lastWasInaccurate, let last = inaccuracies.last else { return nil }
-        return "\(last.position.san(last.move)) is playable, but \(last.position.san(last.better)) was better."
-    }
-    private var lastWasInaccurate = false
 
     private let model: AppModel
     private var start: [Move] = []
@@ -58,6 +49,9 @@ final class PlayOnSession: Identifiable {
     /// How many moves of `path` were given.
     var given: Int { start.count }
 
+    /// Anything less was playable, so the game may go on.
+    static func isMistake(_ slip: Slip) -> Bool { slip.cost >= PlayOn.threshold }
+
     func begin() { if start.isEmpty { newGame() } }
     func stop() { task?.cancel() }
 
@@ -71,19 +65,20 @@ final class PlayOnSession: Identifiable {
     /// The same position from the beginning.
     func replay() {
         path = start
+        score = nil
         good = 0
         slips = []
         inaccuracies = []
         chances = nil
         isGameOver = false
-        lastWasInaccurate = false
         advance()
     }
 
     private func advance() {
         hint = nil
+        player = nil
         task?.cancel()
-        let position = position
+        let path = path, position = position
         if position.legalMoves().isEmpty {
             isGameOver = true
             phase = .finished
@@ -91,54 +86,59 @@ final class PlayOnSession: Identifiable {
         }
         if position.turn == side {
             phase = good >= PlayOn.moves || good + inaccuracies.count >= PlayOn.limit ? .finished : .asking
+            if phase == .asking {
+                task = Task {
+                    if let found = await model.whiteScore(after: path), !Task.isCancelled { score = found }
+                }
+            }
             return
         }
         phase = .replying
         task = Task {
-            let played = model.tree(side)[position.key]?.branches ?? []
-            // The engine is only needed where the player's opponents haven't shown what they play.
-            let engine = played.contains { $0.tally.total >= 2 } ? [] : await model.suggest(for: position)
+            let move = await model.reply(after: path, side: side)
             try? await Task.sleep(for: .milliseconds(500))
             if Task.isCancelled { return }
-            guard let move = PlayOn.reply(played: played, engine: engine.map { ($0.move, $0.score) }, chance: .random(in: 0..<1)) else {
+            guard let move else {
                 phase = .finished
                 return
             }
-            path.append(move)
+            self.path.append(move)
             advance()
         }
     }
 
     func play(_ move: Move) {
         guard phase == .asking else { return }
-        let before = path, position = position
+        let before = path
         path.append(move)
+        hint = nil
         phase = .checking
+        task?.cancel()
         task = Task {
-            let verdict = await model.verdict(on: move, in: position, doubt: PlayOn.tolerance)
+            let check = await model.check(move, after: before)
             if Task.isCancelled { return }
-            if let verdict, verdict.best != move, verdict.cost >= PlayOn.threshold {
-                let slip = Slip(path: before, position: position, move: move, better: verdict.best)
-                slips.append(slip)
+            if let own = check.score { score = side == .white ? own : -own }
+            if let slip = check.slip {
+                if PlayOnSession.isMistake(slip) { slips.append(slip) } else { inaccuracies.append(slip) }
+                player = LinePlayer(slip)
                 phase = .stopped(slip)
-                return
-            }
-            if let verdict {
-                let chance = Verdict.winChance(verdict.playedScore)
-                chances = (chances?.first ?? chance, chance)
-            }
-            if let verdict, verdict.best != move, verdict.cost >= PlayOn.tolerance {
-                inaccuracies.append(Slip(path: before, position: position, move: move, better: verdict.best))
-                lastWasInaccurate = true
             } else {
                 good += 1
-                lastWasInaccurate = false
+                keepGoing()
             }
-            advance()
         }
     }
 
-    /// Back to the position before the mistake.
+    /// Leaves the player's last move on the board.
+    func keepGoing() {
+        if let score {
+            let chance = Verdict.winChance(side == .white ? score : -score)
+            chances = (chances?.first ?? chance, chance)
+        }
+        advance()
+    }
+
+    /// Back to the position before the slip.
     func takeBack() {
         guard case .stopped(let slip) = phase else { return }
         path = slip.path
@@ -164,11 +164,7 @@ struct PlayOnView: View {
     var body: some View {
         NavigationStack {
             Group {
-                switch session.phase {
-                case .stopped(let slip): stopped(slip).id(slip)
-                case .finished: summary
-                default: board
-                }
+                if session.phase == .finished { summary } else { game }
             }
             .navigationTitle("Play on")
             .navigationBarTitleDisplayMode(.inline)
@@ -194,97 +190,111 @@ struct PlayOnView: View {
         .sensoryFeedback(.error, trigger: session.slips.count) { $1 > $0 }
     }
 
-    private var board: some View {
-        VStack(alignment: .leading, spacing: 14) {
+    private var game: some View {
+        let player = session.player, score = player?.score ?? session.score
+        return VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(model.book.name(of: session.path)?.name ?? "Opening").font(.headline).lineLimit(1).padding(.horizontal)
+                HStack(spacing: 12) {
+                    Text(model.book.name(of: session.path)?.name ?? "Opening").lineLimit(1)
+                    Spacer(minLength: 0)
+                    if let score { Text(evaluation(score, mover: .white)).monospacedDigit().foregroundStyle(.secondary).fixedSize() }
+                }
+                .font(.headline)
+                .padding(.horizontal)
                 MoveStrip(moves: session.path, ply: session.path.count)
             }
             BoardView(
-                position: session.position, side: session.side, lastMove: session.path.last, hint: session.hint,
-                onMove: session.phase == .asking ? { session.play($0) } : nil)
-                .padding(.horizontal, 8)
-            HStack(spacing: 10) {
-                switch session.phase {
-                case .asking:
-                    Text(session.path.count > session.given + 1 ? "Your move" : session.isFrequent ? "You often get here. What now?" : "Your line ends here. What now?").font(.title3.weight(.medium))
-                    Spacer()
-                    Button("Hint", systemImage: "lightbulb") { session.showHint() }
-                        .buttonStyle(.glass)
-                        .disabled(session.hint != nil)
-                case .checking:
-                    ProgressView()
-                    Text("Checking your move").foregroundStyle(.secondary)
-                default:
-                    Text("\(session.side.other.name) is thinking").foregroundStyle(.secondary)
+                position: player?.position ?? session.position, side: session.side, lastMove: player?.lastMove ?? session.path.last,
+                hint: session.hint, onMove: session.phase == .asking ? { session.play($0) } : nil)
+                .filling(score: score, side: session.side)
+            if let player {
+                let isMistake = PlayOnSession.isMistake(player.slip)
+                SlipPanel(
+                    player: player, title: "\(player.slip.name) is \(isMistake ? "a mistake" : "playable, but not best")",
+                    color: isMistake ? .loss : .primary, note: isMistake ? player.slip.problem : nil)
+                Spacer(minLength: 0)
+                HStack(spacing: 8) {
+                    if !isMistake {
+                        Button { session.keepGoing() } label: { Text("Keep going").frame(maxWidth: .infinity).padding(.vertical, 6) }
+                            .buttonStyle(.glass)
+                    }
+                    Button { session.takeBack() } label: { Text("Try again").frame(maxWidth: .infinity).padding(.vertical, 6) }
+                        .prominent()
                 }
+                .padding(.horizontal)
+                .padding(.bottom, 8)
+            } else {
+                status
+                Spacer(minLength: 0)
+                VStack(alignment: .leading, spacing: 8) {
+                    ProgressView(value: Double(session.good), total: Double(PlayOn.moves))
+                    Text("\(session.good) of \(PlayOn.moves) good moves").font(.subheadline).foregroundStyle(.secondary)
+                }
+                .padding()
             }
-            .frame(minHeight: 44)
-            .padding(.horizontal)
-            if let note = session.note { Text(note).foregroundStyle(.secondary).padding(.horizontal) }
-            Spacer()
-            VStack(alignment: .leading, spacing: 8) {
-                ProgressView(value: Double(session.good), total: Double(PlayOn.moves))
-                Text("\(session.good) of \(PlayOn.moves) good moves").font(.subheadline).foregroundStyle(.secondary)
-            }
-            .padding()
         }
         .padding(.top, 8)
     }
 
-    private func stopped(_ slip: PlayOnSession.Slip) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("\(slip.position.san(slip.move)) is a mistake").font(.title3.bold()).foregroundStyle(Color.loss)
-                CompareView(position: slip.position, path: slip.path, played: slip.move, better: slip.better)
+    private var status: some View {
+        HStack(spacing: 10) {
+            switch session.phase {
+            case .asking:
+                Text(session.path.count > session.given + 1 ? "Your move" : session.isFrequent ? "You often get here. What now?" : "Your line ends here. What now?").font(.title3.weight(.medium))
+                Spacer()
+                Button("Hint", systemImage: "lightbulb") { session.showHint() }
+                    .buttonStyle(.glass)
+                    .disabled(session.hint != nil)
+            case .checking:
+                ProgressView()
+                Text("Checking your move").foregroundStyle(.secondary)
+            default:
+                Text("\(session.side.other.name) is thinking").foregroundStyle(.secondary)
             }
-            .padding()
         }
-        .safeAreaInset(edge: .bottom) {
-            Button { session.takeBack() } label: { Text("Try again").frame(maxWidth: .infinity).padding(.vertical, 6) }
-                .prominent()
-                .padding(.horizontal)
-                .padding(.bottom, 8)
-        }
+        .frame(minHeight: 44)
+        .padding(.horizontal)
     }
 
     private var summary: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.title2.bold())
                 if let chances = session.chances {
                     Text("Your winning chance went from \(Int(chances.first.rounded()))% to \(Int(chances.last.rounded()))%.").foregroundStyle(.secondary)
                 }
-                BoardView(position: session.position, side: session.side, lastMove: session.path.last)
-                if !session.slips.isEmpty {
-                    Text("What went wrong").font(.headline)
-                    ForEach(Array(session.slips.enumerated()), id: \.offset) { slip($0.element) }
-                }
-                if !session.inaccuracies.isEmpty {
-                    Text("What was playable, but not best").font(.headline)
-                    ForEach(Array(session.inaccuracies.enumerated()), id: \.offset) { slip($0.element) }
-                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-        }
-        .safeAreaInset(edge: .bottom) {
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal)
+            BoardView(position: session.position, side: session.side, lastMove: session.path.last)
+                .filling(score: session.score, side: session.side)
+            let slips = session.slips + session.inaccuracies
+            if !slips.isEmpty {
+                Text("What was better").font(.headline).padding(.horizontal)
+                ScrollView(.horizontal) {
+                    HStack(spacing: 12) { ForEach(Array(slips.enumerated()), id: \.offset) { slip($0.element) } }
+                        .padding(.horizontal)
+                }
+                .scrollIndicators(.hidden)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
             VStack(spacing: 8) {
                 if let course {
                     Button { dismiss() } label: { Text("Finish \(course)").lineLimit(1).frame(maxWidth: .infinity).padding(.vertical, 6) }
                         .prominent()
-                    Button { session.newGame() } label: { Text("Next position").frame(maxWidth: .infinity).padding(.vertical, 6) }
-                        .buttonStyle(.glass)
-                } else {
-                    Button { session.newGame() } label: { Text("Next position").frame(maxWidth: .infinity).padding(.vertical, 6) }
-                        .prominent()
                 }
-                Button { session.replay() } label: { Text("Play this one again").frame(maxWidth: .infinity).padding(.vertical, 6) }
-                    .buttonStyle(.glass)
+                HStack(spacing: 8) {
+                    Button { session.replay() } label: { Text("Play again").frame(maxWidth: .infinity).padding(.vertical, 6) }
+                        .buttonStyle(.glass)
+                    let next = Button { session.newGame() } label: { Text("Next position").frame(maxWidth: .infinity).padding(.vertical, 6) }
+                    if course == nil { next.prominent() } else { next.buttonStyle(.glass) }
+                }
             }
             .padding(.horizontal)
             .padding(.bottom, 8)
         }
+        .padding(.top, 8)
     }
 
     private var title: String {
@@ -293,11 +303,11 @@ struct PlayOnView: View {
         return session.inaccuracies.isEmpty ? "\(counted(session.good, "good move")) in a row" : "\(session.good) of \(counted(session.good + session.inaccuracies.count, "move")) were good"
     }
 
-    private func slip(_ slip: PlayOnSession.Slip) -> some View {
-        HStack(spacing: 14) {
+    private func slip(_ slip: Slip) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
             BoardView(position: slip.position, side: session.side, arrows: [Arrow(move: slip.move, color: .loss), Arrow(move: slip.better, color: .win)])
-                .frame(width: 92)
-            Text("\(slip.position.san(slip.better)) instead of \(slip.position.san(slip.move))").font(.headline)
+            Text("\(slip.position.san(slip.better)), not \(slip.name)").font(.caption.weight(.medium)).lineLimit(1)
         }
+        .frame(width: 92)
     }
 }

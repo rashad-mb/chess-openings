@@ -29,6 +29,9 @@ data class Puzzle(
     companion object {
         /** Another move that gives away less than this is accepted too. */
         const val TOLERANCE = 3.0
+
+        /** How many good moves solve a puzzle, one after the other. */
+        const val MOVES = 3
     }
 }
 

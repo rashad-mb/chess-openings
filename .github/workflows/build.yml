@@ -26,6 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: swift test
+      - run: tools/notes.sh
 
   codemagic:
     needs: test
