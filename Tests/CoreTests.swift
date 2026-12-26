@@ -504,3 +504,54 @@ final class PlanTests: XCTestCase {
         XCTAssertEqual(answerPuzzles(habits: habits, verdicts: [:], repertoire: none), [])
     }
 }
+
+final class StrategyTests: XCTestCase {
+    private func file(_ path: String) throws -> String {
+        try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(path), encoding: .utf8)
+    }
+
+    /// The same plans as tools/make_plans.py finds.
+    func testStrategies() throws {
+        let book = StrategyBook(tsv: try file("../Resources/plans.tsv"))
+        let lines = try file("Fixtures/plans.tsv").split(separator: "\n")
+        XCTAssertGreaterThan(lines.count, 100)
+        for line in lines {
+            let parts = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            let position = Position(fen: parts[0])!
+            for (side, wanted) in [(position.turn, parts[1]), (position.turn.other, parts[2])] {
+                let found = book.ideas(in: position, for: side).map { $0.route.map(squareName).joined() }.joined(separator: " ")
+                XCTAssertEqual(found, wanted, "\(side) in \(parts[0])")
+            }
+        }
+    }
+
+    func testTexts() throws {
+        let book = StrategyBook(tsv: try file("../Resources/plans.tsv"))
+        let position = Position(fen: "r1bq1rk1/p3bppp/2n1pn2/1ppp4/4P3/3P1NP1/PPPN1PBP/R1BQR1K1 w - -")!
+        let own = Strategy(side: .white, ideas: book.ideas(in: position, for: .white))
+        XCTAssertEqual(own.title(opponent: position.king(.black)!), "Attack the king")
+        XCTAssertEqual(own.text(in: position, reader: .white), "Push e5, which attacks their knight on f6. Then push h4 and bring your knight to f1.")
+        XCTAssertEqual(own.ideas.map(\.name), ["e5", "h4", "Nf1"])
+        let unsound = Set(own.ideas.map { $0.moves[0] })
+        XCTAssertTrue(book.ideas(in: position, for: .white, without: unsound).allSatisfy { !unsound.contains($0.moves[0]) })
+        let theirs = Strategy(side: .black, ideas: [Idea(kind: .pawn, route: [33, 25]), Idea(kind: .pawn, route: [48, 32, 24])])
+        XCTAssertEqual(theirs.title(opponent: position.king(.white)!), "Pawns on the queenside")
+        XCTAssertEqual(theirs.text(in: position, reader: .white), "They want to push b4 and push the a-pawn to a4.")
+        XCTAssertEqual(Idea(kind: .king, route: [4, 6]).text(owner: "your"), "castle short")
+    }
+
+    func testProgress() {
+        let knight = Idea(kind: .knight, route: [11, 5, 15, 30]) // d2-f1-h2-g4
+        func check(_ moves: String, _ isDone: Bool, _ rest: Idea?, line: UInt = #line) {
+            let found = knight.after(moves.split(separator: " ").map { Move(uci: String($0))! })
+            XCTAssertEqual(found.isDone, isDone, line: line)
+            XCTAssertEqual(found.rest, rest, line: line)
+        }
+        check("e4e5 f6d7", false, knight)
+        check("d2f1 a7a5", false, Idea(kind: .knight, route: [5, 15, 30]))
+        check("d2f1 a7a5 f1h2 a5a4 h2g4", true, nil)
+        check("d2f1 a7a5 f1e3 a5a4 e3g4", true, nil) // another way there counts too
+        check("d2b3", false, nil)
+        check("e4e5 b4d2", false, nil) // taken
+    }
+}

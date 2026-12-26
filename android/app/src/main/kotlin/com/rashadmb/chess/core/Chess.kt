@@ -244,6 +244,11 @@ class Position private constructor(
         return Position(relocated(move, enPassant), turn.other, rights, target)
     }
 
+    fun king(side: Side): Square = board.indexOf(Piece(side, Kind.KING).raw.toByte())
+
+    /** The same pieces with [side] to move. */
+    fun withTurn(side: Side) = if (side == turn) this else Position(board, side, castling, null)
+
     private fun isUsable(target: Square): Boolean {
         val back = if (turn == Side.WHITE) -1 else 1
         return intArrayOf(-1, 1).any { file ->

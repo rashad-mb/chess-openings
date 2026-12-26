@@ -5,6 +5,8 @@ import SwiftUI
 @MainActor @Observable
 final class PlayOnSession: Identifiable {
     enum Phase: Equatable {
+        /// `planning` looks for what to do from here, before the player's first move; `briefing` shows it.
+        case planning, briefing
         case replying, asking, checking
         case stopped(Slip)
         case finished
@@ -29,6 +31,12 @@ final class PlayOnSession: Identifiable {
     /// Moves that were playable, when there was something clearly better.
     private(set) var inaccuracies: [Slip] = []
     private(set) var hint: Square?
+    /// What the player could do from where they took over. Nil when that isn't clear.
+    private(set) var plan: Strategy?
+    /// What the opponent could do from there.
+    private(set) var theirPlan: Strategy?
+    /// How long `path` was when the plan was made. Nil before that.
+    private var planned: Int?
     /// The player's winning chance after their first and their latest move.
     private(set) var chances: (first: Double, last: Double)?
     private(set) var isGameOver = false
@@ -52,6 +60,25 @@ final class PlayOnSession: Identifiable {
     /// Anything less was playable, so the game may go on.
     static func isMistake(_ slip: Slip) -> Bool { slip.cost >= PlayOn.threshold }
 
+    /// What is left of a plan: ideas whose piece is still on its way.
+    func rest(of plan: Strategy?) -> Strategy? {
+        guard let plan, let planned else { return nil }
+        let played = Array(path.dropFirst(planned))
+        let ideas = plan.ideas.compactMap { $0.after(played).rest }
+        return ideas.isEmpty ? nil : Strategy(side: plan.side, ideas: ideas)
+    }
+
+    /// The ideas of the player's plan, and whether they were carried out.
+    var planResults: [PlanResult] {
+        let played = Array(path.dropFirst(planned ?? path.count))
+        return (plan?.ideas ?? []).map { PlanResult(idea: $0, isDone: $0.after(played).isDone) }
+    }
+
+    struct PlanResult: Hashable {
+        let idea: Idea
+        let isDone: Bool
+    }
+
     func begin() { if start.isEmpty { newGame() } }
     func stop() { task?.cancel() }
 
@@ -70,6 +97,9 @@ final class PlayOnSession: Identifiable {
         slips = []
         inaccuracies = []
         chances = nil
+        plan = nil
+        theirPlan = nil
+        planned = nil
         isGameOver = false
         advance()
     }
@@ -85,6 +115,10 @@ final class PlayOnSession: Identifiable {
             return
         }
         if position.turn == side {
+            if planned == nil, path.count >= StrategyBook.firstPly {
+                makePlan()
+                return
+            }
             phase = good >= PlayOn.moves || good + inaccuracies.count >= PlayOn.limit ? .finished : .asking
             if phase == .asking {
                 task = Task {
@@ -105,6 +139,37 @@ final class PlayOnSession: Identifiable {
             self.path.append(move)
             advance()
         }
+    }
+
+    private func makePlan() {
+        phase = .planning
+        let path = path, position = position
+        task = Task {
+            let found = await model.strategy(in: position, for: side)
+            if Task.isCancelled { return }
+            planned = path.count
+            plan = found
+            guard found != nil else {
+                advance()
+                return
+            }
+            phase = .briefing
+            let theirs = await model.strategy(in: position, for: side.other)
+            if Task.isCancelled { return }
+            theirPlan = theirs
+            if let found = await model.whiteScore(after: path), !Task.isCancelled { score = found }
+        }
+    }
+
+    func showPlan() {
+        guard phase == .asking, rest(of: plan) != nil else { return }
+        phase = .briefing
+    }
+
+    /// Lets the player move. The search for the opponent's plan may still go on.
+    func hidePlan() {
+        guard phase == .briefing else { return }
+        phase = .asking
     }
 
     func play(_ move: Move) {
@@ -160,6 +225,7 @@ struct PlayOnView: View {
     @State var session: PlayOnSession
     /// The opening whose last step this is.
     var course: String?
+    @State private var showsTheirPlan = false
 
     var body: some View {
         NavigationStack {
@@ -184,6 +250,7 @@ struct PlayOnView: View {
             }
         }
         .tint(.brand)
+        .onChange(of: session.phase) { showsTheirPlan = false }
         .onAppear { session.begin() }
         .onDisappear { session.stop() }
         .sensoryFeedback(.success, trigger: session.good) { $1 > $0 }
@@ -192,6 +259,9 @@ struct PlayOnView: View {
 
     private var game: some View {
         let player = session.player, score = player?.score ?? session.score
+        let isBriefing = session.phase == .briefing
+        let own = isBriefing ? session.rest(of: session.plan) : nil, theirs = isBriefing ? session.rest(of: session.theirPlan) : nil
+        let shown = showsTheirPlan ? theirs : own
         return VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 12) {
@@ -205,6 +275,7 @@ struct PlayOnView: View {
             }
             BoardView(
                 position: player?.position ?? session.position, side: session.side, lastMove: player?.lastMove ?? session.path.last,
+                routes: (shown?.ideas ?? []).enumerated().map { RouteArrow(route: $1.route, number: $0 + 1, color: showsTheirPlan ? .threat : .plan) },
                 hint: session.hint, onMove: session.phase == .asking ? { session.play($0) } : nil)
                 .filling(score: score, side: session.side)
             if let player {
@@ -223,6 +294,13 @@ struct PlayOnView: View {
                 }
                 .padding(.horizontal)
                 .padding(.bottom, 8)
+            } else if let shown {
+                planText(shown, hasTheirs: theirs != nil)
+                Spacer(minLength: 0)
+                Button { session.hidePlan() } label: { Text("Play it").frame(maxWidth: .infinity).padding(.vertical, 6) }
+                    .prominent()
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
             } else {
                 status
                 Spacer(minLength: 0)
@@ -236,15 +314,51 @@ struct PlayOnView: View {
         .padding(.top, 8)
     }
 
+    /// Under the arrows: what they are for.
+    private func planText(_ plan: Strategy, hasTheirs: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if hasTheirs {
+                Picker("Plan", selection: $showsTheirPlan) {
+                    Text("Your plan").tag(false)
+                    Text("Their plan").tag(true)
+                }
+                .pickerStyle(.segmented)
+            }
+            Text(plan.title(opponent: session.position.king(plan.side.other) ?? 0)).font(.headline)
+            Text(plan.text(in: session.position, reader: session.side)).foregroundStyle(.secondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal)
+    }
+
+    /// How much of the plan the player got in, in one row.
+    private var planResults: some View {
+        HStack(spacing: 14) {
+            Text("Your plan").font(.headline)
+            ForEach(session.planResults, id: \.idea) { result in
+                Label(result.idea.name, systemImage: result.isDone ? "checkmark.circle.fill" : "circle")
+                    .labelStyle(PlanResultStyle(color: result.isDone ? .win : .secondary))
+                    .foregroundStyle(result.isDone ? .primary : .secondary)
+                    .accessibilityValue(result.isDone ? "Done" : "Not yet")
+            }
+        }
+        .lineLimit(1)
+        .padding(.horizontal)
+    }
+
     private var status: some View {
         HStack(spacing: 10) {
             switch session.phase {
             case .asking:
                 Text(session.path.count > session.given + 1 ? "Your move" : session.isFrequent ? "You often get here. What now?" : "Your line ends here. What now?").font(.title3.weight(.medium))
                 Spacer()
+                if session.rest(of: session.plan) != nil { Button("Plan") { session.showPlan() }.buttonStyle(.glass) }
                 Button("Hint", systemImage: "lightbulb") { session.showHint() }
                     .buttonStyle(.glass)
                     .disabled(session.hint != nil)
+            case .planning:
+                ProgressView()
+                Text("Looking for a plan").foregroundStyle(.secondary)
             case .checking:
                 ProgressView()
                 Text("Checking your move").foregroundStyle(.secondary)
@@ -268,6 +382,7 @@ struct PlayOnView: View {
             .padding(.horizontal)
             BoardView(position: session.position, side: session.side, lastMove: session.path.last)
                 .filling(score: session.score, side: session.side)
+            if session.plan != nil { planResults }
             let slips = session.slips + session.inaccuracies
             if !slips.isEmpty {
                 Text("What was better").font(.headline).padding(.horizontal)
@@ -309,5 +424,17 @@ struct PlayOnView: View {
             Text("\(slip.position.san(slip.better)), not \(slip.name)").font(.caption.weight(.medium)).lineLimit(1)
         }
         .frame(width: 92)
+    }
+}
+
+/// A small colored mark close to its text.
+private struct PlanResultStyle: LabelStyle {
+    let color: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.icon.font(.subheadline).foregroundStyle(color)
+            configuration.title
+        }
     }
 }

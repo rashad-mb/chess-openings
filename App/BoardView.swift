@@ -5,11 +5,19 @@ struct Arrow: Hashable {
     let color: Color
 }
 
+/// A piece's way over several squares, with a number at its start.
+struct RouteArrow: Hashable {
+    let route: [Square]
+    let number: Int
+    let color: Color
+}
+
 struct BoardView: View {
     let position: Position
     let side: Side
     var lastMove: Move?
     var arrows: [Arrow] = []
+    var routes: [RouteArrow] = []
     var hint: Square?
     /// Nil makes the board read-only.
     var onMove: ((Move) -> Void)?
@@ -47,6 +55,19 @@ struct BoardView: View {
                     ArrowShape(from: center(arrow.move.from, size), to: center(arrow.move.to, size), width: size * 0.2)
                         .fill(arrow.color.opacity(0.8))
                         .zIndex(2)
+                }
+                ForEach(routes, id: \.self) { arrow in
+                    let stops = arrow.route.map { center($0, size) }
+                    RouteShape(stops: stops, square: size).fill(arrow.color.opacity(0.9)).zIndex(2)
+                    Text("\(arrow.number)")
+                        .font(.system(size: size * 0.26, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: size * 0.37, height: size * 0.37)
+                        .background(arrow.color, in: .circle)
+                        .padding(size * 0.035)
+                        .background(.white, in: .circle)
+                        .position(x: stops[0].x - size * 0.29, y: stops[0].y + size * 0.28)
+                        .zIndex(3)
                 }
             }
             .contentShape(.rect)
@@ -151,6 +172,32 @@ struct BoardView: View {
             }
         }
         pieces = kept.sorted { $0.id < $1.id }
+    }
+}
+
+/// Starts beside the piece, bends on the squares in between and ends with a head on the last one.
+private struct RouteShape: Shape {
+    let stops: [CGPoint]
+    let square: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        func direction(_ a: CGPoint, _ b: CGPoint) -> CGVector {
+            let length = max(hypot(b.x - a.x, b.y - a.y), 1)
+            return CGVector(dx: (b.x - a.x) / length, dy: (b.y - a.y) / length)
+        }
+        func shift(_ p: CGPoint, _ d: CGVector, _ by: CGFloat) -> CGPoint { CGPoint(x: p.x + d.dx * by * square, y: p.y + d.dy * by * square) }
+        let end = stops[stops.count - 1]
+        let start = shift(stops[0], direction(stops[0], stops[1]), 0.36)
+        let way = direction(stops[stops.count - 2], end), across = CGVector(dx: -way.dy, dy: way.dx)
+        let neck = shift(end, way, -0.26)
+        var line = Path()
+        line.addLines([start] + stops.dropFirst().dropLast() + [neck])
+        var path = line.strokedPath(StrokeStyle(lineWidth: square * 0.17, lineCap: .round, lineJoin: .round))
+        var head = Path()
+        head.addLines([shift(end, way, 0.14), shift(neck, across, 0.27), shift(neck, across, -0.27)])
+        head.closeSubpath()
+        path = path.union(head)
+        return path
     }
 }
 

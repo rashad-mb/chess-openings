@@ -75,7 +75,7 @@ abstract class CopyShared : DefaultTask() {
 }
 
 val copyAssets = tasks.register<CopyShared>("copyAssets") {
-    files.from(File(shared, "Resources/openings.tsv"))
+    files.from(File(shared, "Resources/openings.tsv"), File(shared, "Resources/plans.tsv"))
     files.from(fileTree(File(shared, "App/Assets.xcassets")) { include("*.imageset/*.png") })
 }
 
@@ -97,6 +97,7 @@ val hostEngine = tasks.register<Exec>("hostEngine") {
 tasks.withType<Test>().configureEach {
     dependsOn(hostEngine)
     systemProperty("java.library.path", layout.buildDirectory.dir("host-engine").get().asFile.path)
+    systemProperty("resources", File(shared, "Resources").path)
     systemProperty("fixtures", File(shared, "Tests/Fixtures").path)
     systemProperty("screenshots", layout.buildDirectory.dir("screenshots").get().asFile.path)
     systemProperty("robolectric.graphicsMode", "NATIVE")

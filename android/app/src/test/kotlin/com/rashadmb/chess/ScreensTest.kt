@@ -273,6 +273,10 @@ class ScreensTest {
         }
         waitUntil(20_000) { app.activity.nav.playOn != null }
         assertEquals(Step.PLAY_ON, app.activity.nav.course!!.step)
+        waitFor(hasText("Play it"))
+        waitFor(hasText("Their plan"))
+        snap("7-plan-step")
+        tap("Play it")
         waitFor(hasText("Your line ends here. What now?"))
         snap("7-play-on-step")
         close()
@@ -346,10 +350,27 @@ class ScreensTest {
 
         // Playing on: the worst move has to stop the game, the engine's moves lead to the end.
         app.onAllNodesWithText("Start")[1].performClick()
+        val session = app.activity.nav.playOn!!
+        // The plan comes first: arrows for both sides, then none until the player asks for them. Short lines may have none.
+        for (attempt in 1..20) {
+            waitUntil(120_000) { session.phase == PlayOnSession.Phase.Briefing || session.phase == PlayOnSession.Phase.Asking }
+            if (session.phase == PlayOnSession.Phase.Briefing) {
+                // Rarely, only one side has a plan.
+                waitUntil(120_000) { session.theirPlan != null || session.score != null }
+                if (session.theirPlan != null) break
+            }
+            app.runOnUiThread { session.newGame() }
+        }
+        waitUntil(120_000) { session.theirPlan != null }
+        snap("11-plan")
+        tap("Their plan")
+        snap("11-plan-theirs")
+        tap("Play it")
+        app.onNodeWithText("Plan").performClick()
+        tap("Play it")
         waitFor(hasText("You often get here. What now?"))
         app.onNodeWithText("Hint").performClick()
         snap("11a-play-on")
-        val session = app.activity.nav.playOn!!
         assertEquals("Puzzles still shows the color from before the training", Side.BLACK, session.side)
         fun play(move: Move) {
             square(squareName(move.from), Side.BLACK)
@@ -397,6 +418,7 @@ class ScreensTest {
             ask()
         }
         waitFor(hasText("on the way", substring = true))
+        waitFor(hasText("Your plan"))
         snap("11d-play-on-done")
         close()
 

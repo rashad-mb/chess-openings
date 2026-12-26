@@ -31,6 +31,8 @@ import com.rashadmb.chess.core.Puzzle
 import com.rashadmb.chess.core.PuzzleRecord
 import com.rashadmb.chess.core.Repertoire
 import com.rashadmb.chess.core.PlayOn
+import com.rashadmb.chess.core.Strategy
+import com.rashadmb.chess.core.StrategyBook
 import com.rashadmb.chess.core.ScoredMove
 import com.rashadmb.chess.core.Slip
 import com.rashadmb.chess.core.Side
@@ -55,6 +57,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -527,6 +530,31 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val (best, played) = askEngine { Engine.lines(move, position, 3) } ?: return null
         val others = best.filter { it.move != move }.take(2)
         return if (others.isEmpty()) null else Slip(path, position, others, played)
+    }
+
+    /** The table of plans, read when it is first needed. */
+    private val strategies by lazy {
+        viewModelScope.async(Dispatchers.IO) { StrategyBook(app.assets.open("plans.tsv").bufferedReader().use { it.readText() }) }
+    }
+
+    /** What strong players would do next as [side], without moves the engine has something serious against. Null when that isn't clear. */
+    suspend fun strategy(position: Position, side: Side): Strategy? {
+        if (position.isCheck) return null
+        val book = strategies.await()
+        val own = position.withTurn(side)
+        val sound = HashSet<Move>()
+        val unsound = HashSet<Move>()
+        repeat(3) {
+            val ideas = withContext(Dispatchers.Default) { book.ideas(position, side, unsound) }
+            if (ideas.size < StrategyBook.MINIMUM) return null
+            // Moves that only become possible later can't be checked yet.
+            for (move in ideas.map { it.moves.first() }) if (move !in sound && own.isLegal(move)) {
+                val isSound = (verdict(move, own, PlayOn.THRESHOLD)?.cost ?: 0.0) < PlayOn.THRESHOLD
+                (if (isSound) sound else unsound).add(move)
+            }
+            if (ideas.none { it.moves.first() in unsound }) return Strategy(side, ideas)
+        }
+        return null
     }
 
     // Engine

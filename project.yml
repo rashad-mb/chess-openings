@@ -31,6 +31,8 @@ targets:
       - Core
       - path: Resources/openings.tsv
         buildPhase: resources
+      - path: Resources/plans.tsv
+        buildPhase: resources
     dependencies:
       - target: Engine
     settings:

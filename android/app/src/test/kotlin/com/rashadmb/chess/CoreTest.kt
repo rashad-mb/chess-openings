@@ -431,4 +431,43 @@ class CoreTest {
         assertEquals(-25, found.score)
         assertEquals(9994, read("""{"depth":40,"pvs":[{"moves":"f8c5 e1h1","mate":-3}]}""", before).single().score)
     }
+
+    private val strategies by lazy { StrategyBook(File(System.getProperty("resources"), "plans.tsv").readText()) }
+
+    /** The same plans as tools/make_plans.py finds. */
+    @Test fun strategies() {
+        for (line in File(System.getProperty("fixtures"), "plans.tsv").readLines()) {
+            val (fen, own, theirs) = line.split('\t')
+            val position = Position.of(fen)!!
+            for ((side, wanted) in listOf(position.turn to own, position.turn.other to theirs)) {
+                val found = strategies.ideas(position, side).joinToString(" ") { idea -> idea.route.joinToString("") { squareName(it) } }
+                assertEquals("$side in $fen", wanted, found)
+            }
+        }
+    }
+
+    @Test fun strategyTexts() {
+        val position = Position.of("r1bq1rk1/p3bppp/2n1pn2/1ppp4/4P3/3P1NP1/PPPN1PBP/R1BQR1K1 w - -")!!
+        val own = Strategy(Side.WHITE, strategies.ideas(position, Side.WHITE))
+        assertEquals("Attack the king", own.title(position.king(Side.BLACK)))
+        assertEquals("Push e5, which attacks their knight on f6. Then push h4 and bring your knight to f1.", own.text(position, Side.WHITE))
+        assertEquals(listOf("e5", "h4", "Nf1"), own.ideas.map { it.name })
+        val unsound = own.ideas.map { it.moves.first() }.toSet()
+        assertTrue(strategies.ideas(position, Side.WHITE, unsound).none { it.moves.first() in unsound })
+        val theirs = Strategy(Side.BLACK, listOf(Idea(Kind.PAWN, listOf(33, 25)), Idea(Kind.PAWN, listOf(48, 32, 24))))
+        assertEquals("Pawns on the queenside", theirs.title(position.king(Side.WHITE)))
+        assertEquals("They want to push b4 and push the a-pawn to a4.", theirs.text(position, Side.WHITE))
+        assertEquals("castle short", Idea(Kind.KING, listOf(4, 6)).text("your"))
+    }
+
+    @Test fun ideaProgress() {
+        val knight = Idea(Kind.KNIGHT, listOf(11, 5, 15, 30)) // d2-f1-h2-g4
+        fun after(vararg moves: String) = knight.after(moves.map(::move))
+        assertEquals(Idea.Progress(false, knight), after("e4e5", "f6d7"))
+        assertEquals(Idea.Progress(false, Idea(Kind.KNIGHT, listOf(5, 15, 30))), after("d2f1", "a7a5"))
+        assertEquals(Idea.Progress(true, null), after("d2f1", "a7a5", "f1h2", "a5a4", "h2g4"))
+        assertEquals("another way there counts too", Idea.Progress(true, null), after("d2f1", "a7a5", "f1e3", "a5a4", "e3g4"))
+        assertEquals("elsewhere", Idea.Progress(false, null), after("d2b3"))
+        assertEquals("taken", Idea.Progress(false, null), after("e4e5", "b4d2"))
+    }
 }

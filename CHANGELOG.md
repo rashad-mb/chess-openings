@@ -2,6 +2,14 @@
 
 The section of a version becomes the notes of its release on GitHub.
 
+## 1.2.1
+
+**Play on: see the plan first**
+- When your line ends, up to three numbered arrows show what strong players do next in positions like this. Tap "Their plan" for what your opponent wants, then "Play it".
+- While you play, "Plan" brings back the arrows for what is still to do.
+- At the end you see which parts of the plan you got in.
+- Works in all openings, with White and Black. The plans come from the pawn structure in 83,000 games between strong players, and the engine leaves out moves that lose something. Where nothing is clear, you play on as before.
+
 ## 1.2.0
 
 **Play on**

@@ -10,6 +10,9 @@ extension Color {
     static let darkSquare = Color(red: 0.31, green: 0.51, blue: 0.44)
     static let win = Color(red: 0.36, green: 0.75, blue: 0.48)
     static let loss = Color(red: 0.94, green: 0.42, blue: 0.39)
+    /// The arrows of a plan, readable on both square colors.
+    static let plan = Color(red: 0.18, green: 0.62, blue: 0.36)
+    static let threat = Color(red: 0.85, green: 0.28, blue: 0.25)
 }
 
 /// "1 move", "2 moves"

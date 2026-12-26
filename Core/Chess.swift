@@ -288,6 +288,17 @@ struct Position: Hashable, Sendable {
         return next
     }
 
+    func king(_ side: Side) -> Square? { board.firstIndex(of: Piece(side, .king)) }
+
+    /// The same pieces with `side` to move.
+    func with(turn side: Side) -> Position {
+        guard side != turn else { return self }
+        var next = self
+        next.turn = side
+        next.enPassant = nil
+        return next
+    }
+
     private mutating func setEnPassant(_ target: Square) {
         enPassant = target
         let back = turn == .white ? -1 : 1
