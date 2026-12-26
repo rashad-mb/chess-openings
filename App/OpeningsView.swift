@@ -104,6 +104,12 @@ struct PlanLink: Hashable {
     let name: String
 }
 
+/// Links to the saved lines of an opening.
+struct LinesLink: Hashable {
+    let side: Side
+    let name: String
+}
+
 /// The opening to work on next, and the ones after it.
 struct OpeningsView: View {
     @Environment(AppModel.self) private var model
@@ -125,7 +131,8 @@ struct OpeningsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .mainToolbar()
             .toolbar { ToolbarItem(placement: .principal) { SidePicker(side: $side) } }
-            .navigationDestination(for: PlanLink.self) { PlanView(side: $0.side, name: $0.name) }
+            .navigationDestination(for: PlanLink.self) { PlanView(side: $0.side, name: $0.name, path: $path) }
+            .navigationDestination(for: LinesLink.self) { LinesView(side: $0.side, name: $0.name) }
             .navigationDestination(for: Lesson.self) { LessonView(lesson: $0) }
             .navigationDestination(for: MissedChance.self) { ChanceView(chance: $0) }
             .navigationDestination(for: Spot.self) { ExplorerView(side: $0.side, line: $0.line) }
@@ -241,9 +248,10 @@ struct PlanView: View {
     @Environment(AppModel.self) private var model
     let side: Side
     let name: String
+    /// Every screen from here on has to go through the path. A screen pushed in any other way can't open links itself:
+    /// the stack puts itself back to what the path says.
+    @Binding var path: NavigationPath
     @State private var course: Course?
-    @State private var isEditing = false
-    @State private var explored: Spot?
 
     var body: some View {
         Group {
@@ -257,8 +265,6 @@ struct PlanView: View {
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
-        .navigationDestination(isPresented: $isEditing) { LinesView(side: side, name: name) }
-        .navigationDestination(item: $explored) { ExplorerView(side: $0.side, line: $0.line) }
         .fullScreenCover(item: $course) { CourseView(course: $0) }
     }
 
@@ -300,8 +306,8 @@ struct PlanView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu("More", systemImage: "ellipsis") {
-                    Button("Edit lines", systemImage: "list.bullet") { isEditing = true }
-                    Button("Open in tree", systemImage: "arrow.triangle.branch") { explored = Spot(side: side, line: plan.path) }
+                    Button("Edit lines", systemImage: "list.bullet") { path.append(LinesLink(side: side, name: name)) }
+                    Button("Open in tree", systemImage: "arrow.triangle.branch") { path.append(Spot(side: side, line: plan.path)) }
                 }
             }
         }
