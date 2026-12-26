@@ -2,7 +2,7 @@
 
 An app for iPhone and Android that finds the mistakes in your chess openings from your chess.com games, and helps you fix them. Needs iOS 26 or Android 8.
 
-- **Openings:** what to work on next, one opening at a time and always in the same three steps. Fix the mistakes that cost you the most (three at most), play your line up to move 12, then play on against the engine until you have found eight good moves. Every mistake comes with an explanation and plays out on the board.
+- **Openings:** what to work on next, one opening at a time and always in the same three steps. Fix the mistakes that cost you the most (three at most), play your line up to move 12, then play on against the engine until you have found eight good moves. Before you play on, arrows show the plans of both sides. Every mistake comes with an explanation and plays out on the board.
 - **Games:** how the opening went in each of your latest games, with an evaluation bar. Filter for mistakes or clean openings, and set how strict that is with a slider; mistakes you have made before are marked.
 - **Puzzles:** find your answer to moves you often meet and the good moves after it, or play on from positions you often get. After a wrong move, the engine shows its lines under the board.
 - **Tree:** every opening you have played, with your results for each move.
@@ -36,4 +36,4 @@ Evaluations come from the [Lichess cloud](https://lichess.org/api#tag/Analysis/o
 
 ## Licence
 
-GPL v3, because the app contains [Stockfish 11](https://github.com/official-stockfish/Stockfish). Pieces by Colin M.L. Burnett (GPL v2+). Opening names from [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) (CC0).
+GPL v3, because the app contains [Stockfish 11](https://github.com/official-stockfish/Stockfish). Pieces by Colin M.L. Burnett (GPL v2+). Opening names from [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) (CC0). Plans in `Resources/plans.tsv` are counted from public chess.com games between players rated 2300 or more, by `tools/make_plans.py`.

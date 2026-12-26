@@ -24,6 +24,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -32,6 +34,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -48,6 +55,9 @@ import kotlin.math.floor
 import kotlinx.coroutines.launch
 
 data class Arrow(val move: Move, val color: Color)
+
+/** A piece's way over several squares, with a number at its start. */
+data class RouteArrow(val route: List<Square>, val number: Int, val color: Color)
 
 private object Pieces {
     private val images = HashMap<String, ImageBitmap>()
@@ -78,10 +88,12 @@ fun BoardView(
     modifier: Modifier = Modifier,
     lastMove: Move? = null,
     arrows: List<Arrow> = emptyList(),
+    routes: List<RouteArrow> = emptyList(),
     hint: Square? = null,
     onMove: ((Move) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val numbers = rememberTextMeasurer()
     var selected by remember(position) { mutableStateOf<Square?>(null) }
     var dragged by remember(position) { mutableStateOf<Offset?>(null) }
     var pieces by remember(side) { mutableStateOf(place(emptyList(), position, side)) }
@@ -163,6 +175,7 @@ fun BoardView(
             }
         }
         for (arrow in arrows) drawArrow(arrow, side, square)
+        for (route in routes) drawRoute(route, side, square, numbers)
         val point = dragged
         val held = selected
         if (point != null && held != null) {
@@ -199,6 +212,34 @@ private fun DrawScope.drawArrow(arrow: Arrow, side: Side, square: Float) {
     }) {
         drawPath(path, arrow.color.copy(alpha = 0.8f))
     }
+}
+
+private fun DrawScope.drawRoute(arrow: RouteArrow, side: Side, square: Float, numbers: TextMeasurer) {
+    val stops = arrow.route.map { (corner(it, side) + Offset(0.5f, 0.5f)) * square }
+    fun direction(a: Offset, b: Offset) = (b - a) / (b - a).getDistance()
+    // Starts beside the piece and ends with a head on the last square.
+    val start = stops[0] + direction(stops[0], stops[1]) * (square * 0.36f)
+    val way = direction(if (stops.size > 2) stops[stops.size - 2] else start, stops.last())
+    val across = Offset(-way.y, way.x)
+    val neck = stops.last() - way * (square * 0.26f)
+    val line = Path().apply {
+        moveTo(start.x, start.y)
+        for (stop in stops.subList(1, stops.size - 1)) lineTo(stop.x, stop.y)
+        lineTo(neck.x, neck.y)
+    }
+    val head = Path().apply {
+        for ((i, p) in listOf(stops.last() + way * (square * 0.14f), neck + across * (square * 0.27f), neck - across * (square * 0.27f)).withIndex()) {
+            if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y)
+        }
+        close()
+    }
+    drawPath(line, arrow.color, style = Stroke(square * 0.17f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(head, arrow.color)
+    val badge = stops[0] + Offset(-0.29f, 0.28f) * square
+    drawCircle(Color.White, square * 0.22f, badge)
+    drawCircle(arrow.color, square * 0.185f, badge)
+    val text = numbers.measure("${arrow.number}", TextStyle(Color.White, (square * 0.26f).toSp(), FontWeight.Bold))
+    drawText(text, topLeft = badge - Offset(text.size.width / 2f, text.size.height / 2f))
 }
 
 /** Matches the new position with the pieces on screen: first those that stayed, then those that moved. */

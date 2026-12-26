@@ -432,6 +432,33 @@ final class AppModel {
         return others.isEmpty ? nil : Slip(path: path, position: position, best: others, played: found.played)
     }
 
+    /// The table of plans, read when it is first needed.
+    private static let strategies = Task.detached(priority: .userInitiated) {
+        let url = Bundle.main.url(forResource: "plans", withExtension: "tsv")
+        return StrategyBook(tsv: url.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
+    }
+
+    /// What strong players would do next as `side`, without moves the engine has something serious against. Nil when
+    /// that isn't clear.
+    func strategy(in position: Position, for side: Side) async -> Strategy? {
+        guard !position.isCheck else { return nil }
+        let book = await AppModel.strategies.value
+        let own = position.with(turn: side)
+        var sound = Set<Move>(), unsound = Set<Move>()
+        for _ in 0..<3 {
+            let ideas = book.ideas(in: position, for: side, without: unsound)
+            guard ideas.count >= StrategyBook.minimum else { return nil }
+            // Moves that only become possible later can't be checked yet.
+            for move in ideas.map({ $0.moves[0] }) where !sound.contains(move) && own.isLegal(move) {
+                if Task.isCancelled { return nil }
+                let cost = await verdict(on: move, in: own, doubt: PlayOn.threshold)?.cost ?? 0
+                if cost < PlayOn.threshold { sound.insert(move) } else { unsound.insert(move) }
+            }
+            if !ideas.contains(where: { unsound.contains($0.moves[0]) }) { return Strategy(side: side, ideas: ideas) }
+        }
+        return nil
+    }
+
     // MARK: Engine
 
     /// The engine's favourite moves, for browsing.

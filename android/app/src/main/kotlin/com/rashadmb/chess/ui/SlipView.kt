@@ -52,6 +52,7 @@ fun ColumnScope.EvaluatedBoard(
     side: Side,
     lastMove: Move?,
     arrows: List<Arrow> = emptyList(),
+    routes: List<RouteArrow> = emptyList(),
     hint: Square? = null,
     onMove: ((Move) -> Unit)? = null,
 ) = BoxWithConstraints(Modifier.weight(1f, fill = false).fillMaxWidth(), Alignment.TopCenter) {
@@ -59,7 +60,7 @@ fun ColumnScope.EvaluatedBoard(
     val size = min(maxWidth - 32.dp, maxHeight)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         EvaluationBar(Verdict.winChance(score ?: 0), side, Modifier.size(10.dp, size))
-        BoardView(position, side, Modifier.size(size), lastMove, arrows, hint, onMove)
+        BoardView(position, side, Modifier.size(size), lastMove, arrows, routes, hint, onMove)
     }
 }
 

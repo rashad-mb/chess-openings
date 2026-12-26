@@ -346,10 +346,20 @@ class ScreensTest {
 
         // Playing on: the worst move has to stop the game, the engine's moves lead to the end.
         app.onAllNodesWithText("Start")[1].performClick()
+        val session = app.activity.nav.playOn!!
+        waitUntil(120_000) { session.phase == PlayOnSession.Phase.Briefing || session.phase == PlayOnSession.Phase.Asking }
+        // The plan comes first: arrows for both sides, then none until the player asks for them.
+        assertEquals(PlayOnSession.Phase.Briefing, session.phase)
+        waitUntil(120_000) { session.theirPlan != null }
+        snap("11-plan")
+        tap("Their plan")
+        snap("11-plan-theirs")
+        tap("Play it")
+        app.onNodeWithText("Plan").performClick()
+        tap("Play it")
         waitFor(hasText("You often get here. What now?"))
         app.onNodeWithText("Hint").performClick()
         snap("11a-play-on")
-        val session = app.activity.nav.playOn!!
         assertEquals("Puzzles still shows the color from before the training", Side.BLACK, session.side)
         fun play(move: Move) {
             square(squareName(move.from), Side.BLACK)
@@ -397,6 +407,7 @@ class ScreensTest {
             ask()
         }
         waitFor(hasText("on the way", substring = true))
+        waitFor(hasText("Your plan"))
         snap("11d-play-on-done")
         close()
 
