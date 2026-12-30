@@ -57,6 +57,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -240,7 +241,10 @@ private fun LazyListScope.lines(model: AppModel, nav: Navigator, state: OpeningS
 
 /** The place the opening lives in, with its name on a sign. */
 @Composable
-private fun PlaceHeader(model: AppModel, name: String, plans: List<OpeningPlan>) = Box(Modifier.fillMaxWidth().height(260.dp)) {
+private fun PlaceHeader(model: AppModel, name: String, plans: List<OpeningPlan>) = Box(
+    // Leaves room for the lines on a small phone.
+    Modifier.fillMaxWidth().height((LocalConfiguration.current.screenHeightDp * 0.3f).coerceIn(200f, 260f).dp)
+) {
     val place = model.places?.of(name)
     val games = plans.sumOf { it.tally.total }
     val score = if (games == 0) 0.0 else plans.sumOf { it.tally.score * it.tally.total } / games

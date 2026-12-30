@@ -89,7 +89,10 @@ struct OpeningLine: Hashable, Sendable {
         }
 
         let gapDrafts = Set(open.values)
-        return Dictionary(grouping: drafts.indices, by: { drafts[$0].opening }).mapValues { items in
+        // A saved line that ends with the opponent's move is the same as the missing answer to it.
+        let unanswered = Set(gapDrafts.map { drafts[$0].path })
+        let shown = drafts.indices.filter { drafts[$0].isOpen || !drafts[$0].puzzles.isEmpty || !unanswered.contains(drafts[$0].path) }
+        return Dictionary(grouping: shown, by: { drafts[$0].opening }).mapValues { items in
             let forks = OpeningLine.forks(items.map { drafts[$0].path })
             let lines = zip(items, forks).map { item, forks in
                 let draft = drafts[item]

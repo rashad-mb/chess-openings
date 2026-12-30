@@ -189,7 +189,7 @@ private fun RepeatMark(count: Int) = Row(
 ) {
     val color = Color(0xFFFFB3AD)
     Icon(Icons.Outlined.Replay, null, Modifier.size(14.dp), color)
-    Text("Played $count times", style = MaterialTheme.typography.labelMedium, color = color)
+    Text("Played $count×", style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1, softWrap = false)
 }
 
 @Composable

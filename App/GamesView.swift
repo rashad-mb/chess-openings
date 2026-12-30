@@ -145,7 +145,8 @@ private struct RepeatMark: View {
     let count: Int
 
     var body: some View {
-        Label("Played \(count) times", systemImage: "arrow.counterclockwise")
+        Label("Played \(count)×", systemImage: "arrow.counterclockwise")
+            .fixedSize()
             .labelStyle(.titleAndIcon)
             .font(.caption.weight(.medium))
             .foregroundStyle(Color(rgba: 0xFFB3_ADFF))

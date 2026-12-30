@@ -364,7 +364,8 @@ struct OpeningView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 14)
         }
-        .frame(height: 280)
+        // Leaves room for the lines on a small phone.
+        .containerRelativeFrame(.vertical) { height, _ in min(280, max(220, height * 0.34)) }
         .clipped()
     }
 }

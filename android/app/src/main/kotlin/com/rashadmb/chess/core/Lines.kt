@@ -83,7 +83,10 @@ data class OpeningLine(
                 draft(fix.opening, puzzle.path, isOpen = true).puzzles[key] = puzzle
             }
 
-            return drafts.mapValues { (_, items) ->
+            // A saved line that ends with the opponent's move is the same as the missing answer to it.
+            val unanswered = open.values.mapTo(HashSet()) { it.path }
+            return drafts.mapValues { (_, all) ->
+                val items = all.filter { it.isOpen || it.puzzles.isNotEmpty() || it.path !in unanswered }
                 val forks = forks(items.map { it.path })
                 items.mapIndexed { i, item ->
                     val cards = repertoire.answersIn(item.path).map { it.card!! }
