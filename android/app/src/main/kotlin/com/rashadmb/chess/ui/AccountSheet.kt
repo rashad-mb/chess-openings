@@ -94,7 +94,7 @@ fun AccountSheet(model: AppModel, onClose: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall, color = Palette.dim)
             TextButton({ browser.openUri("https://github.com/rashad-mb/chess-openings") }) { Text("Source code and licence") }
             Text(
-                "Uses Stockfish 11 (GPL v3), pieces by Colin M.L. Burnett (GPL v2+) and opening names and evaluations from lichess.org.",
+                "Uses Stockfish 11 (GPL v3), pieces by Colin M.L. Burnett (GPL v2+), the font Young Serif (OFL) and opening names and evaluations from lichess.org.",
                 style = MaterialTheme.typography.bodySmall, color = Palette.dim)
         }
     }

@@ -217,10 +217,7 @@ fun PuzzleView(model: AppModel, session: PuzzleSession, onClose: () -> Unit) {
     LaunchedEffect(phase) { if (phase is PuzzleSession.Phase.Wrong) haptics.performHapticFeedback(HapticFeedbackType.Reject) }
 
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-        val answered = session.right + session.wrong
-        CloseBar(onClose) {
-            Text(if (answered == 0) "Puzzles" else "${session.right} of $answered right", style = MaterialTheme.typography.titleMedium)
-        }
+        CloseBar(if (session.isFixing) "What is better?" else "Answer the move", onClose)
         val puzzle = session.puzzle
         if (puzzle == null) {
             DoneView("If it goes wrong in a game again, it comes back to its opening.", onClose)
@@ -275,7 +272,7 @@ private fun Prompt(session: PuzzleSession, puzzle: Puzzle, opening: String?) =
                 else -> "${counted(session.found, "good move")} played"
             }
             session.found > 0 && session.phase != PuzzleSession.Phase.Replying ->
-                "${puzzle.side.other.label} played $last" to "Find the next good move, ${session.found + 1} of ${Puzzle.MOVES}"
+                "${puzzle.side.other.label} played $last" to "Find the next good move"
             session.found > 0 -> "${lastName(path)} is right" to "${puzzle.side.other.label} is thinking"
             puzzle.isChance -> "$last was a mistake" to "How do you punish it?"
             mistake != null -> {

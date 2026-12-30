@@ -67,6 +67,8 @@ struct OpeningPlan: Hashable, Sendable {
     let name: String
     /// How the games with it went.
     let tally: Tally
+    /// How many of the games are from the last year of play.
+    let recent: Int
     /// Shortest way into the opening.
     let path: [Move]
     /// Only the costliest few, so that there is always a clear next step.
@@ -83,7 +85,7 @@ struct OpeningPlan: Hashable, Sendable {
         return Set(played.keys).union(byName.keys).union(lines.keys).map { name in
             let top = Array((byName[name] ?? []).prefix(OpeningPlan.fixes))
             let path = played[name]?.path ?? top.first?.puzzle.path ?? lines[name]?.first ?? []
-            return OpeningPlan(side: side, name: name, tally: played[name]?.tally ?? Tally(), path: path, fixes: top)
+            return OpeningPlan(side: side, name: name, tally: played[name]?.tally ?? Tally(), recent: played[name]?.recent ?? 0, path: path, fixes: top)
         }
         .sorted { ($0.weight, $0.tally.total, $1.name) > ($1.weight, $1.tally.total, $0.name) }
     }

@@ -19,7 +19,7 @@ struct BoardView: View {
     var arrows: [Arrow] = []
     var routes: [RouteArrow] = []
     var hint: Square?
-    /// How many good and bad moves there were. One more of them gets a burst or a shake.
+    /// How many good and bad moves there were. One more of them gets a soft ring or a shake.
     var good = 0
     var bad = 0
     /// Nil makes the board read-only.

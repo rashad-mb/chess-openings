@@ -270,10 +270,7 @@ private fun Game(model: AppModel, session: PlayOnSession) = Column(Modifier.fill
         }
     }
     if (stopped == null) {
-        Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
-            Progress(session.good, PlayOn.MOVES)
-            Text("${session.good} of ${PlayOn.MOVES} good moves", color = Palette.dim)
-        }
+        Progress(session.good, PlayOn.MOVES, Modifier.padding(16.dp, 24.dp))
     } else {
         Row(Modifier.padding(16.dp, 8.dp), Arrangement.spacedBy(8.dp)) {
             if (!stopped.isMistake) PlainButton("Keep going", Modifier.weight(1f).heightIn(min = 48.dp), onClick = session::keepGoing)

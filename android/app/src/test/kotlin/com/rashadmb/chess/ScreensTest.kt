@@ -161,9 +161,20 @@ class ScreensTest {
             tap(name)
         }
         waitFor(hasContentDescription("More"))
-        val state = (app.activity.nav.stack.last() as Screen.Opening).state
-        if (state.side != Side.BLACK) tab("Black")
         app.waitForIdle()
+    }
+
+    /** With Black, whether or not the opening has White lines as well. */
+    private fun tapEither(alone: String, black: String) {
+        waitUntil(30_000) { listOf(alone, black).any { app.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() } }
+        app.onNode(hasText(alone) or hasText(black)).performClick()
+    }
+
+    private fun tapPractice() = tapEither("Practice", "Practice Black")
+
+    private fun editLines() {
+        app.onNodeWithContentDescription("More").performClick()
+        tapEither("Edit lines", "Edit Black lines")
     }
 
     /** From an opening back to the map. */
@@ -249,7 +260,7 @@ class ScreensTest {
         val model = app.activity.model
         waitUntil(240_000) { model.unchecked == 0 && model.unreviewed == 0 }
         val map = model.map!!
-        assertEquals(5, map.stops.size)
+        assertTrue(map.stops.all { it.isLit })
         assertTrue(map.stops.zipWithNext().all { (a, b) -> a.games >= b.games })
         snap("2-openings-no-lines")
         val damiano = model.plans(Side.BLACK).first { plan -> plan.fixes.any { it.puzzle.mistake?.uci == "f6e5" } }
@@ -257,8 +268,7 @@ class ScreensTest {
         snap("3-opening-no-lines")
 
         // The costliest mistakes can be looked at next to the lines.
-        app.onNodeWithContentDescription("More").performClick()
-        tap("Edit lines")
+        editLines()
         waitFor(hasText("Build Black lines from my games"))
         snap("5a-no-lines")
         tap("fxe5")
@@ -286,7 +296,7 @@ class ScreensTest {
         val line = model.lines(Side.BLACK, damiano.name).first { line -> line.puzzles.values.any { it.mistake?.uci == "f6e5" } }
         assertEquals(OpeningLine.Status.SHAKY, line.status)
         snap("3-opening-mistake")
-        tap("Practice")
+        tapPractice()
         while (app.activity.nav.training!!.puzzle?.mistake?.uci != "f6e5") {
             val session = app.activity.nav.training!!
             waitUntil(60_000) { session.phase == TrainingSession.Phase.Asking || session.phase is TrainingSession.Phase.Learned }
@@ -320,7 +330,7 @@ class ScreensTest {
         openOpening(name)
         val before = model.lines(Side.BLACK, name)
         snap("3-opening")
-        tap("Practice")
+        tapPractice()
         waitFor(hasText("Your move") or hasText("What", substring = true))
         practise(Side.BLACK, "7")
         for (missing in before.filter { it.status == OpeningLine.Status.MISSING }) {
@@ -329,8 +339,8 @@ class ScreensTest {
         val after = model.lines(Side.BLACK, name)
         assertTrue(after.count { it.status == OpeningLine.Status.KNOWN } > before.count { it.status == OpeningLine.Status.KNOWN })
         assertTrue(after.none { it.status == OpeningLine.Status.SHAKY })
-        app.onNode(hasScrollAction()).performScrollToIndex(0)
-        waitUntil(60_000) { app.onAllNodesWithText("Practice").fetchSemanticsNodes().isNotEmpty() }
+        app.onAllNodes(hasScrollAction()).onFirst().performScrollToIndex(0)
+        waitUntil(60_000) { app.onAllNodesWithText("Practice", substring = true).fetchSemanticsNodes().isNotEmpty() }
         snap("3-opening-practised")
 
         // A tapped line is played alone, and a wrong move brings it back.
@@ -345,8 +355,7 @@ class ScreensTest {
         waitFor(hasText("lay ${training.position.san(training.expected!!)}.", substring = true))
         snap("6d-line-wrong")
         practise(Side.BLACK, "8")
-        app.onNodeWithContentDescription("More").performClick()
-        tap("Edit lines")
+        editLines()
         waitFor(hasText("Browse and add moves"))
         snap("8-lines")
         backToMap()
@@ -401,7 +410,7 @@ class ScreensTest {
         app.onNodeWithText("Hint").performClick()
         snap("10a-answer")
         tap("Show me")
-        waitFor(hasText("Find the next good move, 2 of 3"))
+        waitFor(hasText("Find the next good move"))
         snap("10b-next-move")
         close()
 

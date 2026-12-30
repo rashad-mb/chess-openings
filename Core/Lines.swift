@@ -208,3 +208,58 @@ struct LineGroup: Hashable, Sendable {
         .enumerated().sorted { ($1.element.games, $0.offset) < ($0.element.games, $1.offset) }.map(\.element)
     }
 }
+
+/// "4. b4" for White, "4… Bg4" for Black.
+func numbered(_ san: String, ply: Int) -> String { "\(ply / 2 + 1)\(ply % 2 == 0 ? "." : "…") \(san)" }
+
+/// The last move of a line, such as "4. b4".
+func moveName(_ line: [Move]) -> String {
+    guard let move = line.last else { return "" }
+    return numbered(Array(line.dropLast()).position.san(move), ply: line.count - 1)
+}
+
+/// What a group of lines and each of its rows are called.
+struct LineTitles: Hashable, Sendable {
+    let group: String
+    let rows: [String]
+
+    /// Names from the opening book, and moves where it has none or gives several the same.
+    static func of(_ groups: [LineGroup], opening: String, book: OpeningBook) -> [LineTitles] {
+        let names = groups.map { book.variation(of: $0.rows.count == 1 ? $0.rows[0].line.path : $0.path, in: opening) }
+        let titles = distinct(names, groups.map { group in group.heads.map { name(group.path.prefix($0)) }.filter { !$0.isEmpty } }) { moves in
+            // Two moves are enough to tell the groups apart.
+            moves.isEmpty ? "All lines" : "After \(moves.suffix(2).joined(separator: ", "))"
+        }
+        return groups.indices.map { i in
+            // The name of the group says nothing new about a line in it.
+            let own = groups[i].rows.map { row in book.variation(of: row.line.path, in: opening).flatMap { $0 == names[i] ? nil : $0 } }
+            let moves = groups[i].rows.map { row in row.forks.map { name(row.line.path.prefix($0)) } }
+            let rows = distinct(own, moves) { $0.isEmpty ? "Main line" : $0.joined(separator: ", ") }
+            return LineTitles(group: titles[i], rows: rows.indices.map { row in
+                // Where another line ends, a longer one is told apart by how it goes on.
+                let line = groups[i].rows[row], path = line.line.path, length = (line.forks.last ?? groups[i].path.count) + 1
+                let isLonger = rows.indices.contains { $0 != row && rows[$0] == rows[row] && groups[i].rows[$0].line.path.count < length }
+                return isLonger && length <= path.count ? "\(rows[row]), \(name(path.prefix(length)))" : rows[row]
+            })
+        }
+    }
+
+    /// Doesn't break between the number and the move.
+    private static func name(_ path: ArraySlice<Move>) -> String { moveName(Array(path)).replacingOccurrences(of: " ", with: "\u{A0}") }
+
+    private static func distinct(_ names: [String?], _ moves: [[String]], unnamed: ([String]) -> String) -> [String] {
+        zip(names, moves).map { name, moves in
+            guard let name else { return unnamed(moves) }
+            return names.filter { $0 == name }.count == 1 || moves.isEmpty ? name : "\(name), \(moves.last!)"
+        }
+    }
+}
+
+extension OpeningBook {
+    /// "Najdorf Variation" for a line of the "Sicilian Defense". Nil when the line has no name of its own there.
+    func variation(of moves: [Move], in opening: String) -> String? {
+        guard let entry = name(of: moves), entry.family == opening else { return nil }
+        let rest = entry.name.dropFirst(opening.count).drop { ":, ".contains($0) }
+        return rest.isEmpty ? nil : rest.prefix(1).uppercased() + rest.dropFirst()
+    }
+}

@@ -38,8 +38,10 @@ func evaluation(_ score: Int, mover: Side) -> String {
 }
 
 extension View {
-    /// A screen in the colors of the night. Lists need `Color.card` behind their rows as well.
-    func night() -> some View { scrollContentBackground(.hidden).background(Color.night, ignoresSafeAreaEdges: .all) }
+    /// A screen in the colors of the night, which only scrolls when it has to. Lists need `Color.card` behind their rows as well.
+    func night() -> some View { 
+        scrollContentBackground(.hidden).background(Color.night, ignoresSafeAreaEdges: .all).scrollBounceBehavior(.basedOnSize)
+    }
 
     /// Account on the left; filters and sync on the right.
     func mainToolbar() -> some View { modifier(MainToolbar()) }

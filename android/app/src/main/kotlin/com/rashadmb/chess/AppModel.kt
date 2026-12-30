@@ -174,7 +174,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var places by mutableStateOf<Places?>(null)
         private set
     private val drawnMap by derivedStateOf {
-        places?.let { OpeningMap.of(Side.entries.associateWith(::plans), ::lines, trees, book, it) }
+        places?.let { OpeningMap.of(Side.entries.associateWith(::plans), ::lines) }
     }
 
     /** The openings the player is at most often. Null until the drawings are loaded. */

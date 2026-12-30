@@ -67,6 +67,8 @@ data class OpeningPlan(
     val name: String,
     /** How the games with it went. */
     val tally: Tally,
+    /** How many of the games are from the last year of play. */
+    val recent: Int,
     /** Shortest way into the opening. */
     val path: List<Move>,
     /** Only the costliest few, so that there is always a clear next step. */
@@ -84,7 +86,7 @@ data class OpeningPlan(
             return (played.keys + byName.keys + lines.keys).map { name ->
                 val top = byName[name].orEmpty().take(FIXES)
                 val path = played[name]?.path ?: top.firstOrNull()?.puzzle?.path ?: lines[name].orEmpty().first()
-                OpeningPlan(side, name, played[name]?.tally ?: Tally(), path, top)
+                OpeningPlan(side, name, played[name]?.tally ?: Tally(), played[name]?.recent ?: 0, path, top)
             }.sortedWith(
                 compareByDescending<OpeningPlan> { it.weight }.thenByDescending { it.tally.total }.thenBy { it.name })
         }

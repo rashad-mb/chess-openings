@@ -170,3 +170,49 @@ data class LineGroup(
         }
     }
 }
+
+/** "4. b4" for White, "4… Bg4" for Black. */
+fun numbered(san: String, ply: Int) = "${ply / 2 + 1}${if (ply % 2 == 0) "." else "…"} $san"
+
+/** The last move of a line, such as "4. b4". */
+fun moveName(line: List<Move>) = line.lastOrNull()?.let { numbered(line.dropLast(1).position.san(it), line.size - 1) }.orEmpty()
+
+/** What a group of lines and each of its rows are called. */
+data class LineTitles(val group: String, val rows: List<String>) {
+    companion object {
+        /** Names from the opening book, and moves where it has none or gives several the same. */
+        fun of(groups: List<LineGroup>, opening: String, book: OpeningBook): List<LineTitles> {
+            val names = groups.map { book.variation(it.rows.singleOrNull()?.line?.path ?: it.path, opening) }
+            val titles = distinct(names, groups.map { group -> group.heads.map { name(group.path.take(it)) }.filter { it.isNotEmpty() } }) { moves ->
+                // Two moves are enough to tell the groups apart.
+                if (moves.isEmpty()) "All lines" else "After ${moves.takeLast(2).joinToString(", ")}"
+            }
+            return groups.mapIndexed { i, group ->
+                // The name of the group says nothing new about a line in it.
+                val own = group.rows.map { row -> book.variation(row.line.path, opening)?.takeIf { it != names[i] } }
+                val moves = group.rows.map { row -> row.forks.map { name(row.line.path.take(it)) } }
+                val rows = distinct(own, moves) { it.joinToString(", ").ifEmpty { "Main line" } }
+                LineTitles(titles[i], rows.mapIndexed { row, title ->
+                    // Where another line ends, a longer one is told apart by how it goes on.
+                    val line = group.rows[row]
+                    val next = line.line.path.take((line.forks.lastOrNull() ?: group.path.size) + 1)
+                    val isLonger = rows.indices.any { it != row && rows[it] == title && group.rows[it].line.path.size < next.size }
+                    if (isLonger && next.size <= line.line.path.size) "$title, ${name(next)}" else title
+                })
+            }
+        }
+
+        /** Doesn't break between the number and the move. */
+        private fun name(path: List<Move>) = moveName(path).replace(' ', '\u00A0')
+
+        private fun distinct(names: List<String?>, moves: List<List<String>>, unnamed: (List<String>) -> String) = names.zip(moves) { name, own ->
+            if (name == null) unnamed(own) else if (names.count { it == name } == 1 || own.isEmpty()) name else "$name, ${own.last()}"
+        }
+    }
+}
+
+/** "Najdorf Variation" for a line of the "Sicilian Defense". Null when the line has no name of its own there. */
+fun OpeningBook.variation(moves: List<Move>, opening: String): String? {
+    val entry = name(moves)?.takeIf { it.family == opening } ?: return null
+    return entry.name.removePrefix(opening).trimStart(':', ',', ' ').replaceFirstChar(Char::uppercase).ifEmpty { null }
+}

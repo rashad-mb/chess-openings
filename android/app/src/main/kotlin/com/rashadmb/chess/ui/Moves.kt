@@ -32,10 +32,9 @@ import androidx.compose.ui.unit.dp
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.Position
 import com.rashadmb.chess.core.Side
+import com.rashadmb.chess.core.moveName
+import com.rashadmb.chess.core.numbered
 import com.rashadmb.chess.core.position
-
-/** "4. b4" for White, "4… Bg4" for Black. */
-fun numbered(san: String, ply: Int) = "${ply / 2 + 1}${if (ply % 2 == 0) "." else "…"} $san"
 
 /** The moves in notation, played from [start]. */
 fun names(start: Position, moves: List<Move>): List<String> {
@@ -97,8 +96,7 @@ fun MoveText(start: Position, ply: Int, moves: List<Move>, modifier: Modifier = 
 }
 
 /** The last move of a line, such as "4. b4". */
-fun lastMove(line: List<Move>) =
-    line.lastOrNull()?.let { numbered(line.dropLast(1).position.san(it), line.size - 1) }.orEmpty()
+fun lastMove(line: List<Move>) = moveName(line)
 
 /** A list row with a small board, for a place in the repertoire. */
 @Composable

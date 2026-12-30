@@ -228,110 +228,128 @@ private struct BuildCard: View {
 
 // MARK: One opening
 
-/// One opening: its lines by the moves they begin with, and practice that starts with the weakest.
+/// One opening: its lines with both colors, by the moves they begin with, and practice that starts with the weakest.
 struct OpeningView: View {
     @Environment(AppModel.self) private var model
-    @State private var side: Side
+    /// The color it is played with more often, which comes first.
+    let side: Side
     let name: String
     /// Every screen from here on has to go through the path. A screen pushed in any other way can't open links itself:
     /// the stack puts itself back to what the path says.
     @Binding var path: NavigationPath
     @State private var session: TrainingSession?
-    /// Groups that were opened or closed, by the moves they begin with.
-    @State private var toggled: [[Move]: Bool] = [:]
-    /// Whether the sign with the name has been scrolled away.
-    @State private var isBelow = false
+    /// Groups that were opened or closed.
+    @State private var toggled: [GroupID: Bool] = [:]
 
-    init(side: Side, name: String, path: Binding<NavigationPath>) {
-        _side = State(initialValue: side)
-        self.name = name
-        _path = path
+    private struct GroupID: Hashable {
+        let side: Side
+        let path: [Move]
     }
 
     var body: some View {
-        Group {
-            // The last line of an opening can be removed, or belong to another when more games come in.
-            if let plan = model.plan(side, name) {
-                page(plan)
-            } else {
+        // The last line of an opening can be removed, or belong to another when more games come in.
+        let plans = [side, side.other].compactMap { model.plan($0, name) }
+        let withLines = plans.filter { !model.lines($0.side, name).isEmpty }
+        let shown = withLines.isEmpty ? Array(plans.prefix(1)) : withLines
+        VStack(spacing: 0) {
+            if plans.isEmpty {
                 ContentUnavailableView("Nothing here any more", systemImage: "checkmark.circle")
+            } else {
+                // The picture stays where it is, and only the lines move.
+                header(plans)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        ForEach(shown, id: \.side) { section($0, isAlone: shown.count == 1) }
+                    }
+                    .padding()
+                }
+                .scrollEdgeEffectHidden(true, for: .top)
+                if !withLines.isEmpty {
+                    HStack(spacing: 12) {
+                        ForEach(withLines, id: \.side) { plan in
+                            Button { practise(plan.side, model.lines(plan.side, name)) } label: {
+                                Text(withLines.count == 1 ? "Practice" : "Practice \(plan.side.name)").frame(maxWidth: .infinity).padding(.vertical, 6)
+                            }
+                            .prominent()
+                        }
+                    }
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
+                }
             }
         }
+        .ignoresSafeArea(edges: .top)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .night()
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .toolbarVisibility(.hidden, for: .tabBar)
-        .toolbar { ToolbarItem(placement: .principal) { Text(name).font(.headline).lineLimit(1).opacity(isBelow ? 1 : 0) } }
+        .toolbar {
+            // The sign in the picture says it.
+            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+            ToolbarItem(placement: .topBarTrailing) {
+                if !shown.isEmpty {
+                    Menu("More", systemImage: "ellipsis") {
+                        ForEach(shown, id: \.side) { plan in
+                            Button(shown.count == 1 ? "Edit lines" : "Edit \(plan.side.name) lines", systemImage: "list.bullet") {
+                                path.append(LinesLink(side: plan.side, name: name))
+                            }
+                        }
+                        Button("Open in tree", systemImage: "arrow.triangle.branch") { path.append(Spot(side: shown[0].side, line: shown[0].path)) }
+                    }
+                }
+            }
+        }
         .fullScreenCover(item: $session) { TrainingView(session: $0) }
     }
 
-    private func practise(_ lines: [OpeningLine]) { session = TrainingSession(model: model, side: side, lines: lines) }
+    private func practise(_ side: Side, _ lines: [OpeningLine]) { session = TrainingSession(model: model, side: side, lines: lines) }
 
-    private func page(_ plan: OpeningPlan) -> some View {
-        let lines = model.lines(side, name)
+    /// The lines of one color.
+    @ViewBuilder
+    private func section(_ plan: OpeningPlan, isAlone: Bool) -> some View {
+        let side = plan.side, lines = model.lines(side, name)
         let groups = LineGroup.of(lines, tree: model.tree(side))
-        let other = model.plan(side.other, name).flatMap { $0.tally.total > 0 || !model.lines(side.other, name).isEmpty ? $0 : nil }
-        return ScrollView {
-            VStack(spacing: 0) {
-                header(plan, other)
-                LazyVStack(alignment: .leading, spacing: 12) {
-                    if other != nil {
-                        Picker("Color", selection: $side) {
-                            ForEach(Side.allCases, id: \.self) { Text($0.name) }
-                        }
-                        .pickerStyle(.segmented)
-                        .padding(.bottom, 4)
+        let titles = LineTitles.of(groups, opening: name, book: model.book)
+        ExtendingRow(side: side)
+        if !lines.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    if !isAlone {
+                        Circle().fill(side == .white ? Color.white : Color.black).stroke(Color.gray, lineWidth: 1).frame(width: 12, height: 12)
+                            .accessibilityHidden(true)
+                        Text(side.name).font(.headline)
+                        Spacer()
                     }
-                    ExtendingRow(side: side)
-                    if !lines.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("\(lines.filter { $0.status == .known }.count) of \(counted(lines.count, "line")) known")
-                            StatusBar(lines: lines)
-                        }
-                        .padding(.horizontal, 4)
-                        .padding(.bottom, 4)
-                    }
-                    if model.repertoire(side).isEmpty {
-                        BuildCard(side: side)
-                    } else if lines.isEmpty {
-                        Text("No lines here yet. You can add some under Edit lines.").foregroundStyle(.secondary)
-                    }
-                    ForEach(groups, id: \.self) { group in
-                        let isOpen = toggled[group.path] ?? (group == groups.first)
-                        GroupCard(group: group, isOpen: isOpen, onToggle: { withAnimation { toggled[group.path] = !isOpen } }, onPlay: { practise([$0]) })
-                    }
+                    Text("\(lines.filter { $0.status == .known }.count) of \(counted(lines.count, "line")) known")
                 }
-                .padding(.horizontal)
-                .padding(.bottom)
+                StatusBar(lines: lines)
             }
+            .padding(.horizontal, 4)
+            .padding(.bottom, 4)
         }
-        .ignoresSafeArea(edges: .top)
-        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y > 220 } action: { _, now in withAnimation { isBelow = now } }
-        .safeAreaInset(edge: .bottom) {
-            if !lines.isEmpty { PractiseButton(title: "Practice") { practise(lines) } }
+        if model.repertoire(side).isEmpty {
+            BuildCard(side: side)
+        } else if lines.isEmpty {
+            Text("No lines here yet. You can add some under Edit lines.").foregroundStyle(.secondary)
         }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu("More", systemImage: "ellipsis") {
-                    Button("Edit lines", systemImage: "list.bullet") { path.append(LinesLink(side: side, name: name)) }
-                    Button("Open in tree", systemImage: "arrow.triangle.branch") { path.append(Spot(side: side, line: plan.path)) }
-                }
-            }
+        ForEach(Array(zip(groups, titles)), id: \.0) { group, titles in
+            let id = GroupID(side: side, path: group.path), isOpen = toggled[id] ?? (group == groups.first)
+            GroupCard(
+                group: group, titles: titles, isOpen: isOpen, onToggle: { withAnimation { toggled[id] = !isOpen } }, onPlay: { practise(side, [$0]) })
         }
+        if !isAlone { Spacer(minLength: 12) }
     }
-}
 
-private extension OpeningView {
     /// The place the opening lives in, with its name on a sign.
-    func header(_ plan: OpeningPlan, _ other: OpeningPlan?) -> some View {
-        let games = plan.tally.total + (other?.tally.total ?? 0)
-        let points = plan.tally.score * Double(plan.tally.total) + (other.map { $0.tally.score * Double($0.tally.total) } ?? 0)
+    private func header(_ plans: [OpeningPlan]) -> some View {
+        let games = plans.reduce(0) { $0 + $1.tally.total }
+        let points = plans.reduce(0) { $0 + $1.tally.score * Double($1.tally.total) }
         return ZStack(alignment: .bottomLeading) {
             if let place = model.places.of(name) {
                 SceneView(drawing: place, lights: games >= OpeningMap.lit ? points / Double(games) : 0, part: place.wide)
             }
-            LinearGradient(colors: [.night.opacity(0), .night], startPoint: .top, endPoint: .bottom).frame(height: 130)
             SignView(name, size: 18)
                 .background {
                     // The two posts it stands on.
@@ -344,36 +362,31 @@ private extension OpeningView {
                     .offset(y: 14)
                 }
                 .padding(.horizontal, 20)
-                .padding(.bottom, 22)
+                .padding(.bottom, 14)
         }
-        .frame(height: 330)
+        .frame(height: 280)
+        .clipped()
     }
 }
 
 /// Lines that begin alike. A single one needs no header.
 private struct GroupCard: View {
     let group: LineGroup
+    let titles: LineTitles
     let isOpen: Bool
     let onToggle: () -> Void
     let onPlay: (OpeningLine) -> Void
 
-    private var title: String {
-        // Two moves are enough to tell the groups apart.
-        let names = group.heads.suffix(2).map { LineRow.lastMove(Array(group.path.prefix($0))) }.filter { !$0.isEmpty }
-        return names.isEmpty ? "All lines" : "After \(names.joined(separator: ", "))"
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             if group.rows.count == 1 {
-                row(group.rows[0].line, title)
+                row(group.rows[0].line, titles.group)
             } else {
                 header
                 if isOpen {
-                    ForEach(group.rows, id: \.self) { item in
+                    ForEach(Array(zip(group.rows, titles.rows)), id: \.0) { item, title in
                         Divider().padding(.leading)
-                        let names = item.forks.map { LineRow.lastMove(Array(item.line.path.prefix($0))) }
-                        row(item.line, names.isEmpty ? "Main line" : names.joined(separator: ", "))
+                        row(item.line, title)
                     }
                 }
             }
@@ -384,7 +397,7 @@ private struct GroupCard: View {
     private var header: some View {
         Button(action: onToggle) {
             HStack(spacing: 10) {
-                Text(title).font(.headline).multilineTextAlignment(.leading)
+                Text(titles.group).font(.headline).multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 if group.games > 0 {
                     Text("\(group.games)").font(.subheadline).foregroundStyle(.secondary).accessibilityLabel(counted(group.games, "game"))

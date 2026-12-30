@@ -143,8 +143,6 @@ final class Places {
         }
     }
 
-    func isDrawn(_ opening: String) -> Bool { drawn.contains { $0.openings.contains { opening.hasPrefix($0) } } }
-
     func of(_ opening: String) -> PlaceDrawing? {
         let id: String, entry: Entry
         if let i = drawn.firstIndex(where: { $0.openings.contains { opening.hasPrefix($0) } }) {
@@ -162,7 +160,7 @@ final class Places {
     }
 }
 
-/// The openings screen: the places the player is at most often, and one that is close by.
+/// The openings screen: the places the player is at most often.
 struct OpeningMap: Hashable {
     /// One opening, with either color.
     struct Stop: Hashable {
@@ -179,54 +177,28 @@ struct OpeningMap: Hashable {
         var isLit: Bool { games >= OpeningMap.lit }
     }
 
-    /// An opening that the player hardly plays, one move away from a position they often get.
-    struct Nearby: Hashable {
-        let name: String
-        let side: Side
-        let path: [Move]
-    }
-
     static let stops = 5
     static let lit = 10
 
     let stops: [Stop]
     let others: Int
-    let nearby: Nearby?
 
-    init(plans: [Side: [OpeningPlan]], lines: (Side, String) -> [OpeningLine], trees: [Side: GameTree], book: OpeningBook, places: Places) {
-        let all = Dictionary(grouping: Side.allCases.flatMap { plans[$0] ?? [] }, by: \.name).compactMap { name, both -> Stop? in
+    init(plans: [Side: [OpeningPlan]], lines: (Side, String) -> [OpeningLine]) {
+        let all = Dictionary(grouping: Side.allCases.flatMap { plans[$0] ?? [] }, by: \.name).compactMap { name, both -> (stop: Stop, recent: Int)? in
             let games = both.reduce(0) { $0 + $1.tally.total }, own = both.flatMap { lines($0.side, name) }
             if games == 0 && own.isEmpty { return nil }
             let points = both.reduce(0) { $0 + $1.tally.score * Double($1.tally.total) }
             let side = both.max { $0.tally.total < $1.tally.total }!.side
-            return Stop(
+            let stop = Stop(
                 name: name, side: side, games: games, score: games == 0 ? 0 : points / Double(games),
                 known: own.isEmpty ? 0 : Double(own.filter { $0.status == .known }.count) / Double(own.count))
+            return (stop, both.reduce(0) { $0 + $1.recent })
         }
-        .sorted { ($0.games, $1.name) > ($1.games, $0.name) }
-        let often = all.filter { $0.games > 1 }
-        stops = Array((often.isEmpty ? all : often).prefix(OpeningMap.stops))
+        .sorted { ($0.recent, $0.stop.games, $1.stop.name) > ($1.recent, $1.stop.games, $0.stop.name) }
+        // What was only played years ago, or once in a while, isn't one of the player's openings. With few games, it is all there is.
+        let often = [OpeningMap.lit, 2].map { least in all.filter { $0.recent >= least } }.first { !$0.isEmpty }
+        stops = (often ?? all).prefix(OpeningMap.stops).map(\.stop)
         others = all.count - stops.count
-        nearby = OpeningMap.nearby(Dictionary(all.map { ($0.name, $0.games) }) { first, _ in first }, trees, book, places)
-    }
-
-    private static func nearby(_ games: [String: Int], _ trees: [Side: GameTree], _ book: OpeningBook, _ places: Places) -> Nearby? {
-        let nodes = Side.allCases.compactMap { trees[$0] }.flatMap { tree in
-            tree.nodes.values.filter { node in
-                (2...6).contains(node.ply) && node.tally.total >= lit && node.ply.isMultiple(of: 2) == (tree.side == .white)
-            }.map { (node: $0, tree: tree) }
-        }
-        for (node, tree) in nodes.sorted(by: { ($0.node.tally.total, $1.node.ply, $1.node.game) > ($1.node.tally.total, $0.node.ply, $0.node.game) }) {
-            let path = tree.path(to: node), position = path.position
-            let here = book.name(of: path)?.family
-            // Nearly every 1. d4 opening passes through the Queen's Pawn Game, so it would be suggested to everyone.
-            let found = position.legalMoves().compactMap { move -> Nearby? in
-                guard let name = book[position.after(move).key]?.family, name != here, name != "Queen's Pawn Game", places.isDrawn(name), games[name] ?? 0 < lit else { return nil }
-                return Nearby(name: name, side: tree.side, path: path + [move])
-            }
-            if let first = found.min(by: { $0.name < $1.name }) { return first }
-        }
-        return nil
     }
 }
 

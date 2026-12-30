@@ -20,6 +20,7 @@ struct PuzzlesView: View {
                 ) { playOn = PlayOnSession(model: model, side: side, starts: starts, isFrequent: true) }
             }
             .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .night()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .principal) { SidePicker(side: $side) } }
@@ -28,26 +29,33 @@ struct PuzzlesView: View {
         }
     }
 
-    /// A kind of practice, in the place that its first position belongs to.
+    /// A kind of practice: its first position, next to the place that it belongs to.
     private func card(_ title: String, _ path: [Move]?, waiting: String, start: @escaping () -> Void) -> some View {
-        ZStack {
-            if let place = model.places.of(path.flatMap { model.book.name(of: $0)?.family } ?? "") {
-                SceneView(drawing: place, lights: 0.6, isDark: path == nil)
+        let opening = path.flatMap { model.book.name(of: $0)?.family }
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.sign(22))
+            // Two squares of one size, as large as the card allows.
+            HStack(spacing: 12) {
+                Color.clear
+                    .overlay {
+                        if let place = model.places.of(opening ?? "") { SceneView(drawing: place, lights: 0.6, part: place.round, isDark: path == nil) }
+                    }
+                    .overlay(alignment: .bottom) { if let opening { SignView(signName(opening), size: 13).padding(8) } }
+                    .clipShape(.rect(cornerRadius: 6))
+                    .aspectRatio(1, contentMode: .fit)
+                BoardView(position: (path ?? []).position, side: side, lastMove: path?.last)
+                    .allowsHitTesting(false)
             }
-            LinearGradient(colors: [.night.opacity(0.55), .night.opacity(0.1)], startPoint: .leading, endPoint: .trailing)
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading) {
-                    SignView(title, size: 18)
-                    Spacer()
-                    if path == nil { Text(waiting) } else { Button("Start", action: start).prominent() }
-                }
-                Spacer(minLength: 0)
-                if let path { BoardView(position: path.position, side: side, lastMove: path.last).frame(maxWidth: 176).allowsHitTesting(false) }
+            .aspectRatio(CGSize(width: 2.08, height: 1), contentMode: .fit)
+            .frame(maxWidth: .infinity)
+            if path == nil {
+                Text(waiting).foregroundStyle(.secondary)
+            } else {
+                Button(action: start) { Text("Start").frame(maxWidth: .infinity) }.prominent()
             }
-            .padding(16)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipShape(.rect(cornerRadius: 24))
+        .padding(16)
+        .background(Color.card, in: .rect(cornerRadius: 24))
         .contentShape(.rect(cornerRadius: 24))
         .onTapGesture { if path != nil { start() } }
     }

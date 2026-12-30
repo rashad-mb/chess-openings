@@ -20,34 +20,19 @@ struct MapView: View {
 
     /// Where the places stand, on a map of 390 by 640: the most played one is the biggest, at the start of the path.
     private static let spots = [
-        Stand(x: 112, y: 536, radius: 88), Stand(x: 284, y: 410, radius: 74), Stand(x: 108, y: 306, radius: 64),
-        Stand(x: 288, y: 208, radius: 56), Stand(x: 112, y: 122, radius: 48), Stand(x: 276, y: 52, radius: 36),
+        Stand(x: 112, y: 536, radius: 88), Stand(x: 284, y: 406, radius: 74), Stand(x: 108, y: 294, radius: 64),
+        Stand(x: 288, y: 184, radius: 56), Stand(x: 112, y: 86, radius: 48),
     ]
-
-    private var spots: [Stand] {
-        var spots = Array(MapView.spots.prefix(map.stops.count))
-        if map.nearby != nil {
-            var last = MapView.spots[map.stops.count]
-            if map.stops.count < 5 { last.radius = 40 }
-            spots.append(last)
-        }
-        return spots
-    }
 
     var body: some View {
         GeometryReader { space in
-            let x = space.size.width / 390, y = space.size.height / 640, scale = min(x, y), spots = spots
+            let x = space.size.width / 390, y = space.size.height / 640, scale = min(x, y), spots = Array(MapView.spots.prefix(map.stops.count))
             TrailView(points: spots.map { CGPoint(x: $0.x * x, y: $0.y * y) })
             ForEach(Array(map.stops.enumerated()), id: \.element.name) { i, stop in
                 place(
                     stop.name, "\(stop.name), \(counted(stop.games, "game"))", at: spots[i], x, y, scale, order: i,
                     lights: stop.isLit ? stop.score : 0, known: stop.known, isDark: !stop.isLit
                 ) { path.append(PlanLink(side: stop.side, name: stop.name)) }
-            }
-            if let nearby = map.nearby, let spot = spots.last {
-                place(
-                    nearby.name, "\(nearby.name), new for you", at: spot, x, y, scale, order: map.stops.count, lights: 0.08, known: 0, isDark: true
-                ) { path.append(Spot(side: nearby.side, line: nearby.path)) }
             }
             if map.others > 0 {
                 others.position(x: space.size.width - 74, y: space.size.height - 34 * scale - 26)

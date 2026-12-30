@@ -620,9 +620,7 @@ final class PlacesTests: XCTestCase {
     func testEveryOpeningHasAPlace() throws {
         let places = Places(try resource("places.txt"))
         let drawn = ["Sicilian Defense", "Queen's Gambit Declined", "Petrov's Defense", "King's Indian Attack", "Réti Opening"]
-        XCTAssertTrue(drawn.allSatisfy(places.isDrawn))
         XCTAssertEqual(Set(drawn.compactMap(places.of).map(ObjectIdentifier.init)).count, drawn.count, "each has its own")
-        XCTAssertFalse(places.isDrawn("Modern Defense"))
         for name in ["Modern Defense", "Owen Defense", "Other"] {
             let place = try XCTUnwrap(places.of(name))
             XCTAssertGreaterThan(place.windows, 10)
@@ -644,15 +642,16 @@ final class PlacesTests: XCTestCase {
     }
 
     func testMapShowsWhatIsPlayedMost() throws {
-        func games(_ count: Int, _ side: Side, _ moves: String, _ outcome: Outcome = .win) -> [Game] {
+        func games(_ count: Int, _ side: Side, _ moves: String, _ outcome: Outcome = .win, day: Double = 1000) -> [Game] {
             (0..<count).map {
                 Game(
-                    url: "\(moves)\(side)\($0)", date: Date(timeIntervalSince1970: Double($0)), timeClass: "blitz", side: side, outcome: outcome,
+                    url: "\(moves)\(side)\($0)", date: Date(timeIntervalSince1970: day * 86_400 + Double($0)), timeClass: "blitz", side: side, outcome: outcome,
                     opponent: "x", moves: parseMoves(pgn: moves, limit: Game.plies))
             }
         }
         let all = games(30, .white, "1. Nf3 d5 2. g3 Nf6 3. Bg2 e6") + games(12, .black, "1. e4 d5 2. exd5 Qxd5", .loss)
             + games(4, .white, "1. e4 d5 2. exd5 Qxd5") + games(1, .black, "1. b4 e5")
+            + games(100, .black, "1. e4 d6 2. d4 Nf6 3. Nc3 g6", day: 100)
         let book = OpeningBook(tsv: try resource("openings.tsv"))
         var trees: [Side: GameTree] = [:], plans: [Side: [OpeningPlan]] = [:]
         for side in Side.allCases {
@@ -660,14 +659,26 @@ final class PlacesTests: XCTestCase {
             trees[side] = tree
             plans[side] = OpeningPlan.all(side: side, results: tree.openingResults(book: book), fixes: [], lines: [:])
         }
-        let map = OpeningMap(plans: plans, lines: { _, _ in [] }, trees: trees, book: book, places: Places(try resource("places.txt")))
+        let map = OpeningMap(plans: plans, lines: { _, _ in [] })
         XCTAssertEqual(map.stops.map(\.name), ["King's Indian Attack", "Scandinavian Defense"])
-        XCTAssertEqual(map.others, 1, "one game isn't a place yet")
+        XCTAssertEqual(map.others, 2, "neither one game nor many old ones make a place")
         XCTAssertEqual(map.stops[1].games, 16)
         XCTAssertEqual(map.stops[1].side, .black)
         XCTAssertEqual(map.stops[1].score, 0.25, accuracy: 0.001)
-        XCTAssertEqual(map.nearby?.name, "Réti Opening")
-        XCTAssertEqual(map.nearby?.path, parseMoves(pgn: "1. Nf3 d5 2. c4", limit: Game.plies))
+    }
+
+    func testLinesAreCalledByTheirVariation() throws {
+        let book = OpeningBook(tsv: try resource("openings.tsv"))
+        func titles(_ lines: [String]) -> [LineTitles] {
+            let own = lines.map { OpeningLine(path: parseMoves(pgn: $0, limit: Game.plies), status: .new, isOpen: false, puzzles: [:], games: 0) }
+            return LineTitles.of(LineGroup.of(own, tree: GameTree(side: .black, games: [])), opening: "Scandinavian Defense", book: book)
+        }
+        let start = "1. e4 d5 2. exd5 Qxd5 3. "
+        XCTAssertEqual(
+            titles([start + "Nc3 Qa5 4. d4 Nf6", start + "Nc3 Qa5 4. b4 Qxb4", start + "Nf3 Bg4"]).first?.rows,
+            ["Main Line, Mieses Variation", "Main Line, Leonhardt Gambit", "3.\u{A0}Nf3"])
+        XCTAssertEqual(book.variation(of: parseMoves(pgn: "1. e4 d5", limit: 9), in: "Scandinavian Defense"), nil)
+        XCTAssertEqual(book.variation(of: parseMoves(pgn: "1. e4 d5", limit: 9), in: "Dutch Defense"), nil)
     }
 
     func testSignsAreShort() {

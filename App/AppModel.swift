@@ -344,7 +344,7 @@ final class AppModel {
             openingLines[side] = OpeningLine.all(
                 repertoire: repertoire(side), tree: tree(side), gaps: gaps, fixes: fixes, answers: answers, records: puzzleRecords, book: book)
         }
-        map = gameCount == 0 ? nil : OpeningMap(plans: plans, lines: lines, trees: trees, book: book, places: places)
+        map = gameCount == 0 ? nil : OpeningMap(plans: plans, lines: lines)
     }
 
     func plan(_ side: Side, _ name: String) -> OpeningPlan? { plans[side]?.first { $0.name == name } }

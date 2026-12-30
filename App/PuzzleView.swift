@@ -210,7 +210,7 @@ struct PuzzleView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .night()
-            .navigationTitle(session.right + session.wrong == 0 ? "Puzzles" : "\(session.right) of \(session.right + session.wrong) right")
+            .navigationTitle(session.isFixing ? "What is better?" : "Answer the move")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Close", systemImage: "xmark") { dismiss() } }
@@ -282,7 +282,7 @@ struct PuzzleView: View {
         let asked = session.position.turn == puzzle.side ? session.path : Array(session.path.dropLast())
         if session.found > 0 {
             if session.phase == .replying { return ("\(name(session.path)) is right", "\(opponent) is thinking") }
-            return ("\(opponent) played \(name(asked))", "Find the next good move, \(session.found + 1) of \(Puzzle.moves)")
+            return ("\(opponent) played \(name(asked))", "Find the next good move")
         }
         if asked.isEmpty { return ("Your first move", "What do you play?") }
         if puzzle.isChance { return ("\(name(asked)) was a mistake", "How do you punish it?") }
@@ -334,7 +334,6 @@ struct DoneView: View {
             Spacer()
             Image(systemName: "checkmark.circle.fill").font(.system(size: 64)).foregroundStyle(.tint)
                 .scaleEffect(isShown ? 1 : 0.3)
-                .overlay { Burst(trigger: isShown ? 1 : 0, size: 80) }
             Text("Done").font(.largeTitle.bold())
             Text(text).foregroundStyle(.secondary).multilineTextAlignment(.center)
             Spacer()

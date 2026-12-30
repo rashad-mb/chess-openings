@@ -532,9 +532,7 @@ class PlacesTest {
 
     @Test fun everyOpeningHasAPlace() {
         val drawn = listOf("Sicilian Defense", "Queen's Gambit Declined", "Petrov's Defense", "King's Indian Attack", "Réti Opening")
-        assertTrue(drawn.all(places::isDrawn))
         assertEquals("each has its own", drawn.size, drawn.map(places::of).toSet().size)
-        assertFalse(places.isDrawn("Modern Defense"))
         for (name in listOf("Modern Defense", "Owen Defense", "Other")) {
             assertTrue(places.of(name).windows > 10)
             assertSame(places.of(name), places.of(name))
@@ -552,21 +550,33 @@ class PlacesTest {
     }
 
     @Test fun mapShowsWhatIsPlayedMost() {
-        fun games(count: Int, side: Side, moves: String, outcome: Outcome = Outcome.WIN) =
-            List(count) { Game("$moves$side$it", it.toLong(), "blitz", side, outcome, "x", parseMoves(moves, Game.PLIES)) }
+        fun games(count: Int, side: Side, moves: String, outcome: Outcome = Outcome.WIN, day: Long = 1000) =
+            List(count) { Game("$moves$side$it", day * 86_400 + it, "blitz", side, outcome, "x", parseMoves(moves, Game.PLIES)) }
         val all = games(30, Side.WHITE, "1. Nf3 d5 2. g3 Nf6 3. Bg2 e6") + games(12, Side.BLACK, "1. e4 d5 2. exd5 Qxd5", Outcome.LOSS) +
-            games(4, Side.WHITE, "1. e4 d5 2. exd5 Qxd5") + games(1, Side.BLACK, "1. b4 e5")
+            games(4, Side.WHITE, "1. e4 d5 2. exd5 Qxd5") + games(1, Side.BLACK, "1. b4 e5") +
+            games(100, Side.BLACK, "1. e4 d6 2. d4 Nf6 3. Nc3 g6", day = 100)
         val trees = Side.entries.associateWith { GameTree(it, all) }
         val plans = Side.entries.associateWith { OpeningPlan.all(it, trees.getValue(it).openingResults(book), emptyList(), emptyMap()) }
-        val map = OpeningMap.of(plans, { _, _ -> emptyList() }, trees, book, places)
+        val map = OpeningMap.of(plans, { _, _ -> emptyList() })
         assertEquals(listOf("King's Indian Attack", "Scandinavian Defense"), map.stops.map { it.name })
-        assertEquals("one game isn't a place yet", 1, map.others)
+        assertEquals("neither one game nor many old ones make a place", 2, map.others)
         val scandinavian = map.stops[1]
         assertEquals(16, scandinavian.games)
         assertEquals(Side.BLACK, scandinavian.side)
         assertEquals(0.25, scandinavian.score, 0.001)
-        assertEquals("Réti Opening", map.nearby?.name)
-        assertEquals(parseMoves("1. Nf3 d5 2. c4", Game.PLIES), map.nearby?.path)
+    }
+
+    @Test fun linesAreCalledByTheirVariation() {
+        val start = "1. e4 d5 2. exd5 Qxd5 3. "
+        val lines = listOf("Nc3 Qa5 4. d4 Nf6", "Nc3 Qa5 4. b4 Qxb4", "Nf3 Bg4")
+            .map { OpeningLine(parseMoves(start + it, Game.PLIES), OpeningLine.Status.NEW, false, emptyMap(), 0) }
+        val titles = LineTitles.of(LineGroup.of(lines, GameTree(Side.BLACK, emptyList())), "Scandinavian Defense", book)
+        assertEquals(listOf("Main Line, Mieses Variation", "Main Line, Leonhardt Gambit", "3.\u00A0Nf3"), titles.single().rows)
+        val open = listOf("c4", "c4 g6").map { OpeningLine(parseMoves("1. e4 d5 2. $it", Game.PLIES), OpeningLine.Status.NEW, false, emptyMap(), 0) }
+        val both = LineTitles.of(LineGroup.of(open, GameTree(Side.BLACK, emptyList())), "Scandinavian Defense", book).single().rows
+        assertEquals("a line that ends early has a name of its own", 2, both.toSet().size)
+        assertEquals(null, book.variation(parseMoves("1. e4 d5", 9), "Scandinavian Defense"))
+        assertEquals(null, book.variation(parseMoves("1. e4 d5", 9), "Dutch Defense"))
     }
 
     @Test fun signsAreShort() {

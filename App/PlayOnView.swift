@@ -225,11 +225,7 @@ struct PlayOnView: View {
             } else {
                 status
                 Spacer(minLength: 0)
-                VStack(alignment: .leading, spacing: 8) {
-                    ProgressTrack(done: session.good, total: PlayOn.moves)
-                    Text("\(session.good) of \(PlayOn.moves) good moves").font(.subheadline).foregroundStyle(.secondary)
-                }
-                .padding()
+                ProgressTrack(done: session.good, total: PlayOn.moves).padding(.horizontal).padding(.vertical, 24)
             }
         }
         .padding(.top, 8)

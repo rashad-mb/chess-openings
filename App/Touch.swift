@@ -84,7 +84,7 @@ struct ProgressTrack: View {
     }
 }
 
-/// A ring and rays that fly off a square after a good move.
+/// A soft ring that fades around a square after a good move.
 struct Burst: View {
     let trigger: Int
     let size: CGFloat
@@ -94,28 +94,19 @@ struct Burst: View {
         // Runs from 0 to 1 once for each change, and shows nothing in between.
         Color.clear
             .keyframeAnimator(initialValue: 1.0, trigger: trigger) { view, t in
-                view.overlay { if t < 1, !reducesMotion { rays(t) } }
+                view.overlay {
+                    if t < 1, !reducesMotion {
+                        Circle().stroke(Color.brand.opacity(0.6 * (1 - t)), lineWidth: size * 0.05).padding(size * (0.04 - 0.14 * t))
+                    }
+                }
             } keyframes: { _ in
                 KeyframeTrack {
                     MoveKeyframe(0)
-                    CubicKeyframe(1, duration: 0.55)
+                    CubicKeyframe(1, duration: 0.35)
                 }
             }
             .frame(width: size, height: size)
             .allowsHitTesting(false)
-    }
-
-    private func rays(_ t: Double) -> some View {
-        ZStack {
-            Circle().stroke(Color.brand.opacity(1 - t), lineWidth: size * 0.12 * (1 - t)).frame(width: size * (0.7 + t), height: size * (0.7 + t))
-            ForEach(0..<8, id: \.self) { i in
-                Capsule().fill(i.isMultiple(of: 2) ? Color.brand : Color.paper)
-                    .frame(width: size * 0.07, height: size * 0.26 * (1 - t))
-                    .offset(y: -size * (0.55 + 0.55 * t))
-                    .rotationEffect(.degrees(Double(i) * 45 + 22))
-                    .opacity(1 - t * t)
-            }
-        }
     }
 }
 

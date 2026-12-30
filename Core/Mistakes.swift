@@ -107,6 +107,8 @@ struct OpeningResult: Hashable, Sendable {
     let side: Side
     let name: String
     let tally: Tally
+    /// How many of the games are from the last year of play.
+    let recent: Int
     /// Shortest way into the opening.
     let path: [Move]
 }
@@ -114,7 +116,8 @@ struct OpeningResult: Hashable, Sendable {
 extension GameTree {
     /// How the player does in each opening family, most played first.
     func openingResults(book: OpeningBook) -> [OpeningResult] {
-        var found: [String: (tally: Tally, path: [Move])] = [:]
+        let year = (games.map(\.date).max() ?? .now).addingTimeInterval(-365 * 86_400)
+        var found: [String: (tally: Tally, recent: Int, path: [Move])] = [:]
         for game in games {
             var position = Position.start
             var family: String?
@@ -126,13 +129,14 @@ extension GameTree {
                 if entry[name] == nil { entry[name] = ply + 1 }
             }
             guard let family, let ply = entry[family] else { continue }
-            var item = found[family] ?? (Tally(), Array(game.moves.prefix(ply)))
+            var item = found[family] ?? (Tally(), 0, Array(game.moves.prefix(ply)))
             item.tally.add(game.outcome)
+            if game.date > year { item.recent += 1 }
             if ply < item.path.count { item.path = Array(game.moves.prefix(ply)) }
             found[family] = item
         }
         return found
-            .map { OpeningResult(side: side, name: $0.key, tally: $0.value.tally, path: $0.value.path) }
+            .map { OpeningResult(side: side, name: $0.key, tally: $0.value.tally, recent: $0.value.recent, path: $0.value.path) }
             .sorted { ($0.tally.total, $1.name) > ($1.tally.total, $0.name) }
     }
 }

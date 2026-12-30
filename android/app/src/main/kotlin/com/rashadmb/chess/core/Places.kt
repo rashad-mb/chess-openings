@@ -76,8 +76,6 @@ class Places(text: String) {
         villages = all.filter { it.openings.isEmpty() }
     }
 
-    fun isDrawn(opening: String) = drawn.any { place -> place.openings.any(opening::startsWith) }
-
     fun of(opening: String): PlaceDrawing = drawn.firstOrNull { place -> place.openings.any(opening::startsWith) }
         ?: villages[opening.encodeToByteArray().fold(7) { sum, byte -> (sum * 31 + (byte.toInt() and 0xFF)) % 99_991 } % villages.size]
 
@@ -123,8 +121,8 @@ class Places(text: String) {
     }
 }
 
-/** The openings screen: the places the player is at most often, and one that is close by. */
-data class OpeningMap(val stops: List<Stop>, val others: Int, val nearby: Nearby?) {
+/** The openings screen: the places the player is at most often. */
+data class OpeningMap(val stops: List<Stop>, val others: Int) {
     /** One opening, with either color. */
     data class Stop(
         val name: String,
@@ -140,44 +138,23 @@ data class OpeningMap(val stops: List<Stop>, val others: Int, val nearby: Nearby
         val isLit get() = games >= LIT
     }
 
-    /** An opening that the player hardly plays, one move away from a position they often get. */
-    data class Nearby(val name: String, val side: Side, val path: List<Move>)
-
     companion object {
         const val STOPS = 5
         const val LIT = 10
 
-        fun of(
-            plans: Map<Side, List<OpeningPlan>>, lines: (Side, String) -> List<OpeningLine>, trees: Map<Side, GameTree>, book: OpeningBook,
-            places: Places,
-        ): OpeningMap {
-            val stops = plans.values.flatten().groupBy { it.name }.map { (name, both) ->
+        fun of(plans: Map<Side, List<OpeningPlan>>, lines: (Side, String) -> List<OpeningLine>): OpeningMap {
+            val all = plans.values.flatten().groupBy { it.name }.map { (name, both) ->
                 val games = both.sumOf { it.tally.total }
-                val all = both.flatMap { lines(it.side, name) }
+                val own = both.flatMap { lines(it.side, name) }
                 Stop(
                     name, both.maxBy { it.tally.total }.side, games,
                     if (games == 0) 0.0 else both.sumOf { it.tally.score * it.tally.total } / games,
-                    if (all.isEmpty()) 0.0 else all.count { it.status == OpeningLine.Status.KNOWN }.toDouble() / all.size)
-            }.filter { it.games > 0 || lines(it.side, it.name).isNotEmpty() }.sortedWith(compareByDescending<Stop> { it.games }.thenBy { it.name })
-            val shown = stops.filter { it.games > 1 }.ifEmpty { stops }.take(STOPS)
-            return OpeningMap(shown, stops.size - shown.size, nearby(stops.associate { it.name to it.games }, trees, book, places))
-        }
-
-        private fun nearby(games: Map<String, Int>, trees: Map<Side, GameTree>, book: OpeningBook, places: Places): Nearby? {
-            for ((node, tree) in trees.values.flatMap { tree -> tree.nodes.map { it to tree } }
-                .filter { (node, tree) -> node.ply in 2..6 && node.tally.total >= LIT && (node.ply % 2 == 0) == (tree.side == Side.WHITE) }
-                .sortedWith(compareByDescending<Pair<GameTree.Node, GameTree>> { it.first.tally.total }.thenBy { it.first.ply })) {
-                val path = tree.path(node)
-                val position = path.position
-                val here = book.name(path)?.family
-                // Nearly every 1. d4 opening passes through the Queen's Pawn Game, so it would be suggested to everyone.
-                val names = position.legalMoves().mapNotNull { move ->
-                    val name = book[position.after(move).key]?.family ?: return@mapNotNull null
-                    if (name == here || name == "Queen's Pawn Game" || !places.isDrawn(name) || (games[name] ?: 0) >= LIT) null else Nearby(name, tree.side, path + move)
-                }
-                names.minByOrNull { it.name }?.let { return it }
-            }
-            return null
+                    if (own.isEmpty()) 0.0 else own.count { it.status == OpeningLine.Status.KNOWN }.toDouble() / own.size) to both.sumOf { it.recent }
+            }.filter { (stop, _) -> stop.games > 0 || lines(stop.side, stop.name).isNotEmpty() }
+                .sortedWith(compareByDescending<Pair<Stop, Int>> { it.second }.thenByDescending { it.first.games }.thenBy { it.first.name })
+            // What was only played years ago, or once in a while, isn't one of the player's openings. With few games, it is all there is.
+            val shown = listOf(LIT, 2, 0).firstNotNullOfOrNull { least -> all.filter { it.second >= least }.ifEmpty { null } }.orEmpty().take(STOPS).map { it.first }
+            return OpeningMap(shown, all.size - shown.size)
         }
     }
 }

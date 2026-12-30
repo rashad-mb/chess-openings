@@ -108,6 +108,8 @@ data class OpeningResult(
     val side: Side,
     val name: String,
     val tally: Tally,
+    /** How many of the games are from the last year of play. */
+    val recent: Int,
     /** Shortest way into the opening. */
     val path: List<Move>,
 ) {
@@ -115,6 +117,7 @@ data class OpeningResult(
 
 /** How the player does in each opening family, most played first. */
 fun GameTree.openingResults(book: OpeningBook): List<OpeningResult> {
+    val year = (games.maxOfOrNull { it.date } ?: 0) - 365 * 86_400
     val found = HashMap<String, OpeningResult>()
     for (game in games) {
         var position = Position.START
@@ -128,8 +131,10 @@ fun GameTree.openingResults(book: OpeningBook): List<OpeningResult> {
         }
         val name = family ?: continue
         val path = game.moves.take(entry.getValue(name))
-        val item = found[name] ?: OpeningResult(side, name, Tally(), path)
-        found[name] = item.copy(tally = item.tally + game.outcome, path = if (path.size < item.path.size) path else item.path)
+        val item = found[name] ?: OpeningResult(side, name, Tally(), 0, path)
+        found[name] = item.copy(
+            tally = item.tally + game.outcome, recent = item.recent + if (game.date > year) 1 else 0,
+            path = if (path.size < item.path.size) path else item.path)
     }
     return found.values
         .sortedWith(compareByDescending<OpeningResult> { it.tally.total }.thenBy { it.name })

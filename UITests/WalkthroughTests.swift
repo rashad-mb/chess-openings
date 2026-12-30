@@ -31,6 +31,9 @@ final class WalkthroughTests: XCTestCase {
     /// A button by part of what it says.
     private func button(_ text: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
 
+    /// "Practice", or "Practice White" where there are lines with both colors.
+    private var practice: XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Practice'")).firstMatch }
+
     /// Waits for the openings, and for their lines. chess.com sometimes turns GitHub's machines away for a while.
     private func waitForOpenings() {
         let title = button(" games"), build = app.buttons["Build my lines"]
@@ -54,10 +57,10 @@ final class WalkthroughTests: XCTestCase {
     private func checkOpening() {
         snap("2-openings")
         button("games").tap()
-        XCTAssertTrue(app.buttons["Practice"].waitForExistence(timeout: 10), "the opening did not open")
+        XCTAssertTrue(practice.waitForExistence(timeout: 10), "the opening did not open")
         sleep(1)
         snap("3-opening")
-        app.buttons["Practice"].tap()
+        practice.tap()
         let hint = app.buttons["Hint"], goOn = app.buttons["Go on"]
         XCTAssertTrue(hint.waitForExistence(timeout: 30), "practice did not start")
         sleep(1)
@@ -67,12 +70,12 @@ final class WalkthroughTests: XCTestCase {
         snap("4b-hint")
         if goOn.exists { goOn.tap() }
         close()
-        XCTAssertTrue(app.buttons["Practice"].waitForExistence(timeout: 10), "practice did not close")
+        XCTAssertTrue(practice.waitForExistence(timeout: 10), "practice did not close")
     }
 
     private func checkGames() {
         app.tabBars.buttons["Games"].tap()
-        let game = app.cells.element(boundBy: 1)
+        let game = app.buttons.matching(identifier: "game").firstMatch
         XCTAssertTrue(game.waitForExistence(timeout: 300), "no games reviewed")
         sleep(1)
         snap("6a-games")
@@ -92,7 +95,7 @@ final class WalkthroughTests: XCTestCase {
     private func checkGameMistakes() {
         app.tabBars.buttons["Games"].tap()
         app.buttons["Mistakes"].firstMatch.tap()
-        let game = app.cells.element(boundBy: 1)
+        let game = app.buttons.matching(identifier: "game").firstMatch
         XCTAssertTrue(game.waitForExistence(timeout: 600), "no mistakes in the latest games")
         sleep(1)
         snap("13a-games-mistakes")
@@ -249,8 +252,8 @@ final class WalkthroughTests: XCTestCase {
         waitForExpectations(timeout: 1200)
         snap("9-openings-checked")
         button("games").tap()
-        XCTAssertTrue(app.buttons["Practice"].waitForExistence(timeout: 10))
-        app.buttons["Practice"].tap()
+        XCTAssertTrue(practice.waitForExistence(timeout: 10))
+        practice.tap()
         XCTAssertTrue(app.buttons["Hint"].waitForExistence(timeout: 60), "the line did not start")
         app.buttons["Hint"].tap()
         sleep(1)
@@ -258,7 +261,7 @@ final class WalkthroughTests: XCTestCase {
         close()
 
         app.buttons["More"].firstMatch.tap()
-        app.buttons["Edit lines"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Edit '")).firstMatch.tap()
         // Lines are carried on to move 12 first.
         let extending = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Extending'")).firstMatch
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: extending)

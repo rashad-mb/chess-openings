@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// "4. b4" for White, "4… Bg4" for Black.
-func numbered(_ san: String, ply: Int) -> String { "\(ply / 2 + 1)\(ply % 2 == 0 ? "." : "…") \(san)" }
-
 /// Moves in one line that scrolls sideways, with the current move highlighted and always in view.
 struct MoveStrip: View {
     let moves: [Move]
@@ -100,8 +97,5 @@ struct LineRow: View {
     }
 
     /// The last move of a line, such as "4. b4".
-    static func lastMove(_ line: [Move]) -> String {
-        guard let move = line.last else { return "" }
-        return numbered(Array(line.dropLast()).position.san(move), ply: line.count - 1)
-    }
+    static func lastMove(_ line: [Move]) -> String { moveName(line) }
 }

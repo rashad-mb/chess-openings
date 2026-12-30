@@ -1,5 +1,17 @@
 package com.rashadmb.chess.ui
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.key
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -85,14 +97,53 @@ fun GamesView(model: AppModel, nav: Navigator) {
         val shown = model.reviews.filter {
             filter == GamesFilter.ALL || (it.slip == null) == (filter == GamesFilter.CLEAN)
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 16.dp)) {
-            model.syncError?.let { header(it) }
-            if (model.unreviewed > 0) {
-                header("Checking ${counted(model.unreviewed, "more game")}", busy = true)
-            } else if (shown.isEmpty()) {
-                header(if (filter == GamesFilter.CLEAN) "No clean openings lately" else "No mistakes in your latest openings")
+        Column(Modifier.padding(16.dp, 8.dp, 16.dp, 16.dp), Arrangement.spacedBy(12.dp)) {
+            val status = model.syncError ?: when {
+                model.unreviewed > 0 -> "Checking ${counted(model.unreviewed, "more game")}"
+                shown.isEmpty() -> if (filter == GamesFilter.CLEAN) "No clean openings lately" else "No mistakes in your latest openings"
+                else -> null
             }
-            card(shown, { nav.open(Screen.Review(ReviewState(it))) }) { ReviewRow(it, model.repeats(it)) }
+            if (status != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (model.syncError == null && model.unreviewed > 0) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text(status, style = MaterialTheme.typography.titleSmall, color = Palette.dim)
+            }
+            Pages(shown, filter) { review ->
+                Box(
+                    Modifier.fillMaxSize().clickable { nav.open(Screen.Review(ReviewState(review))) }.padding(horizontal = 16.dp), Alignment.CenterStart
+                ) { ReviewRow(review, model.repeats(review)) }
+            }
+        }
+    }
+}
+
+/** As many games as fit on the screen, and buttons to the others. A new [key] starts again with the latest. */
+@Composable
+private fun ColumnScope.Pages(games: List<GameReview>, key: Any, row: @Composable (GameReview) -> Unit) = BoxWithConstraints(Modifier.weight(1f)) {
+    var first by rememberSaveable(key) { mutableIntStateOf(0) }
+    val least = 108.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val all = maxOf(1, (maxHeight / least).toInt())
+    val hasPages = games.size > all
+    val count = if (hasPages) maxOf(1, ((maxHeight - 64.dp) / least).toInt()) else all
+    val start = first.coerceAtMost(maxOf(0, games.size - 1)) / count * count
+    Column(Modifier.fillMaxSize(), Arrangement.spacedBy(12.dp)) {
+        val shown = games.drop(start).take(count)
+        // The rows keep their height on a last page with fewer games.
+        Column(Modifier.weight(1f)) {
+            shown.forEachIndexed { index, game ->
+                val top = if (index == 0) 20.dp else 0.dp
+                val bottom = if (index == shown.lastIndex) 20.dp else 0.dp
+                key(game.game.url) {
+                    Box(Modifier.weight(1f).heightIn(max = 124.dp).clip(RoundedCornerShape(top, top, bottom, bottom)).background(Palette.card)) {
+                        row(game)
+                        if (index < shown.lastIndex) HorizontalDivider(Modifier.align(Alignment.BottomCenter).padding(start = 16.dp))
+                    }
+                }
+            }
+            if (shown.size < count) Spacer(Modifier.weight((count - shown.size).toFloat()))
+        }
+        if (hasPages) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            PlainButton("Newer", Modifier.weight(1f), start > 0) { first = maxOf(0, start - count) }
+            PlainButton("Older", Modifier.weight(1f), start + count < games.size) { first = start + count }
         }
     }
 }
@@ -154,10 +205,11 @@ private fun ReviewRow(review: GameReview, repeats: Int) = Row(
     }
     Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
         Sign(signName(review.opening), size = 13.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             val color = if (slip == null) Palette.win else Palette.loss
             Icon(if (slip == null) Icons.Filled.CheckCircle else Icons.Filled.Cancel, null, Modifier.size(18.dp), color)
             Text(slip?.position?.san(slip.move) ?: "Clean opening", color = color, fontWeight = semibold)
+            if (repeats > 1) RepeatMark(repeats)
         }
         val result = when (review.game.outcome) {
             Outcome.WIN -> "Won"
@@ -167,7 +219,6 @@ private fun ReviewRow(review: GameReview, repeats: Int) = Row(
         Text(
             "$result against ${review.game.opponent}", style = MaterialTheme.typography.bodyMedium, color = Palette.dim,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (repeats > 1) RepeatMark(repeats)
     }
     Chevron()
 }

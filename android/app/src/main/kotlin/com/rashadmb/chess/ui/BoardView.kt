@@ -86,7 +86,7 @@ private fun corner(s: Square, side: Side): Offset {
     return if (side == Side.WHITE) Offset(file.toFloat(), 7f - rank) else Offset(7f - file, rank.toFloat())
 }
 
-/** Without [onMove], the board is read-only. One more [good] move gets a burst, and one more [bad] move a shake. */
+/** Without [onMove], the board is read-only. One more [good] move gets a soft ring, and one more [bad] move a shake. */
 @Composable
 fun BoardView(
     position: Position,
@@ -170,7 +170,7 @@ fun BoardView(
         val at = lastMove?.to?.takeIf { isMore && position[it].belongsTo(side) } ?: return@LaunchedEffect
         burstAt = at
         burst.snapTo(0f)
-        burst.animateTo(1f, tween(550, easing = LinearOutSlowInEasing))
+        burst.animateTo(1f, tween(350, easing = LinearOutSlowInEasing))
     }
     val shake = remember { Animatable(0f) }
     LaunchedEffect(bad) {
@@ -215,16 +215,9 @@ fun BoardView(
     }
 }
 
-/** A ring and rays that fly off a square. [t] runs from 0 to 1. */
-private fun DrawScope.drawBurst(at: Offset, square: Float, t: Float) {
-    drawCircle(Palette.brand.copy(alpha = 1 - t), square * (0.35f + 0.5f * t), at, style = Stroke(square * 0.12f * (1 - t)))
-    for (i in 0..7) rotate(i * 45f + 22, at) {
-        val near = square * (0.42f + 0.55f * t)
-        drawLine(
-            (if (i % 2 == 0) Palette.brand else Palette.paper).copy(alpha = 1 - t * t), at - Offset(0f, near), at - Offset(0f, near + square * 0.26f * (1 - t)),
-            square * 0.07f, StrokeCap.Round)
-    }
-}
+/** A soft ring that fades around a square. [t] runs from 0 to 1. */
+private fun DrawScope.drawBurst(at: Offset, square: Float, t: Float) =
+    drawCircle(Palette.brand.copy(alpha = 0.6f * (1 - t)), square * (0.46f + 0.14f * t), at, style = Stroke(square * 0.05f))
 
 private fun DrawScope.drawPiece(image: ImageBitmap, at: Offset, width: Float) = drawImage(
     image,

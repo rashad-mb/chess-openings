@@ -22,26 +22,7 @@ struct GamesView: View {
 
     private var list: some View {
         let shown = model.reviews.filter { filter == .all || ($0.slip == nil) == (filter == .clean) }
-        return List {
-            if let error = model.syncError {
-                Label(error, systemImage: "wifi.exclamationmark").foregroundStyle(.secondary).listRowBackground(Color.card)
-            }
-            Section {
-                ForEach(shown) { review in
-                    NavigationLink(value: review) { ReviewRow(review: review, repeats: model.repeats(review)) }
-                        .listRowBackground(Color.card)
-                }
-            } header: {
-                if model.unreviewed > 0 {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text("Checking \(counted(model.unreviewed, "more game"))")
-                    }
-                }
-            }
-        }
-        .night()
-        .safeAreaBar(edge: .top) {
+        return VStack(spacing: 12) {
             HStack(spacing: 10) {
                 Picker("Show", selection: $filter) {
                     ForEach(Filter.allCases, id: \.self) { Text($0.rawValue) }
@@ -51,9 +32,22 @@ struct GamesView: View {
                     .labelStyle(.iconOnly)
                     .buttonStyle(.glass)
             }
-            .padding(.horizontal)
-            .padding(.bottom, 8)
+            if let error = model.syncError {
+                Label(error, systemImage: "wifi.exclamationmark").font(.subheadline).foregroundStyle(.secondary)
+            } else if model.unreviewed > 0 {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Checking \(counted(model.unreviewed, "more game"))")
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            }
+            GamePages(games: shown).id(filter)
         }
+        .padding(.horizontal)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .night()
         .sheet(isPresented: $showsStrictness) { StrictnessView() }
         .overlay {
             if shown.isEmpty, model.unreviewed == 0 {
@@ -62,6 +56,56 @@ struct GamesView: View {
                     systemImage: filter == .clean ? "tray" : "checkmark.circle")
             }
         }
+    }
+}
+
+/// As many games as fit on the screen, and buttons to the others.
+private struct GamePages: View {
+    @Environment(AppModel.self) private var model
+    let games: [GameReview]
+    @State private var first = 0
+    /// What a row needs.
+    @ScaledMetric private var least: CGFloat = 108
+
+    var body: some View {
+        GeometryReader { space in
+            let all = max(1, Int(space.size.height / least)), hasPages = games.count > all
+            let count = hasPages ? max(1, Int((space.size.height - 66) / least)) : all
+            let start = min(first, max(0, games.count - 1)) / count * count
+            let shown = Array(games.dropFirst(start).prefix(count))
+            // The rows keep their height on a last page with fewer games.
+            let height = min(124, (space.size.height - (hasPages ? 66 : 0)) / CGFloat(count))
+            VStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    ForEach(shown) { review in
+                        NavigationLink(value: review) { row(review).frame(height: height) }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("game")
+                            .overlay(alignment: .bottom) { if review.id != shown.last?.id { Divider().padding(.leading) } }
+                    }
+                }
+                .background(Color.card, in: .rect(cornerRadius: 24))
+                Spacer(minLength: 0)
+                if hasPages {
+                    HStack(spacing: 12) {
+                        Button { first = max(0, start - count) } label: { Text("Newer").frame(maxWidth: .infinity) }.disabled(start == 0)
+                        Button { first = start + count } label: { Text("Older").frame(maxWidth: .infinity) }.disabled(start + count >= games.count)
+                    }
+                    .quiet()
+                }
+            }
+        }
+    }
+
+    private func row(_ review: GameReview) -> some View {
+        HStack {
+            ReviewRow(review: review, repeats: model.repeats(review))
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal)
+        .frame(maxHeight: .infinity)
+        .contentShape(.rect)
     }
 }
 
@@ -124,13 +168,16 @@ private struct ReviewRow: View {
                 .evaluated(review.whiteChance, side: review.side, width: 7)
             VStack(alignment: .leading, spacing: 7) {
                 SignView(signName(review.opening), size: 13)
-                HStack(spacing: 6) {
-                    Image(systemName: review.slip == nil ? "checkmark.circle.fill" : "xmark.circle.fill")
-                    Text(review.slip.map { $0.position.san($0.move) } ?? "Clean opening").fontWeight(.semibold)
+                HStack(spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: review.slip == nil ? "checkmark.circle.fill" : "xmark.circle.fill")
+                        Text(review.slip.map { $0.position.san($0.move) } ?? "Clean opening").fontWeight(.semibold)
+                    }
+                    .foregroundStyle(review.slip == nil ? Color.win : Color.loss)
+                    if repeats > 1 { RepeatMark(count: repeats) }
                 }
-                .foregroundStyle(review.slip == nil ? Color.win : Color.loss)
+                .lineLimit(1)
                 Text("\(result) against \(review.opponent)").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                if repeats > 1 { RepeatMark(count: repeats) }
             }
         }
         .padding(.vertical, 4)

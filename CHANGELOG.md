@@ -7,16 +7,17 @@ The section of a version becomes the notes of its release on GitHub.
 **Openings: a map instead of a list**
 - The openings you play most are places along a path. The Sicilian has its volcano and the Dutch its windmill. Openings that aren't named after a place live in an old story or in a village.
 - The gold ring shows how much of your lines you know. The lit windows show how well your games go. A place stays dark until you have played it 10 times.
-- One dark place is new for you: an opening one move away from what you already play.
+- Only openings you still play are on the map. What you last played years ago is under "Others".
 - "Others" leads to all the rest.
-- Tap a place for its lines and Practice. Both work as before, and so do the plans. What you have learned stays as it is.
+- Tap a place for its lines, with White and Black on one page. Lines have the names of their variations.
+- Practice and the plans work as before, and what you have learned stays as it is.
 
 **A new look**
 - The app has a new icon, a tower with one lit window. You also see it while the app starts.
 - Games, Puzzles and Tree have the colors of the map, and so do the boards.
-- Puzzles fits on one screen, without scrolling.
+- Games and Puzzles fit on one screen. Games has buttons for newer and older ones, and no page scrolls unless it has to.
 - Buttons go down like keys when you press them, and places and cards give way under your finger.
-- A good move gets a small burst on its square, and a wrong one shakes the board. Pieces settle softly and the progress bar fills with a swing.
+- A good move gets a soft ring on its square, and a wrong one shakes the board. Pieces settle softly and the progress bar fills with a swing.
 
 ## 1.2.2
 

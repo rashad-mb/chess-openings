@@ -55,7 +55,7 @@ import kotlin.random.Random
 
 /** Where the places stand, on a map of 390 by 640: the most played one is the biggest, at the start of the path. */
 private val SPOTS = listOf(
-    Triple(112f, 536f, 88f), Triple(284f, 410f, 74f), Triple(108f, 306f, 64f), Triple(288f, 208f, 56f), Triple(112f, 122f, 48f), Triple(276f, 52f, 36f))
+    Triple(112f, 536f, 88f), Triple(284f, 406f, 74f), Triple(108f, 294f, 64f), Triple(288f, 184f, 56f), Triple(112f, 86f, 48f))
 private const val WIDTH = 390f
 private const val HEIGHT = 640f
 
@@ -79,7 +79,7 @@ fun MapView(model: AppModel, nav: Navigator) {
                 val x = maxWidth / WIDTH
                 val y = maxHeight / HEIGHT
                 val scale = minOf(x, y)
-                val spots = SPOTS.take(map.stops.size) + listOfNotNull(map.nearby?.let { if (map.stops.size < 5) SPOTS[map.stops.size].copy(third = 40f) else SPOTS[5] })
+                val spots = SPOTS.take(map.stops.size)
                 Trail(spots, Modifier.fillMaxSize())
                 map.stops.forEachIndexed { index, stop ->
                     val games = counted(stop.games, "game")
@@ -87,12 +87,6 @@ fun MapView(model: AppModel, nav: Navigator) {
                         signName(stop.name), "${stop.name}, $games", model.places!!.of(stop.name), spots[index], x, y, scale, index.takeIf { !wasShown },
                         lights = if (stop.isLit) stop.score else 0.0, known = stop.known, isDark = !stop.isLit,
                     ) { from -> nav.visit(OpeningState(stop.side, stop.name), from) }
-                }
-                map.nearby?.let { nearby ->
-                    Place(
-                        signName(nearby.name), "${nearby.name}, new for you", model.places!!.of(nearby.name), spots.last(), x, y, scale,
-                        map.stops.size.takeIf { !wasShown }, lights = 0.08, known = 0.0, isDark = true,
-                    ) { nav.open(nearby.side, nearby.path) }
                 }
                 if (map.others > 0) Others(scale) { nav.open(Screen.Others(map.stops.map { it.name })) }
             }
