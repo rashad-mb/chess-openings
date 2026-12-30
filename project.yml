@@ -52,7 +52,7 @@ targets:
         CFBundleDisplayName: Openings
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: { UIColorName: Night }
+        UILaunchScreen: { UIColorName: Night, UIImageName: splash }
         UIAppFonts: [YoungSerif.ttf]
         UIUserInterfaceStyle: Dark
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
