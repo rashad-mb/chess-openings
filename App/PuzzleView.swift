@@ -237,7 +237,7 @@ struct PuzzleView: View {
             BoardView(
                 position: player?.position ?? session.position, side: puzzle.side, lastMove: player?.lastMove ?? session.path.last,
                 arrows: wrong.map { [Arrow(move: $0, color: .wrong)] } ?? [], hint: session.hint?.from,
-                onMove: session.phase == .asking ? { session.play($0) } : nil)
+                good: session.found, bad: player == nil ? 0 : 1, onMove: session.phase == .asking ? { session.play($0) } : nil)
                 .filling(score: player?.score ?? session.score, side: puzzle.side)
             if let player {
                 SlipPanel(player: player, title: "\(player.slip.name) isn't it", color: .loss, note: note(puzzle, player.slip))
@@ -303,9 +303,9 @@ struct PuzzleView: View {
                 Text("Your move").font(.title3.weight(.medium))
                 Spacer()
                 if session.hint == nil {
-                    Button("Hint", systemImage: "lightbulb") { session.showHint() }.buttonStyle(.glass)
+                    Button("Hint", systemImage: "lightbulb") { session.showHint() }.quiet()
                 } else {
-                    Button("Show me", systemImage: "eye") { session.showAnswer() }.buttonStyle(.glass)
+                    Button("Show me", systemImage: "eye") { session.showAnswer() }.quiet()
                 }
             case .checking(let move):
                 ProgressView()
@@ -327,11 +327,14 @@ struct PuzzleView: View {
 struct DoneView: View {
     let text: String
     let onClose: () -> Void
+    @State private var isShown = false
 
     var body: some View {
         VStack(spacing: 12) {
             Spacer()
             Image(systemName: "checkmark.circle.fill").font(.system(size: 64)).foregroundStyle(.tint)
+                .scaleEffect(isShown ? 1 : 0.3)
+                .overlay { Burst(trigger: isShown ? 1 : 0, size: 80) }
             Text("Done").font(.largeTitle.bold())
             Text(text).foregroundStyle(.secondary).multilineTextAlignment(.center)
             Spacer()
@@ -339,6 +342,7 @@ struct DoneView: View {
                 .prominent()
         }
         .padding(28)
+        .onAppear { withAnimation(.spring(response: 0.45, dampingFraction: 0.5)) { isShown = true } }
     }
 }
 

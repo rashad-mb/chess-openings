@@ -204,7 +204,7 @@ struct PlayOnView: View {
             }
             BoardView(
                 position: player?.position ?? session.position, side: session.side, lastMove: player?.lastMove ?? session.path.last,
-                hint: session.hint, onMove: session.phase == .asking ? { session.play($0) } : nil)
+                hint: session.hint, good: session.good, bad: session.slips.count, onMove: session.phase == .asking ? { session.play($0) } : nil)
                 .filling(score: score, side: session.side)
             if let player {
                 let isMistake = PlayOnSession.isMistake(player.slip)
@@ -215,7 +215,7 @@ struct PlayOnView: View {
                 HStack(spacing: 8) {
                     if !isMistake {
                         Button { session.keepGoing() } label: { Text("Keep going").frame(maxWidth: .infinity).padding(.vertical, 6) }
-                            .buttonStyle(.glass)
+                            .quiet()
                     }
                     Button { session.takeBack() } label: { Text("Try again").frame(maxWidth: .infinity).padding(.vertical, 6) }
                         .prominent()
@@ -226,7 +226,7 @@ struct PlayOnView: View {
                 status
                 Spacer(minLength: 0)
                 VStack(alignment: .leading, spacing: 8) {
-                    ProgressView(value: Double(session.good), total: Double(PlayOn.moves))
+                    ProgressTrack(done: session.good, total: PlayOn.moves)
                     Text("\(session.good) of \(PlayOn.moves) good moves").font(.subheadline).foregroundStyle(.secondary)
                 }
                 .padding()
@@ -242,7 +242,7 @@ struct PlayOnView: View {
                 Text(session.path.count > session.given + 1 ? "Your move" : session.isFrequent ? "You often get here. What now?" : "Your line ends here. What now?").font(.title3.weight(.medium))
                 Spacer()
                 Button("Hint", systemImage: "lightbulb") { session.showHint() }
-                    .buttonStyle(.glass)
+                    .quiet()
                     .disabled(session.hint != nil)
             case .checking:
                 ProgressView()
@@ -280,7 +280,7 @@ struct PlayOnView: View {
             Spacer(minLength: 0)
             HStack(spacing: 8) {
                 Button { session.replay() } label: { Text("Play again").frame(maxWidth: .infinity).padding(.vertical, 6) }
-                    .buttonStyle(.glass)
+                    .quiet()
                 Button { session.newGame() } label: { Text("Next position").frame(maxWidth: .infinity).padding(.vertical, 6) }
                     .prominent()
             }

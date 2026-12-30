@@ -150,7 +150,7 @@ struct OthersView: View {
                 ExtendingRow(side: side)
                 if plans.isEmpty { Text("No others with \(side.name)").foregroundStyle(.secondary) }
                 ForEach(plans, id: \.name) { plan in
-                    NavigationLink(value: PlanLink(side: side, name: plan.name)) { row(plan) }.buttonStyle(.plain)
+                    NavigationLink(value: PlanLink(side: side, name: plan.name)) { row(plan) }.buttonStyle(PressStyle())
                 }
             }
             .padding()

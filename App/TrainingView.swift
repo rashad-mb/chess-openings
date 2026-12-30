@@ -306,7 +306,7 @@ struct TrainingView: View {
             .toolbar {
                 if count > 1 {
                     ToolbarItem(placement: .principal) {
-                        ProgressView(value: Double(session.finished), total: Double(count))
+                        ProgressTrack(done: session.finished, total: count)
                             .frame(width: 170)
                             .accessibilityLabel("\(session.finished) of \(count) lines")
                     }
@@ -330,7 +330,7 @@ struct TrainingView: View {
             }
             BoardView(
                 position: session.position, side: session.side, lastMove: session.path.last, arrows: arrows, routes: routes, hint: session.hint,
-                onMove: canMove ? { session.play($0) } : nil)
+                good: session.right, bad: session.wrong, onMove: canMove ? { session.play($0) } : nil)
                 .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity)
                 .layoutPriority(1)
@@ -369,7 +369,7 @@ struct TrainingView: View {
                 Spacer(minLength: 0)
                 if session.phase == .asking {
                     Button("Hint", systemImage: "lightbulb") { session.showHint() }
-                        .buttonStyle(.glass)
+                        .quiet()
                         .disabled(session.hint != nil)
                 }
             }

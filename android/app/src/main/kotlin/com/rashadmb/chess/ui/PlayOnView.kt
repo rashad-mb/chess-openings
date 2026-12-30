@@ -260,7 +260,7 @@ private fun Game(model: AppModel, session: PlayOnSession) = Column(Modifier.fill
         }
         EvaluatedBoard(
             score, player?.position ?: remember(path) { path.position }, session.side, player?.lastMove ?: path.lastOrNull(),
-            hint = session.hint.takeIf { stopped == null }, onMove = if (session.phase == PlayOnSession.Phase.Asking) session::play else null)
+            hint = session.hint.takeIf { stopped == null }, good = session.good, bad = session.slips.size, onMove = if (session.phase == PlayOnSession.Phase.Asking) session::play else null)
         if (stopped != null && player != null) {
             val name = stopped.slip.position.san(stopped.slip.move)
             if (stopped.isMistake) SlipPanel(player, "$name is a mistake", Palette.loss, stopped.slip.problem)

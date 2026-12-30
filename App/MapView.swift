@@ -80,7 +80,7 @@ struct MapView: View {
                 SignView(signName(name), size: spot.radius < 60 ? 13 : 15, isDark: isDark).fixedSize().offset(y: 14)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
         .accessibilityLabel(label)
         .position(x: spot.x * x, y: spot.y * y)
         .opacity(isShown ? 1 : 0)
@@ -103,7 +103,7 @@ struct MapView: View {
                 }
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
     }
 }
 

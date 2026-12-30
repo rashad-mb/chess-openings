@@ -1,6 +1,8 @@
 package com.rashadmb.chess.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.selection.selectable
@@ -32,8 +35,6 @@ import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -43,10 +44,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -90,15 +92,13 @@ val Tally.percent get() = "${(score * 100).roundToInt()}%"
 
 /** The main action of a screen. */
 @Composable
-fun ProminentButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) = Button(
-    onClick, modifier.heightIn(min = 48.dp), enabled,
-    colors = ButtonDefaults.buttonColors(containerColor = Palette.brand, contentColor = Palette.ink)) { Text(text) }
+fun ProminentButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) =
+    KeyButton(text, Palette.brand, Color(0xFFC4842B), Palette.ink, modifier, enabled, onClick)
 
+/** Any other button beside it. */
 @Composable
 fun PlainButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) =
-    OutlinedButton(
-        onClick, modifier.heightIn(min = 44.dp), enabled,
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = Palette.brand)) { Text(text, maxLines = 1) }
+    KeyButton(text, Palette.raised, Color(0xFF243866), Color.White, modifier, enabled, onClick)
 
 /** One choice out of a few, such as White or Black. */
 @Composable
@@ -192,7 +192,9 @@ fun DoneView(text: String, onClose: () -> Unit, more: @Composable () -> Unit = {
     Modifier.fillMaxSize().padding(28.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally
 ) {
     Spacer(Modifier.weight(1f))
-    Icon(Icons.Filled.CheckCircle, null, Modifier.size(64.dp), Palette.brand)
+    val size = remember { Animatable(0.3f) }
+    LaunchedEffect(Unit) { size.animateTo(1f, spring(0.45f, 300f)) }
+    Icon(Icons.Filled.CheckCircle, null, Modifier.size(64.dp).scale(size.value), Palette.brand)
     Text("Done", style = MaterialTheme.typography.headlineMedium)
     Text(text, color = Palette.dim, textAlign = TextAlign.Center)
     Spacer(Modifier.weight(1f))
@@ -301,12 +303,15 @@ fun SideDot(side: Side) = Box(
         .background(if (side == Side.WHITE) Color.White else Color.Black, CircleShape)
         .clearAndSetSemantics { contentDescription = side.label })
 
-/** How much of something is done, as a thin bar. */
+/** How much of something is done. It fills up with a little swing. */
 @Composable
 fun Progress(done: Int, total: Int, modifier: Modifier = Modifier) {
     val share = if (total == 0) 0f else done.toFloat() / total
-    Box(modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Palette.raised)) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(share).background(Palette.brand))
+    val shown by animateFloatAsState(share, spring(0.65f, 200f), label = "progress")
+    Box(modifier.fillMaxWidth().height(12.dp).clip(CircleShape).background(Palette.raised)) {
+        if (shown > 0) Box(Modifier.fillMaxHeight().fillMaxWidth(shown.coerceIn(0f, 1f)).widthIn(min = 12.dp).background(Palette.brand, CircleShape)) {
+            Box(Modifier.fillMaxWidth().padding(7.dp, 2.5.dp).height(3.dp).background(Color.White.copy(alpha = 0.35f), CircleShape))
+        }
     }
 }
 

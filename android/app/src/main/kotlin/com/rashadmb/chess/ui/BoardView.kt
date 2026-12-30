@@ -3,7 +3,9 @@ package com.rashadmb.chess.ui
 import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -29,9 +31,13 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
@@ -80,7 +86,7 @@ private fun corner(s: Square, side: Side): Offset {
     return if (side == Side.WHITE) Offset(file.toFloat(), 7f - rank) else Offset(7f - file, rank.toFloat())
 }
 
-/** Without [onMove], the board is read-only. */
+/** Without [onMove], the board is read-only. One more [good] move gets a burst, and one more [bad] move a shake. */
 @Composable
 fun BoardView(
     position: Position,
@@ -90,6 +96,8 @@ fun BoardView(
     arrows: List<Arrow> = emptyList(),
     routes: List<RouteArrow> = emptyList(),
     hint: Square? = null,
+    good: Int = 0,
+    bad: Int = 0,
     onMove: ((Move) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -106,7 +114,7 @@ fun BoardView(
         pieces = next
         for (item in next) {
             val target = corner(item.square, side)
-            if (item.place.targetValue != target) launch { item.place.animateTo(target, tween(200)) }
+            if (item.place.targetValue != target) launch { item.place.animateTo(target, spring(0.7f, 500f)) }
         }
     }
 
@@ -150,9 +158,30 @@ fun BoardView(
         }
     }
 
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(selected) { if (selected != null) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    val burst = remember { Animatable(1f) }
+    var burstAt by remember { mutableStateOf(0) }
+    val before = remember { intArrayOf(good, bad) }
+    LaunchedEffect(good) {
+        val isMore = good > before[0]
+        before[0] = good
+        // The opponent may have answered already.
+        val at = lastMove?.to?.takeIf { isMore && position[it].belongsTo(side) } ?: return@LaunchedEffect
+        burstAt = at
+        burst.snapTo(0f)
+        burst.animateTo(1f, tween(550, easing = LinearOutSlowInEasing))
+    }
+    val shake = remember { Animatable(0f) }
+    LaunchedEffect(bad) {
+        val isMore = bad > before[1]
+        before[1] = bad
+        if (isMore) for (x in listOf(-7f, 6f, -4f, 2f, 0f)) shake.animateTo(x, tween(70))
+    }
+
     val targets = remember(position, selected) { selected?.let(position::legalTargets).orEmpty() }
     Canvas(
-        modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp)).semantics { contentDescription = label }.then(touch)
+        modifier.graphicsLayer { translationX = shake.value.dp.toPx() }.aspectRatio(1f).clip(RoundedCornerShape(6.dp)).semantics { contentDescription = label }.then(touch)
     ) {
         val square = size.width / 8
         for (s in 0..63) {
@@ -176,12 +205,24 @@ fun BoardView(
         }
         for (arrow in arrows) drawArrow(arrow, side, square)
         for (route in routes) drawRoute(route, side, square, numbers)
+        if (burst.value < 1f) drawBurst((corner(burstAt, side) + Offset(0.5f, 0.5f)) * square, square, burst.value)
         val point = dragged
         val held = selected
         if (point != null && held != null) {
             val width = square * 1.5f
             drawPiece(Pieces.image(position[held], context), point - Offset(width / 2, width / 2), width)
         }
+    }
+}
+
+/** A ring and rays that fly off a square. [t] runs from 0 to 1. */
+private fun DrawScope.drawBurst(at: Offset, square: Float, t: Float) {
+    drawCircle(Palette.brand.copy(alpha = 1 - t), square * (0.35f + 0.5f * t), at, style = Stroke(square * 0.12f * (1 - t)))
+    for (i in 0..7) rotate(i * 45f + 22, at) {
+        val near = square * (0.42f + 0.55f * t)
+        drawLine(
+            (if (i % 2 == 0) Palette.brand else Palette.paper).copy(alpha = 1 - t * t), at - Offset(0f, near), at - Offset(0f, near + square * 0.26f * (1 - t)),
+            square * 0.07f, StrokeCap.Round)
     }
 }
 

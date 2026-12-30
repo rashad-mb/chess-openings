@@ -14,6 +14,8 @@ The section of a version becomes the notes of its release on GitHub.
 **A new look**
 - Games, Puzzles and Tree have the colors of the map, and so do the boards.
 - Puzzles fits on one screen, without scrolling.
+- Buttons go down like keys when you press them, and places and cards give way under your finger.
+- A good move gets a small burst on its square, and a wrong one shakes the board. Pieces settle softly and the progress bar fills with a swing.
 
 ## 1.2.2
 

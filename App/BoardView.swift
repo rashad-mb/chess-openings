@@ -19,6 +19,9 @@ struct BoardView: View {
     var arrows: [Arrow] = []
     var routes: [RouteArrow] = []
     var hint: Square?
+    /// How many good and bad moves there were. One more of them gets a burst or a shake.
+    var good = 0
+    var bad = 0
     /// Nil makes the board read-only.
     var onMove: ((Move) -> Void)?
 
@@ -36,6 +39,8 @@ struct BoardView: View {
     /// True when the current touch began on the piece that was already selected.
     @State private var wasSelected = false
     @State private var isTouching = false
+    @State private var burst = (count: 0, square: 0)
+    @State private var shakes = 0
 
     var body: some View {
         GeometryReader { space in
@@ -69,6 +74,7 @@ struct BoardView: View {
                         .position(x: stops[0].x - size * 0.29, y: stops[0].y + size * 0.28)
                         .zIndex(3)
                 }
+                Burst(trigger: burst.count, size: size).position(center(burst.square, size)).zIndex(4)
             }
             .contentShape(.rect)
             .gesture(touch(size), isEnabled: onMove != nil)
@@ -78,8 +84,16 @@ struct BoardView: View {
         .onChange(of: position, initial: true) { old, _ in
             selected = nil
             dragged = nil
-            if pieces.isEmpty { place() } else { withAnimation(.snappy(duration: 0.2)) { place() } }
+            if pieces.isEmpty { place() } else { withAnimation(.spring(response: 0.28, dampingFraction: 0.7)) { place() } }
         }
+        .onChange(of: good) { old, new in
+            // The opponent may have answered already.
+            guard new > old, let square = lastMove?.to, position.board[square].belongs(to: side) else { return }
+            burst = (burst.count + 1, square)
+        }
+        .onChange(of: bad) { old, new in if new > old { shakes += 1 } }
+        .modifier(Shake(trigger: shakes))
+        .sensoryFeedback(.selection, trigger: selected) { $1 != nil }
         .accessibilityElement()
         .accessibilityLabel("Board, \(position.turn.name) to move")
         .accessibilityIdentifier("board")

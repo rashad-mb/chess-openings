@@ -140,7 +140,7 @@ private fun BuildCard(model: AppModel, side: Side) = Column(
 
 @Composable
 private fun OpeningRow(model: AppModel, plan: OpeningPlan, lines: List<OpeningLine>, onOpen: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Palette.card).clickable(onClick = onOpen).padding(12.dp)
+    Modifier.fillMaxWidth().pressable(onClick = onOpen).clip(RoundedCornerShape(20.dp)).background(Palette.card).padding(12.dp)
         .semantics(mergeDescendants = true) {
             stateDescription = counts(lines).joinToString(", ") { (status, count) -> "$count ${status.label}" }.ifEmpty { "No lines yet" }
         },

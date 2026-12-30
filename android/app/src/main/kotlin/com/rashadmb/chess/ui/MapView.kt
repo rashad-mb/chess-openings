@@ -5,8 +5,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -140,7 +138,7 @@ private fun BoxScope.Place(
                 scaleX = 0.9f + 0.1f * shown.value
                 scaleY = scaleX
             }
-            .clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = open)
+            .pressable(onClick = open)
             .clearAndSetSemantics {
                 contentDescription = description
                 role = Role.Button
@@ -169,7 +167,7 @@ private fun BoxScope.Place(
 /** The one sign that leads to everything else. */
 @Composable
 private fun BoxScope.Others(scale: Dp, onOpen: () -> Unit) = Box(
-    Modifier.align(Alignment.BottomEnd).padding(end = 18.dp).clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onOpen)
+    Modifier.align(Alignment.BottomEnd).padding(end = 18.dp).pressable(onClick = onOpen)
         .drawBehind {
             drawRect(Palette.wood, Offset(size.width - 38.dp.toPx(), 4.dp.toPx()), Size(7.dp.toPx(), size.height))
         }

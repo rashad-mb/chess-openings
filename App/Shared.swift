@@ -38,30 +38,11 @@ func evaluation(_ score: Int, mover: Side) -> String {
 }
 
 extension View {
-    /// The main action of a screen.
-    func prominent() -> some View { buttonStyle(ProminentStyle()) }
-
     /// A screen in the colors of the night. Lists need `Color.card` behind their rows as well.
     func night() -> some View { scrollContentBackground(.hidden).background(Color.night, ignoresSafeAreaEdges: .all) }
 
     /// Account on the left; filters and sync on the right.
     func mainToolbar() -> some View { modifier(MainToolbar()) }
-}
-
-/// Gold with dark text. The system's prominent button would put white on it.
-private struct ProminentStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .fontWeight(.semibold)
-            .foregroundStyle(isEnabled ? Color.ink : Color.secondary)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(isEnabled ? Color.brand : Color.raised, in: .capsule)
-            .opacity(configuration.isPressed ? 0.75 : 1)
-            .contentShape(.capsule)
-    }
 }
 
 private struct MainToolbar: ViewModifier {

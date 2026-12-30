@@ -1,7 +1,6 @@
 package com.rashadmb.chess.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,7 +56,7 @@ fun PuzzlesView(model: AppModel, nav: Navigator) {
 /** A kind of practice, in the place that its first position belongs to. */
 @Composable
 private fun Card(model: AppModel, title: String, path: List<Move>?, side: Side, waiting: String, modifier: Modifier, onStart: () -> Unit) = Box(
-    modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Palette.card).clickable(path != null, onClickLabel = "Start", onClick = onStart)
+    modifier.fillMaxWidth().pressable(path != null, "Start", onStart).clip(RoundedCornerShape(24.dp)).background(Palette.card)
 ) {
     val place = model.places?.of(remember(path, model.book) { path?.let { model.book.name(it)?.family } }.orEmpty())
     if (place != null) Scene(place, 0.6, Modifier.fillMaxSize(), isDark = path == null)

@@ -169,18 +169,18 @@ fun App(model: AppModel, nav: Navigator) = Surface(Modifier.fillMaxSize(), color
     val states = rememberSaveableStateHolder()
     val training = nav.training
     if (training != null) {
-        TrainingView(model, training, nav::close)
+        Box(Modifier.settling(training)) { TrainingView(model, training, nav::close) }
         return@Surface
     }
     val puzzles = nav.puzzles
     if (puzzles != null) {
-        PuzzleView(model, puzzles, nav::close)
+        Box(Modifier.settling(puzzles)) { PuzzleView(model, puzzles, nav::close) }
         return@Surface
     }
 
     val playOn = nav.playOn
     if (playOn != null) {
-        PlayOnView(model, playOn, nav::close)
+        Box(Modifier.settling(playOn)) { PlayOnView(model, playOn, nav::close) }
         return@Surface
     }
 
@@ -216,7 +216,8 @@ fun App(model: AppModel, nav: Navigator) = Surface(Modifier.fillMaxSize(), color
                     Tab.TREE -> TreeView(model, nav)
                 }
             }
-            when (screen) {
+            // A place that grows needs no other entrance.
+            if (screen != null) Box(Modifier.fillMaxSize().settling(screen.takeIf { origin == null || it !is Screen.Opening })) { when (screen) {
                 is Screen.Explorer -> Column {
                     BackBar(screen.state.side.label, nav::back)
                     Explorer(model, nav, screen.state)
@@ -229,8 +230,7 @@ fun App(model: AppModel, nav: Navigator) = Surface(Modifier.fillMaxSize(), color
                 is Screen.Lines -> LinesView(model, nav, screen.side, screen.name)
                 is Screen.Review -> ReviewView(model, nav, screen.state)
                 is Screen.Chance -> ChanceView(model, nav, screen.chance)
-                null -> {}
-            }
+            } }
         } }
     }
 }
