@@ -3,17 +3,26 @@ import UniformTypeIdentifiers
 
 extension Color {
     /// The app is always dark (UIUserInterfaceStyle in project.yml), so every color is picked for a dark background.
-    static let brand = Color(red: 0.38, green: 0.76, blue: 0.63)
-    /// Behind white text.
-    static let button = Color(red: 0.17, green: 0.47, blue: 0.38)
-    static let lightSquare = Color(red: 0.80, green: 0.84, blue: 0.80)
-    static let darkSquare = Color(red: 0.31, green: 0.51, blue: 0.44)
-    static let win = Color(red: 0.36, green: 0.75, blue: 0.48)
-    static let loss = Color(red: 0.94, green: 0.42, blue: 0.39)
-    static let shaky = Color(red: 0.88, green: 0.65, blue: 0.23)
-    /// The arrows of a plan, readable on both square colors.
-    static let plan = Color(red: 0.18, green: 0.62, blue: 0.36)
-    static let threat = Color(red: 0.85, green: 0.28, blue: 0.25)
+    static let brand = Color(rgba: 0xFFC9_68FF)
+    static let lightSquare = Color(rgba: 0xE2BD_9DFF)
+    static let darkSquare = Color(rgba: 0x9650_5AFF)
+    static let win = Color(rgba: 0x7ED1_96FF)
+    static let loss = Color(rgba: 0xFF82_72FF)
+    static let shaky = Color(rgba: 0xFFB0_57FF)
+    /// Arrows, readable on both square colors.
+    static let better = Color(rgba: 0x2FA8_66FF)
+    static let wrong = Color(rgba: 0xE036_2FFF)
+    /// The square of a hint.
+    static let hint = Color(rgba: 0x7CC5_E8FF)
+    static let paper = Color(rgba: 0xF6EA_D2FF)
+    /// On paper and on `brand`.
+    static let ink = Color(rgba: 0x2A1F_26FF)
+    static let wood = Color(rgba: 0x6B4A_35FF)
+    /// Behind everything.
+    static let night = Color(rgba: 0x1621_3AFF)
+    static let card = Color(rgba: 0x2231_54FF)
+    static let raised = Color(rgba: 0x384A_78FF)
+    static let ring = Color(rgba: 0x4654_7FFF)
 }
 
 /// "1 move", "2 moves"
@@ -30,10 +39,29 @@ func evaluation(_ score: Int, mover: Side) -> String {
 
 extension View {
     /// The main action of a screen.
-    func prominent() -> some View { buttonStyle(.glassProminent).tint(.button) }
+    func prominent() -> some View { buttonStyle(ProminentStyle()) }
+
+    /// A screen in the colors of the night. Lists need `Color.card` behind their rows as well.
+    func night() -> some View { scrollContentBackground(.hidden).background(Color.night, ignoresSafeAreaEdges: .all) }
 
     /// Account on the left; filters and sync on the right.
     func mainToolbar() -> some View { modifier(MainToolbar()) }
+}
+
+/// Gold with dark text. The system's prominent button would put white on it.
+private struct ProminentStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .fontWeight(.semibold)
+            .foregroundStyle(isEnabled ? Color.ink : Color.secondary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(isEnabled ? Color.brand : Color.raised, in: .capsule)
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .contentShape(.capsule)
+    }
 }
 
 private struct MainToolbar: ViewModifier {
@@ -81,6 +109,7 @@ struct AccountView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Group {
                 Section("chess.com username") {
                     TextField("Username", text: $name)
                         .textInputAutocapitalization(.never)
@@ -110,9 +139,12 @@ struct AccountView: View {
                 Section {
                     Link("Source code and licence", destination: URL(string: "https://github.com/rashad-mb/chess-openings")!)
                 } footer: {
-                    Text("Uses Stockfish 11 (GPL v3), pieces by Colin M.L. Burnett (GPL v2+) and opening names and evaluations from lichess.org.")
+                    Text("Uses Stockfish 11 (GPL v3), pieces by Colin M.L. Burnett (GPL v2+), the font Young Serif (OFL) and opening names and evaluations from lichess.org.")
                 }
+                }
+                .listRowBackground(Color.card)
             }
+            .night()
             .navigationTitle("Account")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

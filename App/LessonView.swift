@@ -36,6 +36,7 @@ struct LessonView: View {
             .padding(.horizontal)
             .padding(.bottom, 8)
         }
+        .night()
         .navigationTitle(lesson.opening)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
@@ -115,6 +116,7 @@ struct ChanceView: View {
         .safeAreaInset(edge: .bottom) {
             PractiseButton(title: "Practise this position") { session = PuzzleSession(model: model, side: chance.side, puzzles: [Puzzle(chance)]) }
         }
+        .night()
         .navigationTitle(model.book.name(of: chance.path)?.family ?? "Opening")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)

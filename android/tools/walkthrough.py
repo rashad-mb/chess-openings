@@ -86,7 +86,8 @@ adb("shell", "input", "text", username)
 adb("shell", "input", "keyevent", "KEYCODE_ENTER")
 
 # The connection of an emulator that has just started isn't always there yet.
-HOME = "^Your openings$"
+# A place on the map.
+HOME = "^[A-Z].*, [0-9]+ games$"
 for _ in range(5):
     wait(f"{HOME}|^Try again$", 600)
     if not any(text == "Try again" for text, _ in nodes()):
@@ -97,7 +98,6 @@ for _ in range(5):
 wait(HOME, 600)
 tap("^Filter$")
 tap("^All games$")
-wait("^[0-9]+ shaky", 900)
 # Checking the other moves must run at low priority, or it heats up the phone.
 for _ in range(30):
     threads = adb("shell", f"ps -T -p $(pidof {APP}) -o TID,NI,CMD").decode()
@@ -126,13 +126,16 @@ for _ in range(180):
     if not any("Checking" in text for text, _ in nodes()):
         break
     time.sleep(10)
+tap(HOME)
+snap("3c-no-lines")
 tap("^Build my lines$")
 for _ in range(120):
     if not any("Extending" in text for text, _ in nodes()):
         break
     time.sleep(5)
+tap("^Back$")
 snap("4-openings")
-tap("^[0-9]+ games$")
+tap(HOME)
 wait("^[0-9]+ of [0-9]+ lines? known$")
 snap("5-opening")
 tap("^Practice$")
@@ -186,7 +189,7 @@ snap("10-tree")
 adb("shell", "am", "force-stop", APP)
 adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
 wait(HOME, 60)
-tap("^[0-9]+ games$")
+tap(HOME)
 tap("^More$")
 tap("^Edit lines$")
 wait("^Your lines$")

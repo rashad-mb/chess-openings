@@ -317,7 +317,7 @@ private fun Result(session: PlayOnSession) = Column(Modifier.fillMaxSize()) {
                     Column(Modifier.width(92.dp), Arrangement.spacedBy(4.dp)) {
                         BoardView(
                             slip.position, session.side,
-                            arrows = listOf(Arrow(slip.move, Palette.loss), Arrow(slip.better, Palette.win)))
+                            arrows = listOf(Arrow(slip.move, Palette.wrong), Arrow(slip.better, Palette.better)))
                         Text(
                             "${slip.position.san(slip.better)}, not ${slip.position.san(slip.move)}",
                             style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

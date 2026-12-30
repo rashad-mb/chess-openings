@@ -363,7 +363,7 @@ private fun ColumnScope.Drill(model: AppModel, session: TrainingSession) {
         BoxWithConstraints(Modifier.weight(1f, fill = false).fillMaxWidth(), Alignment.TopCenter) {
             BoardView(
                 position, session.side, Modifier.size(min(maxWidth - 16.dp, maxHeight)), path.lastOrNull(),
-                arrows = correction?.let { listOf(Arrow(it, Palette.win)) } ?: mistake?.let { listOf(Arrow(it, Palette.loss)) }.orEmpty(),
+                arrows = correction?.let { listOf(Arrow(it, Palette.better)) } ?: mistake?.let { listOf(Arrow(it, Palette.wrong)) }.orEmpty(),
                 routes = remember(plan, showsTheirs) { plan?.let { (if (showsTheirs && it.theirs != null) it.theirs else it.own).arrows(session.side) }.orEmpty() },
                 hint = session.hint,
                 onMove = if (phase == TrainingSession.Phase.Asking || correction != null) session::play else null)

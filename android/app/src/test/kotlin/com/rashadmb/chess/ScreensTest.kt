@@ -21,6 +21,7 @@ import com.rashadmb.chess.core.parseMoves
 import com.rashadmb.chess.core.position
 import com.rashadmb.chess.core.squareName
 import com.rashadmb.chess.ui.PlayOnSession
+import com.rashadmb.chess.ui.Screen
 import com.rashadmb.chess.ui.TrainingSession
 import com.rashadmb.chess.ui.lastMove
 import java.io.File
@@ -150,17 +151,27 @@ class ScreensTest {
     }
 
     private fun openOpening(name: String) {
-        if (app.onAllNodesWithText(name).fetchSemanticsNodes().isEmpty()) {
-            try {
-                scrollTo(name)
-            } catch (e: AssertionError) {
-                scrollTo("All Black openings")
-                tap("All Black openings")
-                scrollTo(name)
-            }
+        val place = hasContentDescription("$name, ", substring = true) and hasClickAction()
+        if (app.onAllNodes(place).fetchSemanticsNodes().isNotEmpty()) {
+            app.onNode(place).performClick()
+        } else {
+            tap("Others")
+            tab("Black")
+            scrollTo(name)
+            tap(name)
         }
-        tap(name)
-        waitFor(hasContentDescription("Back"))
+        waitFor(hasContentDescription("More"))
+        val state = (app.activity.nav.stack.last() as Screen.Opening).state
+        if (state.side != Side.BLACK) tab("Black")
+        app.waitForIdle()
+    }
+
+    /** From an opening back to the map. */
+    private fun backToMap() {
+        while (app.activity.nav.stack.isNotEmpty()) {
+            back()
+            app.waitForIdle()
+        }
     }
 
     /** Plays the lines that were just started to the end, always with the right move. */
@@ -234,11 +245,12 @@ class ScreensTest {
         tap("Load my games")
 
         // Openings: 3... fxe5 in the Damiano Defense gets the king chased around.
-        waitFor(hasText("Your openings"), 120_000)
+        waitFor(hasContentDescription("Italian Game, ", substring = true), 120_000)
         val model = app.activity.model
         waitUntil(240_000) { model.unchecked == 0 && model.unreviewed == 0 }
-        tab("Black")
-        waitFor(hasText("Build my lines"))
+        val map = model.map!!
+        assertEquals(5, map.stops.size)
+        assertTrue(map.stops.zipWithNext().all { (a, b) -> a.games >= b.games })
         snap("2-openings-no-lines")
         val damiano = model.plans(Side.BLACK).first { plan -> plan.fixes.any { it.puzzle.mistake?.uci == "f6e5" } }
         openOpening(damiano.name)
@@ -262,8 +274,12 @@ class ScreensTest {
         tap("Build my lines")
         snap("3-opening-extending")
         waitUntil(180_000) { model.extending == null }
-        back()
+        backToMap()
         snap("2-openings")
+        tap("Others")
+        snap("2-others")
+        tab("Black")
+        back()
 
         // The lines answer 2. Nf3 with the more common Nc6, so the mistake after 2... f6 is a line of its own.
         openOpening(damiano.name)
@@ -289,7 +305,7 @@ class ScreensTest {
         snap("6b-mistake-again")
         practise(Side.BLACK, "6c")
         assertTrue("the mistake is fixed", model.plans(Side.BLACK).flatMap { it.fixes }.none { it.puzzle.mistake?.uci == "f6e5" })
-        back()
+        backToMap()
 
         // Without an answer to 2. Bf4, that is a line of its own.
         val bishop = parseMoves("1. d4 d5 2. Bf4", Game.PLIES)
@@ -313,6 +329,7 @@ class ScreensTest {
         val after = model.lines(Side.BLACK, name)
         assertTrue(after.count { it.status == OpeningLine.Status.KNOWN } > before.count { it.status == OpeningLine.Status.KNOWN })
         assertTrue(after.none { it.status == OpeningLine.Status.SHAKY })
+        app.onNode(hasScrollAction()).performScrollToIndex(0)
         waitUntil(60_000) { app.onAllNodesWithText("Practice").fetchSemanticsNodes().isNotEmpty() }
         snap("3-opening-practised")
 
@@ -332,8 +349,7 @@ class ScreensTest {
         tap("Edit lines")
         waitFor(hasText("Browse and add moves"))
         snap("8-lines")
-        back()
-        back()
+        backToMap()
         snap("2-openings-practised")
 
         tab("Games")

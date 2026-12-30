@@ -39,8 +39,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,21 +50,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.rashadmb.chess.AppModel
 import com.rashadmb.chess.Opening
 import com.rashadmb.chess.core.Fix
 import com.rashadmb.chess.core.LineGroup
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.OpeningLine
+import com.rashadmb.chess.core.OpeningMap
 import com.rashadmb.chess.core.OpeningPlan
 import com.rashadmb.chess.core.Repertoire
 import com.rashadmb.chess.core.Side
@@ -94,36 +102,19 @@ private val shownOrder = listOf(OpeningLine.Status.KNOWN, OpeningLine.Status.SHA
 
 private fun counts(lines: List<OpeningLine>) = shownOrder.map { status -> status to lines.count { it.status == status } }.filter { it.second > 0 }
 
-/** All openings of one color with how well the player knows them, those with the most to gain first. */
+/** The openings of one color that aren't on the map, those with the most to gain first. */
 @Composable
-fun OpeningsView(model: AppModel, nav: Navigator) {
+fun OthersView(model: AppModel, nav: Navigator, shown: List<String>) {
     var side by rememberSaveable { mutableStateOf(Side.WHITE) }
-    var showsAll by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        MainBar(model) { SidePicker(side) { side = it } }
-        val plans = model.plans(side)
-        if (model.gameCount == 0) {
-            NoGames(model)
-            return
-        }
-        if (plans.isEmpty()) {
-            Empty(Icons.AutoMirrored.Outlined.MenuBook, "No games with ${side.label}", "Try a longer period.")
-            return
-        }
+        BackBar(nav::back) { SidePicker(side) { side = it } }
         // A mistake can belong to an opening that no game or line ends in.
-        val shown = plans.filter { it.tally.total > 0 || model.lines(side, it.name).isNotEmpty() }
-        val common = shown.filter { it.fixes.isNotEmpty() || it.tally.total >= model.commonGames(side) }.ifEmpty { shown }.take(6)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            model.syncError?.let { header(it) }
-            if (model.unchecked > 0) header("Checking ${counted(model.unchecked, "more move")}", busy = true)
+        val plans = model.plans(side).filter { it.name !in shown && (it.tally.total > 0 || model.lines(side, it.name).isNotEmpty()) }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             extendingHeader(model, side)
-            item { Text("Your openings", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.headlineSmall) }
-            if (model.repertoire(side).isEmpty) item { BuildCard(model, side) }
-            items(if (showsAll) shown else common, { it.name }) { plan ->
-                OpeningCard(plan, model.lines(side, plan.name)) { nav.open(Screen.Opening(OpeningState(side, plan.name))) }
-            }
-            if (shown.size > common.size) item {
-                TextButton({ showsAll = !showsAll }) { Text(if (showsAll) "Show fewer" else "All ${side.label} openings", color = Palette.brand) }
+            if (plans.isEmpty()) header("No others with ${side.label}")
+            items(plans, { it.name }) { plan ->
+                OpeningRow(model, plan, model.lines(side, plan.name)) { nav.open(Screen.Opening(OpeningState(side, plan.name))) }
             }
         }
     }
@@ -148,20 +139,21 @@ private fun BuildCard(model: AppModel, side: Side) = Column(
 }
 
 @Composable
-private fun OpeningCard(plan: OpeningPlan, lines: List<OpeningLine>, onOpen: () -> Unit) = Column(
-    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Palette.card).clickable(onClick = onOpen).padding(16.dp),
-    Arrangement.spacedBy(10.dp),
+private fun OpeningRow(model: AppModel, plan: OpeningPlan, lines: List<OpeningLine>, onOpen: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Palette.card).clickable(onClick = onOpen).padding(12.dp)
+        .semantics(mergeDescendants = true) {
+            stateDescription = counts(lines).joinToString(", ") { (status, count) -> "$count ${status.label}" }.ifEmpty { "No lines yet" }
+        },
+    Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(plan.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        Text(counted(plan.tally.total, "game"), color = Palette.dim, style = MaterialTheme.typography.bodyMedium)
+    val isLit = plan.tally.total >= OpeningMap.LIT
+    val place = model.places?.of(plan.name)
+    if (place != null) Scene(place, if (isLit) plan.tally.score else 0.0, Modifier.size(56.dp).clip(CircleShape), place.round, !isLit)
+    Column(Modifier.weight(1f), Arrangement.spacedBy(8.dp)) {
+        Text(plan.name, fontFamily = signFont, style = MaterialTheme.typography.titleMedium)
+        if (lines.isNotEmpty()) StatusBar(lines)
     }
-    if (lines.isEmpty()) {
-        Text("No lines yet", color = Palette.dim, style = MaterialTheme.typography.bodyMedium)
-    } else {
-        StatusBar(lines)
-        Text(counts(lines).joinToString(", ") { (status, count) -> "$count ${status.label}" }, color = Palette.dim, style = MaterialTheme.typography.bodyMedium)
-    }
+    Text("${plan.tally.total}", Modifier.clearAndSetSemantics { contentDescription = counted(plan.tally.total, "game") }, color = Palette.dim)
 }
 
 /** How many of the lines are known, shaky, new and missing. Lines without an answer are only an outline. */
@@ -185,7 +177,8 @@ private fun StatusBar(lines: List<OpeningLine>) = Row(
 }
 
 /** An open opening. */
-class OpeningState(val side: Side, val name: String) {
+class OpeningState(side: Side, val name: String) {
+    var side by mutableStateOf(side)
     val list = LazyListState()
 
     /** Groups that were opened or closed, by the moves they begin with. */
@@ -197,28 +190,42 @@ class OpeningState(val side: Side, val name: String) {
 fun OpeningView(model: AppModel, nav: Navigator, state: OpeningState) {
     val side = state.side
     val plan = model.plans(side).firstOrNull { it.name == state.name }
-    Column(Modifier.fillMaxSize()) {
-        BackBar(state.name, nav::back) { if (plan != null) OpeningMenu(nav, plan) }
+    val other = model.plans(side.other).firstOrNull { it.name == state.name }
+        ?.takeIf { it.tally.total > 0 || model.lines(side.other, it.name).isNotEmpty() }
+    val isBelow by remember { derivedStateOf { state.list.firstVisibleItemIndex > 0 || state.list.firstVisibleItemScrollOffset > 420 } }
+    Box(Modifier.fillMaxSize()) {
         // The last line of an opening can be removed, or belong to another when more games come in.
-        if (plan == null) return
+        if (plan != null) Lines(model, nav, state, plan, other)
+        BackBar(nav::back, { if (plan != null) OpeningMenu(nav, plan) }, if (isBelow || plan == null) Palette.night else Color.Transparent) {
+            if (isBelow || plan == null) Text(state.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun Lines(model: AppModel, nav: Navigator, state: OpeningState, plan: OpeningPlan, other: OpeningPlan?) {
+    val side = state.side
+    Column(Modifier.fillMaxSize()) {
         val lines = model.lines(side, state.name)
         val tree = model.tree(side)
         val groups = remember(lines, tree) { LineGroup.of(lines, tree) }
         fun practise(lines: List<OpeningLine>) {
             nav.training = TrainingSession(model, side, lines)
         }
-        LazyColumn(Modifier.weight(1f), state.list, PaddingValues(16.dp, 8.dp)) {
+        LazyColumn(Modifier.weight(1f), state.list) {
+            item { PlaceHeader(model, plan, other) }
+            if (other != null) item { SidePicker(side, Modifier.fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 16.dp), fill = true) { state.side = it } }
             extendingHeader(model, side)
             if (lines.isNotEmpty()) item {
-                Column(Modifier.padding(4.dp, 4.dp, 4.dp, 16.dp), Arrangement.spacedBy(10.dp)) {
-                    Text("${lines.count { it.status == OpeningLine.Status.KNOWN }} of ${counted(lines.size, "line")} known", style = MaterialTheme.typography.titleLarge)
+                Column(Modifier.padding(20.dp, 0.dp, 20.dp, 16.dp), Arrangement.spacedBy(10.dp)) {
+                    Text("${lines.count { it.status == OpeningLine.Status.KNOWN }} of ${counted(lines.size, "line")} known")
                     StatusBar(lines)
                 }
             }
             if (model.repertoire(side).isEmpty) {
-                item { Box(Modifier.padding(bottom = 12.dp)) { BuildCard(model, side) } }
+                item { Box(Modifier.padding(16.dp, 0.dp, 16.dp, 12.dp)) { BuildCard(model, side) } }
             } else if (lines.isEmpty()) {
-                item { Text("No lines here yet. You can add some under Edit lines.", Modifier.padding(4.dp), Palette.dim) }
+                item { Text("No lines here yet. You can add some under Edit lines.", Modifier.padding(20.dp, 4.dp), Palette.dim) }
             }
             groups.forEachIndexed { index, group ->
                 val isOpen = state.toggled[group.path] ?: (index == 0)
@@ -231,10 +238,23 @@ fun OpeningView(model: AppModel, nav: Navigator, state: OpeningState) {
     }
 }
 
+/** The place the opening lives in, with its name on a sign. */
+@Composable
+private fun PlaceHeader(model: AppModel, plan: OpeningPlan, other: OpeningPlan?) = Box(Modifier.fillMaxWidth().height(300.dp)) {
+    val place = model.places?.of(plan.name)
+    val games = plan.tally.total + (other?.tally?.total ?: 0)
+    val score = if (games == 0) 0.0 else (plan.tally.score * plan.tally.total + (other?.let { it.tally.score * it.tally.total } ?: 0.0)) / games
+    if (place != null) Scene(place, if (games >= OpeningMap.LIT) score else 0.0, Modifier.fillMaxSize(), Rect(0f, place.crop[1] - 20, 390f, place.crop[1] + place.crop[3] - 5))
+    Box(Modifier.fillMaxWidth().height(130.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Palette.night.copy(alpha = 0f), Palette.night))))
+    Box(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 20.dp).drawBehind {
+        for (x in listOf(16.dp.toPx(), size.width - 21.dp.toPx())) drawRect(Palette.wood, Offset(x, size.height), Size(5.dp.toPx(), 14.dp.toPx()))
+    }) { Sign(plan.name, size = 18.sp) }
+}
+
 /** Lines that begin alike. A single one needs no header. */
 @Composable
 private fun GroupCard(group: LineGroup, isOpen: Boolean, onToggle: () -> Unit, onPlay: (OpeningLine) -> Unit) = Column(
-    Modifier.padding(bottom = 12.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Palette.card)
+    Modifier.padding(16.dp, 0.dp, 16.dp, 12.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Palette.card)
 ) {
     // Two moves are enough to tell the groups apart.
     val names = group.heads.takeLast(2).map { lastMove(group.path.take(it)) }.filter { it.isNotEmpty() }
@@ -248,10 +268,9 @@ private fun GroupCard(group: LineGroup, isOpen: Boolean, onToggle: () -> Unit, o
         Modifier.clickable(onClickLabel = if (isOpen) "Close" else "Open", onClick = onToggle).heightIn(min = 56.dp).padding(16.dp, 8.dp),
         Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            if (group.games > 0) Text(counted(group.games, "game"), style = MaterialTheme.typography.bodyMedium, color = Palette.dim)
-        }
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        if (group.games > 0) Text(
+            "${group.games}", Modifier.semantics { contentDescription = counted(group.games, "game") }, Palette.dim, style = MaterialTheme.typography.bodyMedium)
         if (!isOpen) for ((status, count) in counts(group.rows.map { it.line })) {
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
                 StatusIcon(status, 16)

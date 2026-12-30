@@ -33,12 +33,16 @@ final class WalkthroughTests: XCTestCase {
 
     /// Waits for the openings, and for their lines. chess.com sometimes turns GitHub's machines away for a while.
     private func waitForOpenings() {
-        let title = app.staticTexts["Your openings"], build = app.buttons["Build my lines"]
+        let title = button(" games"), build = app.buttons["Build my lines"]
         for _ in 0..<30 where !title.exists {
             if app.buttons["Try again"].exists { app.buttons["Try again"].tap() }
             _ = title.waitForExistence(timeout: 20)
         }
         XCTAssertTrue(title.exists, "no openings")
+        title.tap()
+        XCTAssertTrue(app.buttons["More"].firstMatch.waitForExistence(timeout: 10), "the opening did not open")
+        sleep(1)
+        defer { back() }
         guard build.exists else { return }
         // Lines need every move checked.
         for _ in 0..<120 where !build.isEnabled { sleep(10) }

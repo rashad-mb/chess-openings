@@ -78,7 +78,11 @@ final class AppModel {
 
     private(set) var repertoires: [Side: Repertoire]
 
+    /// The openings screen. Nil until the first games are in.
+    private(set) var map: OpeningMap?
+
     let book: OpeningBook
+    let places: Places
     private var habits: [Side: [Habit]] = [:]
     private var results: [Side: [OpeningResult]] = [:]
     /// The best replies to moves that the repertoire has no answer to, by position.
@@ -112,6 +116,8 @@ final class AppModel {
         ]
         let url = Bundle.main.url(forResource: "openings", withExtension: "tsv")
         book = OpeningBook(tsv: url.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
+        let drawings = Bundle.main.url(forResource: "places", withExtension: "txt")
+        places = Places(drawings.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
         refresh()
     }
 
@@ -338,6 +344,7 @@ final class AppModel {
             openingLines[side] = OpeningLine.all(
                 repertoire: repertoire(side), tree: tree(side), gaps: gaps, fixes: fixes, answers: answers, records: puzzleRecords, book: book)
         }
+        map = gameCount == 0 ? nil : OpeningMap(plans: plans, lines: lines, trees: trees, book: book, places: places)
     }
 
     func plan(_ side: Side, _ name: String) -> OpeningPlan? { plans[side]?.first { $0.name == name } }

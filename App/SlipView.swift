@@ -121,7 +121,7 @@ struct SlipPanel: View {
             VStack(spacing: 0) {
                 ForEach(player.slip.lines, id: \.move) { row($0) }
             }
-            .background(Color(.secondarySystemGroupedBackground))
+            .background(Color.card)
             .clipShape(.rect(cornerRadius: 14))
         }
         .padding(.horizontal)
@@ -146,7 +146,7 @@ struct SlipPanel: View {
             }
             .padding(.horizontal, 12)
             .frame(height: 44)
-            .background(isShown ? Color(.tertiarySystemGroupedBackground) : .clear)
+            .background(isShown ? Color.raised : .clear)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

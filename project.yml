@@ -33,6 +33,10 @@ targets:
         buildPhase: resources
       - path: Resources/plans.tsv
         buildPhase: resources
+      - path: Resources/places.txt
+        buildPhase: resources
+      - path: Resources/YoungSerif.ttf
+        buildPhase: resources
     dependencies:
       - target: Engine
     settings:
@@ -48,7 +52,8 @@ targets:
         CFBundleDisplayName: Openings
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: {}
+        UILaunchScreen: { UIColorName: Night }
+        UIAppFonts: [YoungSerif.ttf]
         UIUserInterfaceStyle: Dark
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false

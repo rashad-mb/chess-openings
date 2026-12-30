@@ -5,46 +5,54 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-/** The app is always dark, so every color is picked for a dark background. The same colors as on the iPhone. */
+/** The app is always dark, so every color is picked for a night sky. The same colors as on the iPhone. */
 object Palette {
-    val brand = Color(0xFF61C2A1)
+    /** Lit windows, and everything that can be tapped. Behind [ink]. */
+    val brand = Color(0xFFFFC968)
+    val lightSquare = Color(0xFFE2BD9D)
+    val darkSquare = Color(0xFF96505A)
+    val win = Color(0xFF7ED196)
+    val loss = Color(0xFFFF8272)
+    val shaky = Color(0xFFFFB057)
 
-    /** Behind white text. */
-    val button = Color(0xFF2B7861)
-    val lightSquare = Color(0xFFCCD6CC)
-    val darkSquare = Color(0xFF4F8270)
-    val win = Color(0xFF5CBF7A)
-    val loss = Color(0xFFF06B63)
-    val shaky = Color(0xFFE0A53A)
+    /** Arrows, readable on both square colors. */
+    val better = Color(0xFF2FA866)
+    val wrong = Color(0xFFE0362F)
+    val hint = Color(0xFF7CC5E8)
 
-    /** The arrows of a plan, readable on both square colors. */
-    val plan = Color(0xFF2E9E5B)
-    val threat = Color(0xFFD9483F)
-    val card = Color(0xFF1C1C1E)
-    val raised = Color(0xFF3A3A3D)
-    val dim = Color(0xFF9A9AA0)
-    val faint = Color(0xFF6A6A70)
+    /** Signs, and what is written on them. */
+    val paper = Color(0xFFF6EAD2)
+    val ink = Color(0xFF2A1F26)
+    val wood = Color(0xFF6B4A35)
+
+    val night = Color(0xFF16213A)
+    val bar = Color(0xFF111A30)
+    val card = Color(0xFF223154)
+    val raised = Color(0xFF384A78)
+    val ring = Color(0xFF46547F)
+    val dim = Color(0xFFB3BDDC)
+    val faint = Color(0xFF7683AE)
 }
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(
     colorScheme = darkColorScheme(
         primary = Palette.brand,
-        onPrimary = Color.Black,
+        onPrimary = Palette.ink,
         secondary = Palette.brand,
-        secondaryContainer = Color(0xFF24493D),
+        secondaryContainer = Color(0xFF3A3F55),
         onSecondaryContainer = Palette.brand,
-        background = Color.Black,
+        background = Palette.night,
         onBackground = Color.White,
-        surface = Color.Black,
+        surface = Palette.night,
         onSurface = Color.White,
         onSurfaceVariant = Palette.dim,
         surfaceContainerLow = Palette.card,
         surfaceContainer = Palette.card,
-        surfaceContainerHigh = Color(0xFF2A2A2D),
+        surfaceContainerHigh = Color(0xFF2B3C66),
         surfaceContainerHighest = Palette.raised,
         outline = Palette.faint,
-        outlineVariant = Color(0xFF333336),
+        outlineVariant = Color(0xFF34446F),
         error = Palette.loss,
     ),
     content = content)

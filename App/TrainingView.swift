@@ -300,6 +300,8 @@ struct TrainingView: View {
                     Color.clear.onAppear { dismiss() }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .night()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if count > 1 {
@@ -392,9 +394,9 @@ struct TrainingView: View {
     private var canMove: Bool { session.phase == .asking || isCorrecting }
 
     private var arrows: [Arrow] {
-        if case .correcting(let move) = session.phase { return [Arrow(move: move, color: .win)] }
+        if case .correcting(let move) = session.phase { return [Arrow(move: move, color: .better)] }
         guard session.phase == .asking, let puzzle = session.puzzle, !puzzle.isChance, let mistake = puzzle.mistake else { return [] }
-        return [Arrow(move: mistake, color: .loss)]
+        return [Arrow(move: mistake, color: .wrong)]
     }
 
     private var routes: [RouteArrow] {

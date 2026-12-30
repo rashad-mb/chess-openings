@@ -164,6 +164,8 @@ struct PlayOnView: View {
             Group {
                 if session.phase == .finished { summary } else { game }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .night()
             .navigationTitle("Play on")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -296,7 +298,7 @@ struct PlayOnView: View {
 
     private func slip(_ slip: Slip) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            BoardView(position: slip.position, side: session.side, arrows: [Arrow(move: slip.move, color: .loss), Arrow(move: slip.better, color: .win)])
+            BoardView(position: slip.position, side: session.side, arrows: [Arrow(move: slip.move, color: .wrong), Arrow(move: slip.better, color: .better)])
             Text("\(slip.position.san(slip.better)), not \(slip.name)").font(.caption.weight(.medium)).lineLimit(1)
         }
         .frame(width: 92)

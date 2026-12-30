@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.rashadmb.chess.AppModel
 import com.rashadmb.chess.core.Explanation
 import com.rashadmb.chess.core.GameReview
@@ -59,6 +60,7 @@ import com.rashadmb.chess.core.Puzzle
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.Strictness
 import com.rashadmb.chess.core.position
+import com.rashadmb.chess.core.signName
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -132,7 +134,7 @@ private fun StrictnessSheet(model: AppModel, onClose: () -> Unit) =
 /** Marks a mistake that wasn't the first of its kind. */
 @Composable
 private fun RepeatMark(count: Int) = Row(
-    Modifier.background(Color(0xFF4A2422), CircleShape).padding(9.dp, 3.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically
+    Modifier.background(Color(0xFF5A2B3A), CircleShape).padding(9.dp, 3.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically
 ) {
     val color = Color(0xFFFFB3AD)
     Icon(Icons.Outlined.Replay, null, Modifier.size(14.dp), color)
@@ -148,13 +150,15 @@ private fun ReviewRow(review: GameReview, repeats: Int) = Row(
         EvaluationBar(review.whiteChance, review.side, Modifier.width(7.dp).fillMaxHeight())
         BoardView(
             slip?.position ?: remember(review) { review.end.position }, review.side, Modifier.size(84.dp),
-            arrows = listOfNotNull(slip?.let { Arrow(it.move, Palette.loss) }))
+            arrows = listOfNotNull(slip?.let { Arrow(it.move, Palette.wrong) }))
     }
-    Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-        Text(
-            slip?.position?.san(slip.move) ?: "Clean opening", color = if (slip == null) Palette.win else Palette.loss,
-            style = MaterialTheme.typography.titleMedium)
-        Text(review.opening, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
+        Sign(signName(review.opening), size = 13.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            val color = if (slip == null) Palette.win else Palette.loss
+            Icon(if (slip == null) Icons.Filled.CheckCircle else Icons.Filled.Cancel, null, Modifier.size(18.dp), color)
+            Text(slip?.position?.san(slip.move) ?: "Clean opening", color = color, fontWeight = semibold)
+        }
         val result = when (review.game.outcome) {
             Outcome.WIN -> "Won"
             Outcome.LOSS -> "Lost"
@@ -205,7 +209,7 @@ fun ReviewView(model: AppModel, nav: Navigator, state: ReviewState) {
                 val isAtSlip = slip != null && state.ply == slip.path.size
                 BoardView(
                     remember(path) { path.position }, review.side, Modifier.weight(1f), path.lastOrNull(),
-                    arrows = if (isAtSlip) listOf(Arrow(slip!!.move, Palette.loss), Arrow(slip.verdict.best, Palette.win)) else emptyList())
+                    arrows = if (isAtSlip) listOf(Arrow(slip!!.move, Palette.wrong), Arrow(slip.verdict.best, Palette.better)) else emptyList())
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilledTonalIconButton({ state.ply-- }, enabled = state.ply > 0) { Icon(Icons.Outlined.ChevronLeft, "Back one move") }

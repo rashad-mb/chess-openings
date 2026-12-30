@@ -92,7 +92,7 @@ val Tally.percent get() = "${(score * 100).roundToInt()}%"
 @Composable
 fun ProminentButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) = Button(
     onClick, modifier.heightIn(min = 48.dp), enabled,
-    colors = ButtonDefaults.buttonColors(containerColor = Palette.button, contentColor = Color.White)) { Text(text) }
+    colors = ButtonDefaults.buttonColors(containerColor = Palette.brand, contentColor = Palette.ink)) { Text(text) }
 
 @Composable
 fun PlainButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) =
@@ -122,18 +122,19 @@ fun <T> Segments(options: List<Pair<T, String>>, selected: T, modifier: Modifier
 }
 
 @Composable
-fun SidePicker(side: Side, onSelect: (Side) -> Unit) = Segments(Side.entries.map { it to it.label }, side, onSelect = onSelect)
+fun SidePicker(side: Side, modifier: Modifier = Modifier, fill: Boolean = false, onSelect: (Side) -> Unit) =
+    Segments(Side.entries.map { it to it.label }, side, modifier, fill, onSelect)
 
 // Bars
 
 /** Account on the left; filters and sync on the right. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainBar(model: AppModel, title: @Composable () -> Unit) {
+fun MainBar(model: AppModel, color: Color = Palette.night, title: @Composable () -> Unit) {
     var showsAccount by remember { mutableStateOf(false) }
     CenterAlignedTopAppBar(
         title = title,
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black, scrolledContainerColor = Color.Black),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = color, scrolledContainerColor = color),
         navigationIcon = {
             IconButton({ showsAccount = true }) { Icon(Icons.Outlined.PersonOutline, "Account", tint = Palette.brand) }
         },
@@ -183,7 +184,7 @@ fun CloseBar(onClose: () -> Unit, actions: @Composable RowScope.() -> Unit = {},
     title = title,
     navigationIcon = { IconButton(onClose) { Icon(Icons.Outlined.Close, "Close") } },
     actions = actions,
-    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black))
+    colors = TopAppBarDefaults.topAppBarColors(containerColor = Palette.night))
 
 /** The end of a training or puzzle session. */
 @Composable

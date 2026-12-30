@@ -15,7 +15,7 @@ import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.Strategy
 
 /** The numbered arrows of a plan, for BoardView. */
-fun Strategy.arrows(reader: Side) = ideas.mapIndexed { i, idea -> RouteArrow(idea.route, i + 1, if (side == reader) Palette.plan else Palette.threat) }
+fun Strategy.arrows(reader: Side) = ideas.mapIndexed { i, idea -> RouteArrow(idea.route, i + 1, if (side == reader) Palette.better else Palette.wrong) }
 
 /** Under the board: what the arrows are for. Without [theirs], there is nothing to switch to. */
 @Composable

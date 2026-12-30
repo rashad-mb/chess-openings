@@ -61,7 +61,7 @@ struct CompareView: View {
         } else {
             BoardView(
                 position: position, side: side, lastMove: path.last,
-                arrows: (played.map { [Arrow(move: $0, color: .loss)] } ?? []) + [Arrow(move: better, color: .win)])
+                arrows: (played.map { [Arrow(move: $0, color: .wrong)] } ?? []) + [Arrow(move: better, color: .better)])
         }
     }
 

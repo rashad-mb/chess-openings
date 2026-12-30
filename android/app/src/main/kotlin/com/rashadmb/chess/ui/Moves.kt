@@ -66,7 +66,7 @@ fun MoveStrip(moves: List<Move>, ply: Int, onSelect: ((Int) -> Unit)? = null) {
                     names[i],
                     Modifier
                         .clip(RoundedCornerShape(7.dp))
-                        .background(if (i == ply - 1) Palette.button else Color.Transparent)
+                        .background(if (i == ply - 1) Palette.raised else Color.Transparent)
                         .then(if (onSelect == null) Modifier else Modifier.clickable { onSelect(i + 1) })
                         .padding(7.dp, 4.dp)
                         .semantics { contentDescription = numbered(names[i], i) },

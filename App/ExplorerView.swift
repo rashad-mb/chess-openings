@@ -54,6 +54,7 @@ struct ExplorerView: View {
             controls
             moves(position)
         }
+        .night()
         .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(item: $playOn) { PlayOnView(session: $0) }
         .task(id: position) {

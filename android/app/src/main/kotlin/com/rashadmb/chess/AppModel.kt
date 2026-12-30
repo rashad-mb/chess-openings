@@ -40,7 +40,9 @@ import com.rashadmb.chess.core.Strictness
 import com.rashadmb.chess.core.Verdict
 import com.rashadmb.chess.core.Fix
 import com.rashadmb.chess.core.OpeningLine
+import com.rashadmb.chess.core.OpeningMap
 import com.rashadmb.chess.core.OpeningPlan
+import com.rashadmb.chess.core.Places
 import com.rashadmb.chess.core.answerPuzzles
 import com.rashadmb.chess.core.frequentPositions
 import com.rashadmb.chess.core.habits
@@ -168,6 +170,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         derivedStateOf { answerPuzzles(habits[side].orEmpty(), verdicts, repertoire(side)) }
     }
 
+    /** The drawings of the places. Null until they are loaded. */
+    var places by mutableStateOf<Places?>(null)
+        private set
+    private val drawnMap by derivedStateOf {
+        places?.let { OpeningMap.of(Side.entries.associateWith(::plans), ::lines, trees, book, it) }
+    }
+
+    /** The openings the player is at most often. Null until the drawings are loaded. */
+    val map: OpeningMap? get() = drawnMap
+
     /** Verdict keys of the player's own moves, for each game. */
     private var steps: Map<String, List<String>> = emptyMap()
     private var verdicts by mutableStateOf(emptyMap<String, Verdict>())
@@ -193,6 +205,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 val verdicts = store.load("verdicts", verdictMap)
                 val answers = store.load("answers", moveMap)
                 val records = store.load("puzzle-records", recordMap)
+                val places = Places(app.assets.open("places.txt").bufferedReader().use { it.readText() })
                 val book = OpeningBook(app.assets.open("openings.tsv").bufferedReader().use { it.readText() })
             }
         }
@@ -201,6 +214,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         answers = saved.answers ?: answers
         puzzleRecords = saved.records ?: puzzleRecords
         book = saved.book
+        places = saved.places
         refresh()
     }
 

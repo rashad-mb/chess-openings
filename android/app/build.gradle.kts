@@ -75,7 +75,7 @@ abstract class CopyShared : DefaultTask() {
 }
 
 val copyAssets = tasks.register<CopyShared>("copyAssets") {
-    files.from(File(shared, "Resources/openings.tsv"), File(shared, "Resources/plans.tsv"))
+    files.from(File(shared, "Resources/openings.tsv"), File(shared, "Resources/plans.tsv"), File(shared, "Resources/places.txt"))
     files.from(fileTree(File(shared, "App/Assets.xcassets")) { include("*.imageset/*.png") })
 }
 

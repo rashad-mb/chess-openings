@@ -11,7 +11,7 @@ struct GamesView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if model.gameCount == 0 { NoGamesView() } else { list }
+                if model.gameCount == 0 { NoGamesView().night() } else { list }
             }
             .navigationTitle("Games")
             .navigationBarTitleDisplayMode(.inline)
@@ -24,11 +24,12 @@ struct GamesView: View {
         let shown = model.reviews.filter { filter == .all || ($0.slip == nil) == (filter == .clean) }
         return List {
             if let error = model.syncError {
-                Label(error, systemImage: "wifi.exclamationmark").foregroundStyle(.secondary)
+                Label(error, systemImage: "wifi.exclamationmark").foregroundStyle(.secondary).listRowBackground(Color.card)
             }
             Section {
                 ForEach(shown) { review in
                     NavigationLink(value: review) { ReviewRow(review: review, repeats: model.repeats(review)) }
+                        .listRowBackground(Color.card)
                 }
             } header: {
                 if model.unreviewed > 0 {
@@ -36,11 +37,10 @@ struct GamesView: View {
                         ProgressView()
                         Text("Checking \(counted(model.unreviewed, "more game"))")
                     }
-                } else {
-                    Text("Your latest games")
                 }
             }
         }
+        .night()
         .safeAreaBar(edge: .top) {
             HStack(spacing: 10) {
                 Picker("Show", selection: $filter) {
@@ -91,6 +91,7 @@ private struct StrictnessView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(24)
         .presentationDetents([.height(270)])
+        .presentationBackground(Color.card)
         .presentationDragIndicator(.visible)
     }
 }
@@ -103,10 +104,10 @@ private struct RepeatMark: View {
         Label("Played \(count) times", systemImage: "arrow.counterclockwise")
             .labelStyle(.titleAndIcon)
             .font(.caption.weight(.medium))
-            .foregroundStyle(Color(red: 1, green: 0.70, blue: 0.68))
+            .foregroundStyle(Color(rgba: 0xFFB3_ADFF))
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
-            .background(Color(red: 0.29, green: 0.14, blue: 0.13), in: .capsule)
+            .background(Color(rgba: 0x5A2B_3AFF), in: .capsule)
     }
 }
 
@@ -118,16 +119,16 @@ private struct ReviewRow: View {
         HStack(spacing: 14) {
             BoardView(
                 position: review.slip?.position ?? review.end.position, side: review.side,
-                arrows: review.slip.map { [Arrow(move: $0.move, color: .loss)] } ?? [])
+                arrows: review.slip.map { [Arrow(move: $0.move, color: .wrong)] } ?? [])
                 .frame(width: 84)
                 .evaluated(review.whiteChance, side: review.side, width: 7)
-            VStack(alignment: .leading, spacing: 4) {
-                if let slip = review.slip {
-                    Text(slip.position.san(slip.move)).font(.headline).foregroundStyle(Color.loss)
-                } else {
-                    Text("Clean opening").font(.headline).foregroundStyle(Color.win)
+            VStack(alignment: .leading, spacing: 7) {
+                SignView(signName(review.opening), size: 13)
+                HStack(spacing: 6) {
+                    Image(systemName: review.slip == nil ? "checkmark.circle.fill" : "xmark.circle.fill")
+                    Text(review.slip.map { $0.position.san($0.move) } ?? "Clean opening").fontWeight(.semibold)
                 }
-                Text(review.opening).font(.subheadline).lineLimit(1)
+                .foregroundStyle(review.slip == nil ? Color.win : Color.loss)
                 Text("\(result) against \(review.opponent)").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 if repeats > 1 { RepeatMark(count: repeats) }
             }
@@ -177,6 +178,7 @@ struct ReviewView: View {
                 }
             }
         }
+        .night()
         .navigationTitle(review.opening)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
@@ -197,7 +199,7 @@ struct ReviewView: View {
 
     private var arrows: [Arrow] {
         guard let slip = review.slip, ply == slip.path.count else { return [] }
-        return [Arrow(move: slip.move, color: .loss), Arrow(move: slip.verdict.best, color: .win)]
+        return [Arrow(move: slip.move, color: .wrong), Arrow(move: slip.verdict.best, color: .better)]
     }
 
     private func controls(_ path: [Move]) -> some View {

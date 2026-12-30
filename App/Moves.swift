@@ -26,7 +26,7 @@ struct MoveStrip: View {
                                 .foregroundStyle(i < ply ? Color.primary : Color.secondary)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 4)
-                                .background(i == ply - 1 ? Color.button : .clear, in: .rect(cornerRadius: 7))
+                                .background(i == ply - 1 ? Color.raised : .clear, in: .rect(cornerRadius: 7))
                         }
                         .buttonStyle(.plain)
                         .allowsHitTesting(onSelect != nil)

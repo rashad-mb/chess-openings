@@ -611,3 +611,68 @@ final class StrategyTests: XCTestCase {
         check("e4e5 b4d2", false, nil) // taken
     }
 }
+
+final class PlacesTests: XCTestCase {
+    private func resource(_ name: String) throws -> String {
+        try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../Resources/\(name)"), encoding: .utf8)
+    }
+
+    func testEveryOpeningHasAPlace() throws {
+        let places = Places(try resource("places.txt"))
+        let drawn = ["Sicilian Defense", "Queen's Gambit Declined", "Petrov's Defense", "King's Indian Attack", "Réti Opening"]
+        XCTAssertTrue(drawn.allSatisfy(places.isDrawn))
+        XCTAssertEqual(Set(drawn.compactMap(places.of).map(ObjectIdentifier.init)).count, drawn.count, "each has its own")
+        XCTAssertFalse(places.isDrawn("Modern Defense"))
+        for name in ["Modern Defense", "Owen Defense", "Other"] {
+            let place = try XCTUnwrap(places.of(name))
+            XCTAssertGreaterThan(place.windows, 10)
+            XCTAssertTrue(place === places.of(name))
+        }
+    }
+
+    func testMovesAlongItsKeyFrames() {
+        func frame(_ time: Double, _ x: Double) -> PlaceDrawing.Frame { .init(time: time, x: x, y: 0, degrees: 0, scaleX: 1, scaleY: 1, skew: 0, opacity: 1) }
+        func x(_ seconds: Double, alternates: Bool) -> Double {
+            PlaceDrawing.Group(
+                matrix: [], pivot: (0, 0), duration: 2, delay: 0, alternates: alternates, isLinear: true,
+                frames: [frame(0, 0), frame(0.5, 10), frame(1, 40)], items: [], clip: nil).frame(at: seconds).x
+        }
+        XCTAssertEqual(x(0.5, alternates: false), 5, accuracy: 0.001)
+        XCTAssertEqual(x(1.5, alternates: false), 25, accuracy: 0.001)
+        XCTAssertEqual(x(2.5, alternates: false), 5, accuracy: 0.001)
+        XCTAssertEqual(x(2.5, alternates: true), 25, accuracy: 0.001, "on the way back")
+    }
+
+    func testMapShowsWhatIsPlayedMost() throws {
+        func games(_ count: Int, _ side: Side, _ moves: String, _ outcome: Outcome = .win) -> [Game] {
+            (0..<count).map {
+                Game(
+                    url: "\(moves)\(side)\($0)", date: Date(timeIntervalSince1970: Double($0)), timeClass: "blitz", side: side, outcome: outcome,
+                    opponent: "x", moves: parseMoves(pgn: moves, limit: Game.plies))
+            }
+        }
+        let all = games(30, .white, "1. Nf3 d5 2. g3 Nf6 3. Bg2 e6") + games(12, .black, "1. e4 d5 2. exd5 Qxd5", .loss)
+            + games(4, .white, "1. e4 d5 2. exd5 Qxd5") + games(1, .black, "1. b4 e5")
+        let book = OpeningBook(tsv: try resource("openings.tsv"))
+        var trees: [Side: GameTree] = [:], plans: [Side: [OpeningPlan]] = [:]
+        for side in Side.allCases {
+            let tree = GameTree(side: side, games: all)
+            trees[side] = tree
+            plans[side] = OpeningPlan.all(side: side, results: tree.openingResults(book: book), fixes: [], lines: [:])
+        }
+        let map = OpeningMap(plans: plans, lines: { _, _ in [] }, trees: trees, book: book, places: Places(try resource("places.txt")))
+        XCTAssertEqual(map.stops.map(\.name), ["King's Indian Attack", "Scandinavian Defense"])
+        XCTAssertEqual(map.others, 1, "one game isn't a place yet")
+        XCTAssertEqual(map.stops[1].games, 16)
+        XCTAssertEqual(map.stops[1].side, .black)
+        XCTAssertEqual(map.stops[1].score, 0.25, accuracy: 0.001)
+        XCTAssertEqual(map.nearby?.name, "Réti Opening")
+        XCTAssertEqual(map.nearby?.path, parseMoves(pgn: "1. Nf3 d5 2. c4", limit: Game.plies))
+    }
+
+    func testSignsAreShort() {
+        XCTAssertEqual(signName("Sicilian Defense"), "Sicilian")
+        XCTAssertEqual(signName("King's Indian Attack"), "King's Indian Attack")
+        XCTAssertEqual(signName("Bishop's Opening"), "Bishop's Opening")
+    }
+}

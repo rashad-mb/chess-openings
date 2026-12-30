@@ -208,6 +208,8 @@ struct PuzzleView: View {
             Group {
                 if let puzzle = session.puzzle { page(puzzle) } else { summary }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .night()
             .navigationTitle(session.right + session.wrong == 0 ? "Puzzles" : "\(session.right) of \(session.right + session.wrong) right")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -234,7 +236,7 @@ struct PuzzleView: View {
             .padding(.horizontal)
             BoardView(
                 position: player?.position ?? session.position, side: puzzle.side, lastMove: player?.lastMove ?? session.path.last,
-                arrows: wrong.map { [Arrow(move: $0, color: .loss)] } ?? [], hint: session.hint?.from,
+                arrows: wrong.map { [Arrow(move: $0, color: .wrong)] } ?? [], hint: session.hint?.from,
                 onMove: session.phase == .asking ? { session.play($0) } : nil)
                 .filling(score: player?.score ?? session.score, side: puzzle.side)
             if let player {

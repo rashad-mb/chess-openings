@@ -2,6 +2,19 @@
 
 The section of a version becomes the notes of its release on GitHub.
 
+## 1.3.0
+
+**Openings: a map instead of a list**
+- The openings you play most are places along a path. The Sicilian has its volcano and the Dutch its windmill. Openings that aren't named after a place live in an old story or in a village.
+- The gold ring shows how much of your lines you know. The lit windows show how well your games go. A place stays dark until you have played it 10 times.
+- One dark place is new for you: an opening one move away from what you already play.
+- "Others" leads to all the rest.
+- Tap a place for its lines and Practice. Both work as before, and so do the plans. What you have learned stays as it is.
+
+**A new look**
+- Games, Puzzles and Tree have the colors of the map, and so do the boards.
+- Puzzles fits on one screen, without scrolling.
+
 ## 1.2.2
 
 **Openings: your lines, and what you know of them**

@@ -159,8 +159,8 @@ fun BoardView(
             val at = corner(s, side) * square
             fun fill(color: Color) = drawRect(color, at, Size(square + 0.5f, square + 0.5f))
             fill(if (((s and 7) + (s shr 3)) % 2 == 0) Palette.darkSquare else Palette.lightSquare)
-            if (s == lastMove?.from || s == lastMove?.to || s == selected) fill(Color(0x66FFD60A))
-            if (s == hint) fill(Palette.brand.copy(alpha = 0.6f))
+            if (s == lastMove?.from || s == lastMove?.to || s == selected) fill(Color(0x73FFC94A))
+            if (s == hint) fill(Palette.hint.copy(alpha = 0.75f))
         }
         for (item in pieces) {
             if (dragged != null && item.square == selected) continue

@@ -7,6 +7,7 @@ import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -521,5 +522,56 @@ class CoreTest {
         assertEquals("another way there counts too", Idea.Progress(true, null), after("d2f1", "a7a5", "f1e3", "a5a4", "e3g4"))
         assertEquals("elsewhere", Idea.Progress(false, null), after("d2b3"))
         assertEquals("taken", Idea.Progress(false, null), after("e4e5", "b4d2"))
+    }
+}
+
+class PlacesTest {
+    private fun resource(name: String) = File(System.getProperty("resources"), name).readText()
+    private val places by lazy { Places(resource("places.txt")) }
+    private val book by lazy { OpeningBook(resource("openings.tsv")) }
+
+    @Test fun everyOpeningHasAPlace() {
+        val drawn = listOf("Sicilian Defense", "Queen's Gambit Declined", "Petrov's Defense", "King's Indian Attack", "Réti Opening")
+        assertTrue(drawn.all(places::isDrawn))
+        assertEquals("each has its own", drawn.size, drawn.map(places::of).toSet().size)
+        assertFalse(places.isDrawn("Modern Defense"))
+        for (name in listOf("Modern Defense", "Owen Defense", "Other")) {
+            assertTrue(places.of(name).windows > 10)
+            assertSame(places.of(name), places.of(name))
+        }
+    }
+
+    @Test fun movesAlongItsKeyFrames() {
+        fun frame(time: Float, x: Float) = PlaceDrawing.Frame(time, x, 0f, 0f, 1f, 1f, 0f, 1f)
+        fun group(alternates: Boolean) =
+            PlaceDrawing.Item.Group(emptyList(), 0f, 0f, 2f, 0f, alternates, true, listOf(frame(0f, 0f), frame(0.5f, 10f), frame(1f, 40f)), emptyList(), null)
+        assertEquals(5f, group(false).frame(0.5f).x, 0.001f)
+        assertEquals(25f, group(false).frame(1.5f).x, 0.001f)
+        assertEquals(5f, group(false).frame(2.5f).x, 0.001f)
+        assertEquals("on the way back", 25f, group(true).frame(2.5f).x, 0.001f)
+    }
+
+    @Test fun mapShowsWhatIsPlayedMost() {
+        fun games(count: Int, side: Side, moves: String, outcome: Outcome = Outcome.WIN) =
+            List(count) { Game("$moves$side$it", it.toLong(), "blitz", side, outcome, "x", parseMoves(moves, Game.PLIES)) }
+        val all = games(30, Side.WHITE, "1. Nf3 d5 2. g3 Nf6 3. Bg2 e6") + games(12, Side.BLACK, "1. e4 d5 2. exd5 Qxd5", Outcome.LOSS) +
+            games(4, Side.WHITE, "1. e4 d5 2. exd5 Qxd5") + games(1, Side.BLACK, "1. b4 e5")
+        val trees = Side.entries.associateWith { GameTree(it, all) }
+        val plans = Side.entries.associateWith { OpeningPlan.all(it, trees.getValue(it).openingResults(book), emptyList(), emptyMap()) }
+        val map = OpeningMap.of(plans, { _, _ -> emptyList() }, trees, book, places)
+        assertEquals(listOf("King's Indian Attack", "Scandinavian Defense"), map.stops.map { it.name })
+        assertEquals("one game isn't a place yet", 1, map.others)
+        val scandinavian = map.stops[1]
+        assertEquals(16, scandinavian.games)
+        assertEquals(Side.BLACK, scandinavian.side)
+        assertEquals(0.25, scandinavian.score, 0.001)
+        assertEquals("Réti Opening", map.nearby?.name)
+        assertEquals(parseMoves("1. Nf3 d5 2. c4", Game.PLIES), map.nearby?.path)
+    }
+
+    @Test fun signsAreShort() {
+        assertEquals("Sicilian", signName("Sicilian Defense"))
+        assertEquals("King's Indian Attack", signName("King's Indian Attack"))
+        assertEquals("Bishop's Opening", signName("Bishop's Opening"))
     }
 }

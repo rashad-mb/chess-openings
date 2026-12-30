@@ -36,4 +36,4 @@ Evaluations come from the [Lichess cloud](https://lichess.org/api#tag/Analysis/o
 
 ## Licence
 
-GPL v3, because the app contains [Stockfish 11](https://github.com/official-stockfish/Stockfish). Pieces by Colin M.L. Burnett (GPL v2+). Opening names from [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) (CC0). Plans in `Resources/plans.tsv` are counted from public chess.com games between players rated 2300 or more, by `tools/make_plans.py`.
+GPL v3, because the app contains [Stockfish 11](https://github.com/official-stockfish/Stockfish). Pieces by Colin M.L. Burnett (GPL v2+). Opening names from [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) (CC0). Plans in `Resources/plans.tsv` are counted from public chess.com games between players rated 2300 or more, by `tools/make_plans.py`. The font is [Young Serif](https://github.com/noirblancrouge/YoungSerif) (OFL). The places in `Resources/places.txt` are drawn in `tools/places` and written by its `export.js`.

@@ -1,6 +1,9 @@
 package com.rashadmb.chess.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -45,11 +49,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.center
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.rashadmb.chess.AppModel
 import com.rashadmb.chess.R
@@ -73,6 +87,9 @@ sealed class Screen {
     class LessonDetail(val state: LessonState) : Screen()
     class Opening(val state: OpeningState) : Screen()
     class Lines(val side: Side, val name: String) : Screen()
+
+    /** The openings that aren't on the map, which has those in [shown]. */
+    class Others(val shown: List<String>) : Screen()
     class Review(val state: ReviewState) : Screen()
     class Chance(val chance: MissedChance) : Screen()
 }
@@ -113,17 +130,37 @@ class Navigator {
         stack.add(screen)
     }
 
+    /** Where on the map the open place grew from, and shrinks back to. Null when it was opened in another way. */
+    var origin by mutableStateOf<Rect?>(null)
+        private set
+    var isLeaving by mutableStateOf(false)
+        private set
+
+    fun visit(opening: OpeningState, from: Rect) {
+        isLeaving = false
+        origin = from.takeIf { !it.isEmpty }
+        stack.add(Screen.Opening(opening))
+    }
+
     fun back() {
+        if (origin != null && stack.size == 1) isLeaving = true else stack.removeLastOrNull()
+    }
+
+    /** The open place has shrunk back into the map. */
+    fun arrive() {
+        isLeaving = false
+        origin = null
         stack.removeLastOrNull()
     }
 
     fun select(tab: Tab) {
         if (tab == this.tab) stack.clear() else this.tab = tab
+        if (stack.isEmpty()) origin = null
     }
 }
 
 @Composable
-fun App(model: AppModel, nav: Navigator) = Surface(Modifier.fillMaxSize(), color = Color.Black) {
+fun App(model: AppModel, nav: Navigator) = Surface(Modifier.fillMaxSize(), color = Palette.night) {
     if (model.username.isEmpty()) {
         SignIn(model)
         return@Surface
@@ -151,37 +188,59 @@ fun App(model: AppModel, nav: Navigator) = Surface(Modifier.fillMaxSize(), color
     BackHandler(screen != null, nav::back)
     BackHandler(screen == null && nav.tab != Tab.OPENINGS) { nav.tab = Tab.OPENINGS }
     Scaffold(
-        containerColor = Color.Black,
+        containerColor = Palette.night,
         bottomBar = {
             // The other screens have their own button there.
-            if (screen == null || screen is Screen.Explorer) NavigationBar(containerColor = Palette.card) {
+            if (screen == null || screen is Screen.Explorer) NavigationBar(containerColor = Palette.bar) {
                 for (tab in Tab.entries) {
                     NavigationBarItem(tab == nav.tab, { nav.select(tab) }, { Icon(tab.icon, null) }, label = { Text(tab.label) })
                 }
             }
         },
     ) { padding ->
-        Box(Modifier.padding(bottom = padding.calculateBottomPadding())) {
+        val opened = remember(nav.origin) { Animatable(if (nav.origin == null) 1f else 0f) }
+        LaunchedEffect(nav.origin, nav.isLeaving) {
+            if (nav.origin == null) return@LaunchedEffect
+            opened.animateTo(if (nav.isLeaving) 0f else 1f, tween(if (nav.isLeaving) 340 else 460, easing = FastOutSlowInEasing))
+            if (nav.isLeaving) nav.arrive()
+        }
+        CompositionLocalProvider(LocalClock provides rememberClock()) { Box(Modifier.padding(bottom = padding.calculateBottomPadding())) {
+            val origin = nav.origin
+            // The place grows out of its picture on the map, which stays behind it until then.
+            val isGrowing = origin != null && screen is Screen.Opening && opened.value < 1f
+            if (screen == null || isGrowing) states.SaveableStateProvider(nav.tab.name) {
+                when (nav.tab) {
+                    Tab.OPENINGS -> MapView(model, nav)
+                    Tab.GAMES -> GamesView(model, nav)
+                    Tab.PUZZLES -> PuzzlesView(model, nav)
+                    Tab.TREE -> TreeView(model, nav)
+                }
+            }
             when (screen) {
                 is Screen.Explorer -> Column {
                     BackBar(screen.state.side.label, nav::back)
                     Explorer(model, nav, screen.state)
                 }
                 is Screen.LessonDetail -> LessonView(model, nav, screen.state)
-                is Screen.Opening -> OpeningView(model, nav, screen.state)
+                is Screen.Opening -> Surface(
+                    Modifier.fillMaxSize().then(if (isGrowing) Modifier.clip(Growing(origin!!, opened.value)) else Modifier), color = Palette.night,
+                ) { OpeningView(model, nav, screen.state) }
+                is Screen.Others -> OthersView(model, nav, screen.shown)
                 is Screen.Lines -> LinesView(model, nav, screen.side, screen.name)
                 is Screen.Review -> ReviewView(model, nav, screen.state)
                 is Screen.Chance -> ChanceView(model, nav, screen.chance)
-                null -> states.SaveableStateProvider(nav.tab.name) {
-                    when (nav.tab) {
-                        Tab.OPENINGS -> OpeningsView(model, nav)
-                        Tab.GAMES -> GamesView(model, nav)
-                        Tab.PUZZLES -> PuzzlesView(model, nav)
-                        Tab.TREE -> TreeView(model, nav)
-                    }
-                }
+                null -> {}
             }
-        }
+        } }
+    }
+}
+
+/** A circle around a picture that grows until it holds the whole screen. */
+private class Growing(private val from: Rect, private val part: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val center = lerp(from.center, size.center, part)
+        val radius = from.width / 2 + (size.toRect().bottomRight.getDistance() / 2 * 1.05f - from.width / 2) * part
+        return Outline.Generic(Path().apply { addOval(Rect(center, radius)) })
     }
 }
 
@@ -192,17 +251,18 @@ fun BackBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.() 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BackBar(onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, title: @Composable () -> Unit) = CenterAlignedTopAppBar(
+fun BackBar(onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, color: Color = Palette.night, title: @Composable () -> Unit) = CenterAlignedTopAppBar(
     title = title,
     navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
     actions = actions,
-    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black))
+    colors = TopAppBarDefaults.topAppBarColors(containerColor = color))
 
 @Composable
 private fun SignIn(model: AppModel) {
     var name by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
+    Land(Modifier.fillMaxSize())
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(28.dp),
         Arrangement.spacedBy(20.dp, Alignment.CenterVertically),

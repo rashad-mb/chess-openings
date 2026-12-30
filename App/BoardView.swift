@@ -90,8 +90,8 @@ struct BoardView: View {
         return ForEach(0..<64, id: \.self) { s in
             ZStack {
                 (s & 7 + s >> 3).isMultiple(of: 2) ? Color.darkSquare : Color.lightSquare
-                if s == lastMove?.from || s == lastMove?.to || s == selected { Color.yellow.opacity(0.4) }
-                if s == hint { Color.brand.opacity(0.6) }
+                if s == lastMove?.from || s == lastMove?.to || s == selected { Color(rgba: 0xFFC9_4AFF).opacity(0.45) }
+                if s == hint { Color.hint.opacity(0.75) }
                 if targets.contains(s) {
                     if position.board[s].isEmpty {
                         Circle().fill(.black.opacity(0.2)).padding(size * 0.34)

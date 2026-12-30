@@ -11,21 +11,16 @@ struct PuzzlesView: View {
         let answers = model.puzzles[side] ?? []
         let starts = model.frequentStarts(side)
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    section(
-                        "Answer the move",
-                        answers.isEmpty ? "Ready when your moves are checked" : "Find your reply to a move you often meet, and the \(Puzzle.moves - 1) good moves after it.",
-                        answers.first?.path
-                    ) { puzzles = PuzzleSession(model: model, side: side) }
-                    section(
-                        "Play on",
-                        starts.isEmpty ? "Needs a few more games" : "Start from positions you often get, and find \(PlayOn.moves) good moves.",
-                        starts.max { ($0.value.count, $1.key) < ($1.value.count, $0.key) }?.value.first
-                    ) { playOn = PlayOnSession(model: model, side: side, starts: starts, isFrequent: true) }
+            VStack(spacing: 16) {
+                card("Answer the move", answers.first?.path, waiting: "Ready when your moves are checked") {
+                    puzzles = PuzzleSession(model: model, side: side)
                 }
-                .padding()
+                card(
+                    "Play on", starts.max { ($0.value.count, $1.key) < ($1.value.count, $0.key) }?.value.first, waiting: "Needs a few more games"
+                ) { playOn = PlayOnSession(model: model, side: side, starts: starts, isFrequent: true) }
             }
+            .padding()
+            .night()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .principal) { SidePicker(side: $side) } }
             .fullScreenCover(item: $puzzles) { PuzzleView(session: $0) }
@@ -33,20 +28,27 @@ struct PuzzlesView: View {
         }
     }
 
-    private func section(_ title: String, _ text: String, _ path: [Move]?, start: @escaping () -> Void) -> some View {
-        VStack(spacing: 16) {
-            HStack(spacing: 16) {
-                if let path { BoardView(position: path.position, side: side, lastMove: path.last).frame(width: 116) }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(title).font(.title3.bold())
-                    Text(text).foregroundStyle(.secondary)
+    /// A kind of practice, in the place that its first position belongs to.
+    private func card(_ title: String, _ path: [Move]?, waiting: String, start: @escaping () -> Void) -> some View {
+        ZStack {
+            if let place = model.places.of(path.flatMap { model.book.name(of: $0)?.family } ?? "") {
+                SceneView(drawing: place, lights: 0.6, isDark: path == nil)
+            }
+            LinearGradient(colors: [.night.opacity(0.55), .night.opacity(0.1)], startPoint: .leading, endPoint: .trailing)
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading) {
+                    SignView(title, size: 18)
+                    Spacer()
+                    if path == nil { Text(waiting) } else { Button("Start", action: start).prominent() }
                 }
                 Spacer(minLength: 0)
+                if let path { BoardView(position: path.position, side: side, lastMove: path.last).frame(maxWidth: 176).allowsHitTesting(false) }
             }
-            Button(action: start) { Text("Start").frame(maxWidth: .infinity).padding(.vertical, 6) }
-                .prominent()
-                .disabled(path == nil)
+            .padding(16)
         }
-        .card()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipShape(.rect(cornerRadius: 24))
+        .contentShape(.rect(cornerRadius: 24))
+        .onTapGesture { if path != nil { start() } }
     }
 }

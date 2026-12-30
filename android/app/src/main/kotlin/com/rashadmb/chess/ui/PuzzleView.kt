@@ -235,7 +235,7 @@ fun PuzzleView(model: AppModel, session: PuzzleSession, onClose: () -> Unit) {
             EvaluatedBoard(
                 player?.score ?: session.score, player?.position ?: remember(path) { path.position }, puzzle.side,
                 player?.lastMove ?: path.lastOrNull(),
-                arrows = if (player == null && wrong != null) listOf(Arrow(wrong, Palette.loss)) else emptyList(), hint = session.hint?.from?.takeIf { player == null },
+                arrows = if (player == null && wrong != null) listOf(Arrow(wrong, Palette.wrong)) else emptyList(), hint = session.hint?.from?.takeIf { player == null },
                 onMove = if (phase == PuzzleSession.Phase.Asking) session::play else null)
             if (player != null) {
                 SlipPanel(player, "${player.slip.position.san(player.slip.move)} isn't it", Palette.loss, note(model, session, puzzle, player.slip))

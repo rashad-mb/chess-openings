@@ -95,7 +95,7 @@ fun CompareView(model: AppModel, position: Position, path: List<Move>, played: M
         } else {
             BoardView(
                 position, side, lastMove = path.lastOrNull(),
-                arrows = listOfNotNull(played?.let { Arrow(it, Palette.loss) }, Arrow(better, Palette.win)))
+                arrows = listOfNotNull(played?.let { Arrow(it, Palette.wrong) }, Arrow(better, Palette.better)))
         }
         if (page != ComparePage.OVERVIEW) {
             if (shown == null) {

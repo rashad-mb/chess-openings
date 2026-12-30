@@ -3,7 +3,7 @@ import SwiftUI
 extension Strategy {
     /// The numbered arrows of the plan, for BoardView.
     func arrows(for reader: Side) -> [RouteArrow] {
-        ideas.enumerated().map { RouteArrow(route: $1.route, number: $0 + 1, color: side == reader ? .plan : .threat) }
+        ideas.enumerated().map { RouteArrow(route: $1.route, number: $0 + 1, color: side == reader ? .better : .wrong) }
     }
 }
 

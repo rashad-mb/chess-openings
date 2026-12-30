@@ -52,7 +52,7 @@ struct SignInView: View {
                 .focused($focused)
                 .onSubmit { model.signIn(name) }
                 .padding()
-                .background(.quaternary.opacity(0.6), in: .capsule)
+                .background(Color.card, in: .capsule)
             Button { model.signIn(name) } label: { Text("Load my games").frame(maxWidth: .infinity).padding(.vertical, 6) }
                 .prominent()
                 .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -60,6 +60,7 @@ struct SignInView: View {
             Spacer()
         }
         .padding(28)
+        .background { LandView() }
         .onAppear { focused = true }
     }
 }
