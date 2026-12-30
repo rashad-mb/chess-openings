@@ -6,12 +6,6 @@ workflows:
     name: IPA
     instance_type: mac_mini_m2
     max_build_duration: 15
-    # Only while GitHub's machines don't start: checks this branch without them. Nothing is published.
-    triggering:
-      events: [push]
-      branch_patterns:
-        - pattern: claude/project-thread-d6169d
-      cancel_previous_builds: true
     environment: &environment
       xcode: "26.4"
     scripts:
