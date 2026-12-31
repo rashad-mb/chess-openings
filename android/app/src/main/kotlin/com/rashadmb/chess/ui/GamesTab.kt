@@ -130,7 +130,7 @@ private fun GameRow(review: GameReview, repeats: Int, onClick: () -> Unit) {
                     slip?.let { position.pretty(it.move) } ?: "Clean opening", fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                     color = if (slip == null) theme.good else theme.bad)
                 if (repeats > 1) Text(
-                    "Played ${times(repeats)}", Modifier.background(theme.mark, RoundedCornerShape(10.dp)).padding(9.dp, 2.dp),
+                    "Same mistake $repeats×", Modifier.background(theme.mark, RoundedCornerShape(10.dp)).padding(9.dp, 2.dp),
                     fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = theme.bad, maxLines = 1)
             }
             Text(review.opening, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -144,13 +144,16 @@ private fun GameRow(review: GameReview, repeats: Int, onClick: () -> Unit) {
     }
 }
 
-/** "6 times" */
-private fun times(n: Int) = if (n == 2) "twice" else "$n times"
-
 /** "30 December", with the year when it's another one. */
-private fun day(seconds: Long): String {
+fun day(seconds: Long): String {
     val date = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault()).toLocalDate()
     return DateTimeFormatter.ofPattern(if (date.year == LocalDate.now().year) "d MMMM" else "d MMMM yyyy", Locale.ENGLISH).format(date)
+}
+
+/** "Today, 20:13", or the day. */
+fun moment(seconds: Long): String {
+    val time = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault())
+    return if (time.toLocalDate() == LocalDate.now()) "Today, ${DateTimeFormatter.ofPattern("HH:mm").format(time)}" else day(seconds)
 }
 
 /** Sets what counts as a mistake. The list behind it follows at once. */
@@ -160,10 +163,7 @@ private fun StrictnessSheet(model: AppModel, onClose: () -> Unit) =
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.theme.panel) {
         val strictness = model.strictness
         Column(Modifier.padding(24.dp, 0.dp, 24.dp, 24.dp), Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Text("Strictness", style = MaterialTheme.typography.titleLarge)
-                Text(strictness.label, style = MaterialTheme.typography.titleMedium, color = Palette.theme.accent)
-            }
+            Text("Strictness", style = MaterialTheme.typography.titleLarge)
             Slider(
                 strictness.ordinal.toFloat(),
                 {
@@ -176,6 +176,10 @@ private fun StrictnessSheet(model: AppModel, onClose: () -> Unit) =
                     stateDescription = strictness.label
                 },
                 valueRange = 0f..Strictness.entries.lastIndex.toFloat(), steps = Strictness.entries.size - 2)
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                for (end in listOf(Strictness.entries.first(), Strictness.entries.last())) Text(
+                    end.label, style = MaterialTheme.typography.labelLarge, color = if (end == strictness) Palette.theme.accent else Palette.theme.text)
+            }
             Text(strictness.explanation, Modifier.fillMaxWidth(), color = Palette.theme.dim)
         }
     }

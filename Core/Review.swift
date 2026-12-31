@@ -33,9 +33,9 @@ enum Strictness: Int, CaseIterable, Sendable {
 
     var name: String {
         switch self {
-        case .relaxed: "Relaxed"
+        case .relaxed: "Only big mistakes"
         case .normal: "Normal"
-        case .strict: "Strict"
+        case .strict: "Smaller ones too"
         }
     }
 

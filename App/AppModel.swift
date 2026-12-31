@@ -73,6 +73,11 @@ final class AppModel {
     private(set) var isReady = false
     /// Mistakes that keep coming back, costliest first.
     private(set) var holes: [Hole] = []
+    /// Mistakes that happened only twice so far, costliest first.
+    private(set) var twice: [Hole] = []
+    /// How many games the search for holes has looked through, and how many there are.
+    private(set) var searched = 0
+    private(set) var searchable = 0
     /// Whether the engine still looks for holes.
     private(set) var isSearching = true
     /// All other mistakes in the opening, costliest first.
@@ -151,7 +156,9 @@ final class AppModel {
             // A hole says more than a single mistake, so it gets some time to show up.
             while syncError == nil {
                 let time = ContinuousClock.now - began
-                let isDone = holes.contains { !$0.isClosed } || time > .seconds(45) && gameCount > 0 || isReady && !isSyncing && gameCount == 0
+                let isOver = isReady && !isSyncing && (gameCount == 0 || !isSearching)
+                // The costliest single mistake comes next, and positions without any only if that takes too long as well.
+                let isDone = holes.contains { !$0.isClosed } || isOver || time > .seconds(45) && !mistakes.isEmpty || time > .seconds(90) && gameCount > 0
                 if isDone, time > .seconds(3) { break }
                 try? await Task.sleep(for: .milliseconds(100))
             }
@@ -266,6 +273,8 @@ final class AppModel {
             let result = await work.value
             if Task.isCancelled { return }
             (trees, names, frequent, ownMoves) = result
+            searchable = Set(ownMoves.map(\.game.url)).count
+            searched = 0
             await findHoles()
             if Task.isCancelled { return }
             isReady = true
@@ -285,7 +294,11 @@ final class AppModel {
     // MARK: Holes
 
     /// The search for holes starts with so many of the latest games, to show the first ones early.
-    private static let stages = [100, 400, Int.max]
+    private static let stages = [10, 30, 100, 400, Int.max]
+    /// So many single mistakes get a longer look when there is no hole.
+    private static let singles = 8
+    /// So many of them have to be certain before the search goes on.
+    private static let certain = 3
 
     /// Finds the holes in what the engine has seen so far, and returns the moves worth a longer look.
     @discardableResult
@@ -294,10 +307,12 @@ final class AppModel {
         let work = Task.detached(priority: .userInitiated) {
             let suspects = Holes.suspects(moves, glances)
             let holes = Holes.find(moves, suspects: suspects, looks: looks) { book.name(of: $0)?.family ?? "Opening" }
-            return (suspects, holes, mistakesOutside(moves, verdicts, holes))
+            return (suspects, holes, mistakesOutside(moves, verdicts, holes.filter(\.isConfirmed)))
         }
-        let (suspects, holes, mistakes) = await work.value
+        let (suspects, found, mistakes) = await work.value
         if Task.isCancelled { return [] }
+        let holes = found.filter(\.isConfirmed), twice = found.filter { !$0.isConfirmed && !$0.isClosed }
+        if twice != self.twice { self.twice = twice }
         if holes != self.holes { self.holes = holes }
         if mistakes != self.mistakes { self.mistakes = mistakes }
         return suspects
@@ -320,19 +335,34 @@ final class AppModel {
             if count % 200 == 0 { Store.saveSoon(glances, "glances") }
             return found
         }
-        for game in latest {
+        for (i, game) in latest.enumerated() {
             for move in byGame[game.url] ?? [] {
                 // The best move can't be a mistake.
                 if let before = await glance(move.key, move.position), before.best != move.move { _ = await glance(move.afterKey, move.after) }
                 if Task.isCancelled { break }
             }
             if Task.isCancelled { break }
+            if i >= searched { searched = i + 1 }
         }
         // Also when newer games interrupt this.
         if count > 0 { Store.saveSoon(glances, "glances") }
         if Task.isCancelled { return }
-        let waiting = await findHoles().filter { looks[$0.id] == nil }.grouped { $0.id }
-            .sorted { ($0.items.count, $1.key) > ($1.items.count, $0.key) }.map(\.items[0])
+        await look(at: findHoles().filter { looks[$0.id] == nil }.grouped { $0.id }
+            .sorted { ($0.items.count, $1.key) > ($1.items.count, $0.key) }.map(\.items[0]))
+        // Without a hole, the costliest single mistakes are what there is to train.
+        // What costs most at first sight often turns out fine, so more of them follow until a few are certain.
+        var limit = AppModel.singles
+        while limit <= AppModel.singles * 3, !holes.contains(where: { !$0.isClosed }), !Task.isCancelled {
+            await look(at: Holes.costliest(ownMoves, glances, limit: limit).filter { looks[$0.id] == nil })
+            if mistakes.count >= AppModel.certain { break }
+            limit += AppModel.singles
+        }
+        if Task.isCancelled { return }
+        updateReviews()
+    }
+
+    /// A longer look at each of these moves.
+    private func look(at waiting: [OwnMove]) async {
         // In groups, because every change redraws the screens.
         for start in stride(from: 0, to: waiting.count, by: 6) {
             for item in waiting[start..<min(start + 6, waiting.count)] {
@@ -347,7 +377,20 @@ final class AppModel {
             if Task.isCancelled { return }
             await findHoles()
         }
-        updateReviews()
+    }
+
+    /// What to say about a position that isn't part of a hole. Nil where nothing has to be said.
+    var standIn: (state: String, position: String)? {
+        guard let spot = round.spot else { return nil }
+        if twice.contains(where: { hole in hole.side == spot.side && hole.spots.contains { $0.id == spot.id && $0.move == spot.move } }) {
+            return ("Happened twice so far", "Once more, and it counts as a hole.")
+        }
+        if branch != nil || isVisit || holes.contains(where: { !$0.isClosed }) { return nil }
+        let state = isSearching ? "Still looking for a mistake that repeats" : !holes.isEmpty ? "No open hole"
+            : !twice.isEmpty ? "No mistake has happened three times yet" : "No mistake repeats yet"
+        let position = spot.move == nil ? "This is a position you often get."
+            : spot.id == mistakes.first?.id ? "This is your costliest single mistake." : "This is one of your costliest single mistakes."
+        return (state, position)
     }
 
     /// The hole a position belongs to.
@@ -428,7 +471,8 @@ final class AppModel {
     private func spots(_ branch: Branch?) -> [Spot] {
         let open = holes.filter { !$0.isClosed }.flatMap { $0.spots.prefix(Queue.count) }
         guard let branch else {
-            let all = (open + mistakes.prefix(20) + frequent.prefix(20)).unique()
+            // What was just trained doesn't come up again at once.
+            let all = rested((open + mistakes.prefix(20) + frequent.prefix(20)).unique())
             return all.isEmpty ? latestGames(1).map { Spot(side: $0.side, path: Array($0.moves.prefix(4))) } : all
         }
         let own = ((open + mistakes).filter(branch.contains) + tree(branch.side).frequent(branch.path)).unique()
@@ -445,8 +489,12 @@ final class AppModel {
         if next.id != queue.hole { return Queue(next) }
         // The only one left doesn't come up twice in a row, so the mistakes trained longest ago go in between.
         let others = (mistakes + frequent).filter { other in !next.spots.contains { $0.id == other.id } }.unique()
-        let rested = others.enumerated().sorted { (trained[$0.element.id] ?? 0, $0.offset) < (trained[$1.element.id] ?? 0, $1.offset) }.map(\.element)
-        return Queue(Array(rested.prefix(Queue.pause) + next.spots.prefix(Queue.count)), hole: next.id)
+        return Queue(Array(rested(others).prefix(Queue.pause) + next.spots.prefix(Queue.count)), hole: next.id)
+    }
+
+    /// Those trained longest ago first, and otherwise in the same order.
+    private func rested(_ spots: [Spot]) -> [Spot] {
+        spots.enumerated().sorted { (trained[$0.element.id] ?? 0, $0.offset) < (trained[$1.element.id] ?? 0, $1.offset) }.map(\.element)
     }
 
     private func take(_ queue: Queue) {
@@ -459,6 +507,7 @@ final class AppModel {
 
     /// What was on the board the last time comes first.
     private func startNext(isFresh: Bool = false) {
+        if isFresh { trained = [:] }
         let last = isFresh ? nil : UserDefaults.standard.string(forKey: "hole")
         if let hole = holes.first(where: { !$0.isClosed && $0.id == last }) { return take(Queue(hole)) }
         queue = Queue()
@@ -508,6 +557,11 @@ final class AppModel {
     /// The mistakes after some moves, those in open holes first.
     func mistakes(_ side: Side, after path: [Move]) -> [Spot] {
         (holes.filter { !$0.isClosed }.flatMap(\.spots) + mistakes).filter { $0.side == side && $0.path.starts(with: path) }
+    }
+
+    /// Whether an open hole lies after some moves.
+    func hasHole(_ side: Side, after path: [Move]) -> Bool {
+        holes.contains { hole in !hole.isClosed && hole.side == side && hole.spots.contains { $0.path.starts(with: path) } }
     }
 
     /// How often the player has made the mistake of this game, in this and all other games.

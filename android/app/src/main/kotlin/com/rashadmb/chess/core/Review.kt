@@ -25,7 +25,7 @@ const val OPENING = 24
  * not give away.
  */
 enum class Strictness(val label: String, val move: Double) {
-    RELAXED("Relaxed", 25.0), NORMAL("Normal", Holes.MISTAKE), STRICT("Strict", Verdict.COSTLY);
+    RELAXED("Only big mistakes", 25.0), NORMAL("Normal", Holes.MISTAKE), STRICT("Smaller ones too", Verdict.COSTLY);
 
     val explanation get() = "A move counts as a mistake when it costs ${move.toInt()} points of your winning chance."
 }

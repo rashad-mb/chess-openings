@@ -12,7 +12,7 @@ struct StartScreen: View {
         let isLoading = model.isStarting && model.player != nil
         GeometryReader { space in
             // The keyboard takes most of the board's place.
-            let board = min(space.size.width, space.size.height - 306)
+            let board = min(space.size.width, space.size.height - 309)
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
                     Image("logo").resizable().scaledToFit().frame(width: 34).clipShape(.rect(cornerRadius: 9))
@@ -36,9 +36,11 @@ struct StartScreen: View {
                         position: demo.moves.position, side: .white, lastMove: demo.moves.last,
                         warning: demo.warning.map { Warning(answer: $0, guardian: nil) }, corners: 10, good: demo.good)
                         .frame(width: board, height: board)
-                    HStack(spacing: 7) { if !isLoading { ForEach(0..<9, id: \.self, content: dot) } }
-                        .frame(height: 12)
-                        .padding(.top, 16)
+                    Group {
+                        if isLoading { SearchProgress().frame(width: board) } else { HStack(spacing: 7) { ForEach(0..<9, id: \.self, content: dot) } }
+                    }
+                    .frame(height: 18)
+                    .padding(.top, 13)
                 }
                 Spacer(minLength: 0)
                 Group { if isLoading { Facts() } else { question } }
@@ -130,7 +132,7 @@ private struct Facts: View {
         var found: [(String, String)] = []
         if let kind = player.favorite, let rating = player.ratings[kind] { found.append((kind.capitalized, "\(rating.now)")) }
         let games = player.ratings.values.reduce(0) { $0 + $1.games }
-        if games > 0 { found.append(("Games played", games.formatted(.number.locale(Locale(identifier: "en_GB"))))) }
+        if games > 0 { found.append(("Games, all time", games.formatted(.number.locale(Locale(identifier: "en_GB"))))) }
         if let year = player.since { found.append(("Playing since", "\(year)")) }
         return found
     }

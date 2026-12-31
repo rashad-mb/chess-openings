@@ -1,6 +1,5 @@
 package com.rashadmb.chess.ui
 
-import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -31,7 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,7 +46,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.rashadmb.chess.AppModel
 import com.rashadmb.chess.GameRange
-import com.rashadmb.chess.Lichess
 
 /** A keyboard that leaves usernames as they are typed. */
 val usernameKeyboard = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, KeyboardType.Ascii, ImeAction.Done)
@@ -57,9 +54,7 @@ val usernameKeyboard = KeyboardOptions(KeyboardCapitalization.None, autoCorrectE
 @Composable
 fun ProfileSheet(model: AppModel, onClose: () -> Unit) {
     var name by remember { mutableStateOf(model.username) }
-    var lichess by remember { mutableStateOf<Lichess.Usage?>(null) }
     val browser = LocalUriHandler.current
-    LaunchedEffect(Unit) { lichess = Lichess.usage() }
     fun load() {
         model.signIn(name)
         onClose()
@@ -83,14 +78,10 @@ fun ProfileSheet(model: AppModel, onClose: () -> Unit) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Text("Last sync")
                 TextButton(model::sync, enabled = !model.isSyncing) {
-                    Text(if (model.isSyncing) "Syncing" else model.archive.synced?.let { DateUtils.getRelativeTimeSpanString(it * 1000).toString() } ?: "Never")
+                    Text(if (model.isSyncing) "Syncing" else model.archive.synced?.let { moment(it) } ?: "Never")
                 }
             }
             model.syncError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.theme.bad) }
-            lichess?.takeIf { it.asked > 0 || it.problem != null }?.let {
-                Fact("Positions from Lichess", "${it.found} of ${it.asked}")
-                it.problem?.let { problem -> Text(problem, style = MaterialTheme.typography.bodySmall, color = Palette.theme.dim) }
-            }
             Text(
                 "Uses Stockfish 11 (GPL v3), and opening names and evaluations from lichess.org.",
                 style = MaterialTheme.typography.bodySmall, color = Palette.theme.dim)

@@ -88,7 +88,7 @@ fun FixTab(model: AppModel) = Column(Modifier.fillMaxSize()) {
                 EvaluationBar(round.whiteChance, round.side, Modifier.width(10.dp).height(board))
                 Board(model, Modifier.size(board))
             }
-            Track(model.hole(spot), Modifier.weight(1f).fillMaxWidth().padding(18.dp, if (isSmall) 5.dp else 10.dp, 18.dp, 0.dp), isSmall)
+            Track(model, model.hole(spot), Modifier.weight(1f).fillMaxWidth().padding(18.dp, if (isSmall) 5.dp else 10.dp, 18.dp, 0.dp), isSmall)
             Row(
                 Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 14.dp),
                 Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
@@ -147,17 +147,25 @@ private fun Board(model: AppModel, modifier: Modifier) {
         // Only one kind of arrow at a time, and the hint comes first.
         if (round.hintStep == 2 && hint != null) listOf(Arrow(hint, theme.accent)) else emptyList(),
         hint = hint?.from?.takeIf { round.hintStep == 1 },
-        warning = warning?.let { Warning(it.answer, it.guard) },
+        warning = warning?.let {
+            // Before the player takes something protected, there is no answer to it yet.
+            Warning(it.grab?.move?.takeIf { move -> round.shown.lastOrNull() != move } ?: it.answer, it.guard)
+        },
         plan = if (round.phase == Round.Phase.ENDED && !round.isBack) round.plan else emptyList(),
         hasNotation = true, good = round.good, bad = round.bad, onTouch = round::touch,
         onMove = if (round.phase == Round.Phase.ASKING && !round.isBack) round::play else null)
 }
 
-/** What the player's real games say about the hole. Empty for a mistake that happened only here and there. */
+/** What the player's real games say about the hole. Without a hole, it says so. */
 @Composable
-private fun Track(hole: Hole?, modifier: Modifier, isSmall: Boolean) = Column(modifier, Arrangement.spacedBy(if (isSmall) 5.dp else 9.dp)) {
-    if (hole == null) return@Column
+private fun Track(model: AppModel, hole: Hole?, modifier: Modifier, isSmall: Boolean) = Column(modifier, Arrangement.spacedBy(if (isSmall) 5.dp else 9.dp)) {
     val theme = Palette.theme
+    if (hole == null) {
+        val (state, position) = model.standIn ?: return@Column
+        Text(state, fontSize = if (isSmall) 15.sp else 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(position, fontSize = 15.sp, lineHeight = 19.sp, color = theme.dim, maxLines = 1)
+        return@Column
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((label, value, color) in listOf(
             Triple("Your games", hole.games.size, theme.text), Triple("Fell in", hole.fell, theme.bad),

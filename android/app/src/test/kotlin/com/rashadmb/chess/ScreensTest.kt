@@ -48,7 +48,14 @@ private object MadeUpGames : GameSource {
     /** The moves, the color, and how often the line was won, drawn and lost. */
     private class Line(val moves: String, val side: Side, val won: Int, val drawn: Int, val lost: Int)
 
-    private val lines = listOf(
+    /** Someone who seldom repeats a mistake: one happened twice, another once. */
+    private val careful = listOf(
+        Line("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d3 d6 6. O-O O-O 7. Re1 a6", Side.WHITE, 9, 2, 6),
+        Line("1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. d3 Bc5 5. O-O d6 6. Nxe5 dxe5", Side.WHITE, 0, 0, 2),
+        Line("1. e4 e5 2. Nf3 Nc6 3. Bc4 Nd4 4. Nxe5 Qg5 5. Nxf7 Qxg2 6. Rf1 Qxe4+ 7. Be2 Nf3#", Side.WHITE, 0, 0, 1),
+        Line("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O Nf6 5. d3 d6", Side.BLACK, 8, 2, 7))
+
+    private val busy = listOf(
         Line("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d3 d6 6. O-O O-O 7. Re1 a6", Side.WHITE, 9, 2, 6),
         Line("1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 d5 5. exd5 Nxd5 6. Nxf7 Kxf7 7. Qf3+ Ke6", Side.WHITE, 6, 0, 4),
         Line("1. e4 e5 2. Nf3 Nc6 3. Bc4 Nd4 4. Nxe5 Qg5 5. Nxf7 Qxg2 6. Rf1 Qxe4+ 7. Be2 Nf3#", Side.WHITE, 0, 0, 5),
@@ -65,7 +72,7 @@ private object MadeUpGames : GameSource {
         Line("1. d4 d5 2. Nf3 Nf6 3. Bf4 Bf5 4. e3 e6 5. Bd3 Bxd3", Side.BLACK, 6, 1, 3))
 
     override suspend fun player(name: String): Player {
-        if (name != "someone") throw ChessCom.Failure("chess.com has no player called “$name”.")
+        if (name != "someone" && name != "careful") throw ChessCom.Failure("chess.com has no player called “$name”.")
         return Player(name, 1_577_836_800, ratings = mapOf("blitz" to Player.Rating(1610, 1702, 600, 60, 540)))
     }
 
@@ -75,7 +82,7 @@ private object MadeUpGames : GameSource {
 
     override suspend fun games(player: String, month: Month): List<Game> {
         var time = Instant.now().epochSecond - 9_000_000
-        return lines.flatMap { line ->
+        return (if (player == "careful") careful else busy).flatMap { line ->
             val outcomes = List(line.won) { Outcome.WIN } + List(line.drawn) { Outcome.DRAW } + List(line.lost) { Outcome.LOSS }
             outcomes.map { line to it }
         }.shuffled(Random(1)).let { all ->
@@ -337,5 +344,35 @@ class ScreensTest {
         app.waitForIdle()
         snap("22-walnut")
         app.runOnUiThread { model.show(Theme.GRAPHITE) }
+        withoutAHole(model)
+    }
+
+    private fun withoutAHole(model: AppModel) {
+        app.runOnUiThread { model.start("careful") }
+        waitUntil(120_000) { !model.isStarting }
+        tab("Fix")
+        assertEquals("a mistake comes first, not just any position", model.mistakes[0].move, round.spot!!.move)
+        assertEquals(emptyList<Any>(), model.holes)
+        waitForTurn()
+        snap("30-costliest")
+        waitUntil(180_000) { !model.isSearching }
+        assertEquals(listOf(2), model.twice.map { it.fell })
+        tab("Holes")
+        waitFor(hasText("Happened twice so far"))
+        snap("31-twice")
+        app.runOnUiThread { model.train(model.twice[0]) }
+        tab("Fix")
+        waitForTurn()
+        waitFor(hasText("Once more, and it counts as a hole."))
+        val repeated = round.spot!!.id
+        app.runOnUiThread { model.next() }
+        waitForTurn()
+        assertTrue("not the same one again", round.spot!!.id != repeated)
+        assertTrue("the other mistake", round.spot!!.move != null)
+        waitFor(hasText("No mistake has happened three times yet"))
+        snap("32-single")
+        tab("Lines")
+        waitFor(hasText("All openings"))
+        snap("33-lines")
     }
 }

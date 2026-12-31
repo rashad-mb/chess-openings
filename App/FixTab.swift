@@ -55,7 +55,20 @@ struct FixTab: View {
             .frame(height: board)
             Color.clear
                 .overlay(alignment: .top) {
-                    if let hole = model.hole(spot) { Track(hole: hole, isSmall: isSmall).padding(EdgeInsets(top: isSmall ? 5 : 10, leading: 18, bottom: 0, trailing: 18)) }
+                    Group {
+                        if let hole = model.hole(spot) {
+                            Track(hole: hole, isSmall: isSmall)
+                        } else if let text = model.standIn {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(text.state).font(.system(size: isSmall ? 15 : 17, weight: .semibold))
+                                Text(text.position).font(.system(size: 15)).foregroundStyle(Palette.theme.dim)
+                            }
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(EdgeInsets(top: isSmall ? 5 : 10, leading: 18, bottom: 0, trailing: 18))
                 }
             HStack(spacing: 8) {
                 step("chevron.left", "Back a move", round.canGoBack) { round.step(-1) }
@@ -73,13 +86,15 @@ struct FixTab: View {
         let round = model.round, theme = Palette.theme
         let hint = round.phase == .asking && !round.isBack ? round.hint : nil
         let warning = round.isBack || round.hintStep == 2 ? nil : round.warning
+        // Before the player takes something protected, there is no answer to it yet.
+        let isGrabNext = warning?.grab.map { $0.move != round.shown.last } ?? false
         let play: ((Move) -> Void)? = round.phase == .asking && !round.isBack ? { round.play($0) } : nil
         return BoardView(
             position: round.shown.position, side: round.side, lastMove: round.shown.last,
             // Only one kind of arrow at a time, and the hint comes first.
             arrows: round.hintStep == 2 ? hint.map { [Arrow(move: $0, color: theme.accent)] } ?? [] : [],
             hint: round.hintStep == 1 ? hint?.from : nil,
-            warning: warning.map { Warning(answer: $0.answer, guardian: $0.guardian) },
+            warning: warning.map { Warning(answer: isGrabNext ? $0.grab!.move : $0.answer, guardian: $0.guardian) },
             plan: round.phase == .ended && !round.isBack ? round.plan : [],
             hasNotation: true, good: round.good, bad: round.bad, onTouch: { round.touch() }, onMove: play)
     }

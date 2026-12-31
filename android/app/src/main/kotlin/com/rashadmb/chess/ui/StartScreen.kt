@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -75,7 +76,7 @@ fun StartScreen(model: AppModel) = BoxWithConstraints(Modifier.fillMaxSize().saf
     val demo = remember { Demo() }
     LaunchedEffect(isLoading) { if (isLoading) demo.reset() else demo.run() }
     // The keyboard takes most of the board's place.
-    val board = minOf(maxWidth, maxHeight - 306.dp)
+    val board = minOf(maxWidth, maxHeight - 309.dp)
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.height(38.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Image(painterResource(R.drawable.ic_app), null, Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)))
@@ -90,8 +91,9 @@ fun StartScreen(model: AppModel) = BoxWithConstraints(Modifier.fillMaxSize().saf
             BoardView(
                 demo.moves.position, Side.WHITE, Modifier.size(board).clearAndSetSemantics { }, demo.moves.lastOrNull(),
                 corners = 10.dp, warning = demo.warning?.let { Warning(it, null) }, good = demo.good)
-            Row(Modifier.padding(top = 16.dp).height(12.dp).clearAndSetSemantics { }, Arrangement.spacedBy(7.dp)) {
-                if (!isLoading) for (i in 0 until 9) DemoDot(i, demo.closed)
+            if (isLoading) SearchProgress(model, Modifier.padding(top = 13.dp).width(board))
+            else Row(Modifier.padding(top = 13.dp).height(18.dp).clearAndSetSemantics { }, Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+                for (i in 0 until 9) DemoDot(i, demo.closed)
             }
         }
         Spacer(Modifier.weight(1f))
@@ -138,7 +140,7 @@ private fun Facts(model: AppModel) {
     val favorite = player.favorite
     val facts = listOfNotNull(
         favorite?.let { it.replaceFirstChar(Char::uppercase) to "${player.ratings.getValue(it).now}" },
-        player.ratings.values.sumOf { it.games }.takeIf { it > 0 }?.let { "Games played" to "%,d".format(Locale.ENGLISH, it) },
+        player.ratings.values.sumOf { it.games }.takeIf { it > 0 }?.let { "Games, all time" to "%,d".format(Locale.ENGLISH, it) },
         player.since?.let { "Playing since" to "$it" })
     Row(Modifier.fillMaxWidth().padding(6.dp), Arrangement.SpaceBetween) {
         facts.forEachIndexed { i, (label, value) ->

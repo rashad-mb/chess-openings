@@ -62,7 +62,8 @@ adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
 adb("install", "-r", apk)
 adb("logcat", "-c")
 adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
-wait("^You fix it on the board$")
+# The texts above the board take turns, so only the field is always there.
+wait("^Your chess.com name$", 60)
 snap("1-start")
 tap("^Your chess.com name$")
 adb("shell", "input", "text", username)
@@ -93,7 +94,8 @@ else:
 # The mistake plays itself, and then it is the player's turn.
 time.sleep(6)
 snap("3-mistake")
-TASK = "^Stop |^Don.t allow |^Your move$"
+# The move behind the first three is a text of its own.
+TASK = r"^(?:Stop|Don.t allow|Better than)\b|^Your move$"
 wait(TASK, 120)
 time.sleep(2)
 snap("4-task")
@@ -129,13 +131,12 @@ snap("11-branch")
 
 # Lichess has to know some of the positions, or its evaluations don't arrive.
 tap("^Profile$")
-wait("^Positions from Lichess$")
-found = next(text for text, _ in nodes() if re.search(r"^[\d,.]+ of [\d,.]+$", text))
+wait("^Last sync$")
 snap("12-profile")
-if found.startswith("0 "):
-    sys.exit(f"Nothing came from Lichess: {found}")
-print(f"Positions from Lichess: {found}")
-print(adb("logcat", "-d", "-v", "time", "-s", "Lichess").decode())
+log = adb("logcat", "-d", "-v", "time", "-s", "Lichess").decode()
+print(log)
+if "Knows" not in log:
+    sys.exit("Nothing came from Lichess")
 tap("^Walnut$")
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
 time.sleep(1)

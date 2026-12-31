@@ -269,7 +269,7 @@ struct BoardView: View {
     }
 }
 
-/// Arrows along the squares of each route, with a number in the head. Each one grows after the one before.
+/// Arrows along the squares of each route. Each one grows after the one before.
 private struct PlanView: View, Animatable {
     let routes: [[CGPoint]]
     let size: CGFloat
@@ -285,13 +285,13 @@ private struct PlanView: View, Animatable {
         Canvas { context, _ in
             for (i, route) in routes.enumerated() {
                 let part = min(max((drawn - Double(i)) * 1.6, 0), 1)
-                if part > 0 { draw(route, "\(i + 1)", part, theme, in: &context) }
+                if part > 0 { draw(route, part, theme, in: &context) }
             }
         }
         .allowsHitTesting(false)
     }
 
-    private func draw(_ route: [CGPoint], _ number: String, _ part: Double, _ theme: Theme, in context: inout GraphicsContext) {
+    private func draw(_ route: [CGPoint], _ part: Double, _ theme: Theme, in context: inout GraphicsContext) {
         func direction(_ a: CGPoint, _ b: CGPoint) -> CGPoint {
             let length = hypot(b.x - a.x, b.y - a.y)
             return CGPoint(x: (b.x - a.x) / length, y: (b.y - a.y) / length)
@@ -316,7 +316,6 @@ private struct PlanView: View, Animatable {
         var top = context
         top.opacity = head
         top.fill(shape, with: .color(theme.accent))
-        top.draw(Text(number).font(.system(size: size * 0.27, weight: .bold)).foregroundStyle(theme.ink), at: move(base, along, 0.21))
     }
 }
 

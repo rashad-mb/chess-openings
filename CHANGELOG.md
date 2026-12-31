@@ -2,6 +2,21 @@
 
 The section of a version becomes the notes of its release on GitHub.
 
+## 1.3.1
+
+**When you have no hole**
+- Patzer starts with your costliest single mistake and says that nothing repeats yet, instead of showing you just any position.
+- Holes now also lists mistakes that happened twice so far. Once more, and they count as a hole.
+
+**Clearer**
+- While Patzer looks through your games, you see how many it has done.
+- The plan is arrows only, without numbers.
+- In Lines, a red dot now always leads to an open hole, and the page says so.
+- The strictness slider goes from "Only big mistakes" to "Smaller ones too".
+- My games says "Same mistake 9×", and the start screen says that the number of games is for all time.
+- When your mistake was taking something protected, the task now says "Better than Nxc2", for example, instead of telling you to stop the answer to it.
+- Dates look the same everywhere, and "Positions from Lichess" is gone from the profile.
+
 ## 1.3.0
 
 Openings is now called **Patzer**, and it does one thing: it finds the mistake you keep making, lets you fix it on the board, and shows in your next games whether it's gone.
