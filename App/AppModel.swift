@@ -179,7 +179,6 @@ final class AppModel {
         Store.save(archive, "games")
         round.clear()
         queue = Queue()
-        trained = [:]
         branch = nil
         isVisit = false
         refresh()
@@ -502,6 +501,7 @@ final class AppModel {
 
     /// What was on the board the last time comes first.
     private func startNext(isFresh: Bool = false) {
+        if isFresh { trained = [:] }
         let last = isFresh ? nil : UserDefaults.standard.string(forKey: "hole")
         if let hole = holes.first(where: { !$0.isClosed && $0.id == last }) { return take(Queue(hole)) }
         queue = Queue()

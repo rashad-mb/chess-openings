@@ -279,7 +279,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             store.save("games", GameArchive.serializer(), archive)
             round.clear()
             queue = Queue(emptyList())
-            trained.clear()
             branch = null
             isVisit = false
             refresh()
@@ -593,6 +592,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** What was on the board the last time comes first. */
     private fun startNext(isFresh: Boolean = false) {
+        if (isFresh) trained.clear()
         val open = holes.filter { !it.isClosed }
         val last = settings.getString("hole", null).takeIf { !isFresh }
         take(open.firstOrNull { it.id == last }?.let(Queue::of) ?: run {

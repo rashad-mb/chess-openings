@@ -368,6 +368,7 @@ class ScreensTest {
         app.runOnUiThread { model.next() }
         waitForTurn()
         assertTrue("not the same one again", round.spot!!.id != repeated)
+        assertTrue("the other mistake", round.spot!!.move != null)
         waitFor(hasText("No mistake has happened three times yet"))
         snap("32-single")
         tab("Lines")
