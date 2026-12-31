@@ -279,6 +279,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             store.save("games", GameArchive.serializer(), archive)
             round.clear()
             queue = Queue(emptyList())
+            trained.clear()
             branch = null
             isVisit = false
             refresh()

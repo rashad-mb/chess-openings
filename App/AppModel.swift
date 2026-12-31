@@ -179,6 +179,7 @@ final class AppModel {
         Store.save(archive, "games")
         round.clear()
         queue = Queue()
+        trained = [:]
         branch = nil
         isVisit = false
         refresh()

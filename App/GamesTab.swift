@@ -63,9 +63,6 @@ struct GamesTab: View {
     }
 }
 
-/// "6 times"
-private func times(_ n: Int) -> String { n == 2 ? "twice" : "\(n) times" }
-
 private struct GameRow: View {
     let review: GameReview
     let repeats: Int
@@ -86,7 +83,7 @@ private struct GameRow: View {
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(slip == nil ? theme.good : theme.bad)
                     if repeats > 1 {
-                        Text("Same mistake \(times(repeats))")
+                        Text("Same mistake \(repeats)×")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(theme.bad)
                             .padding(.horizontal, 9)

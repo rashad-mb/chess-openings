@@ -13,7 +13,7 @@ The section of a version becomes the notes of its release on GitHub.
 - The plan is arrows only, without numbers.
 - In Lines, a red dot now always leads to an open hole, and the page says so.
 - The strictness slider goes from "Only big mistakes" to "Smaller ones too".
-- My games says "Same mistake 9 times", and the start screen says that the number of games is for all time.
+- My games says "Same mistake 9×", and the start screen says that the number of games is for all time.
 - Dates look the same everywhere, and "Positions from Lichess" is gone from the profile.
 
 ## 1.3.0

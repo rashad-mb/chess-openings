@@ -130,7 +130,7 @@ private fun GameRow(review: GameReview, repeats: Int, onClick: () -> Unit) {
                     slip?.let { position.pretty(it.move) } ?: "Clean opening", fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                     color = if (slip == null) theme.good else theme.bad)
                 if (repeats > 1) Text(
-                    "Same mistake ${times(repeats)}", Modifier.background(theme.mark, RoundedCornerShape(10.dp)).padding(9.dp, 2.dp),
+                    "Same mistake $repeats×", Modifier.background(theme.mark, RoundedCornerShape(10.dp)).padding(9.dp, 2.dp),
                     fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = theme.bad, maxLines = 1)
             }
             Text(review.opening, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -143,9 +143,6 @@ private fun GameRow(review: GameReview, repeats: Int, onClick: () -> Unit) {
         }
     }
 }
-
-/** "6 times" */
-private fun times(n: Int) = if (n == 2) "twice" else "$n times"
 
 /** "30 December", with the year when it's another one. */
 fun day(seconds: Long): String {
