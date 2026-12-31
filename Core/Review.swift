@@ -69,6 +69,22 @@ struct GameReview: Identifiable, Hashable, Sendable {
     let whiteChance: Double
     /// Before the slip, or where the opening ends: after move 12, or at the end of a shorter game.
     let path: [Move]
+    /// False while some of the moves haven't been judged.
+    let isChecked: Bool
+
+    init(unchecked game: Game, book: OpeningBook) { self.init(game, book, slip: nil, whiteChance: 50, isChecked: false) }
+
+    private init(_ game: Game, _ book: OpeningBook, slip: Slip?, whiteChance: Double, isChecked: Bool) {
+        self.slip = slip
+        self.whiteChance = whiteChance
+        self.isChecked = isChecked
+        path = slip?.path ?? Array(game.moves.prefix(openingPlies))
+        id = game.id
+        side = game.side
+        outcome = game.outcome
+        date = game.date
+        opening = book.name(of: game.moves)?.family ?? "Opening"
+    }
 
     /// Nil while some of the moves haven't been judged. `tree` tells which dubious moves work for the player.
     init?(_ game: Game, book: OpeningBook, verdicts: [String: Verdict], tree: GameTree, strictness: Strictness) {
@@ -84,14 +100,7 @@ struct GameReview: Identifiable, Hashable, Sendable {
             worst = Slip(path: Array(game.moves.prefix(item.ply)), move: item.move, verdict: verdict)
             chance = white(verdict.bestScore)
         }
-        slip = worst
-        whiteChance = chance
-        path = worst?.path ?? Array(game.moves.prefix(openingPlies))
-        id = game.id
-        side = game.side
-        outcome = game.outcome
-        date = game.date
-        opening = book.name(of: game.moves)?.family ?? "Opening"
+        self.init(game, book, slip: worst, whiteChance: chance, isChecked: true)
     }
 
     /// What to look at after this game.

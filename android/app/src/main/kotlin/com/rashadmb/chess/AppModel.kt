@@ -381,7 +381,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             if (round.spot == null) startNext()
             // The search takes a while, so a few games come before it.
             reviewGames(5)
-            for (games in STAGES) searchHoles(games)
+            for (games in STAGES) {
+                searchHoles(games)
+                // All games together can take very long, and the list of games shouldn't wait for that.
+                if (games == LISTED_AFTER) reviewGames(REVIEWED_GAMES)
+            }
             isSearching = false
             reviewGames(REVIEWED_GAMES)
             // Someone who seldom repeats a mistake has the ones from their latest games to train.
@@ -507,8 +511,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private fun updateReviews() {
         val latest = latestGames(REVIEWED_GAMES)
-        reviews = latest.mapNotNull { GameReview.of(it, book, verdicts, tree(it.side), strictness) }
-        unreviewed = latest.size - reviews.size
+        reviews = latest.map { GameReview.of(it, book, verdicts, tree(it.side), strictness) ?: GameReview.unchecked(it, book) }
+        unreviewed = reviews.count { !it.isChecked }
     }
 
     /** Judges every move of the latest games. */
@@ -749,6 +753,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
         /** The search for holes starts with so many of the latest games, to show the first ones early. */
         private val STAGES = listOf(10, 30, 100, 400, Int.MAX_VALUE)
+        private const val LISTED_AFTER = 100
 
         /** So many single mistakes get a longer look when there is no hole. */
         private const val SINGLES = 8

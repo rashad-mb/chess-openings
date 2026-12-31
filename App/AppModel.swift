@@ -215,7 +215,8 @@ final class AppModel {
                 if hasUnshownGames { refresh() }
                 syncError = describe(error)
             }
-            Store.save(archive, "games")
+            // Thousands of games would stop the screen for a moment.
+            Store.saveSoon(archive, "games")
             isSyncing = false
         }
     }
@@ -282,7 +283,11 @@ final class AppModel {
             if round.spot == nil { startNext() }
             // The search takes a while, so a few games come before it.
             await reviewGames(5)
-            for games in AppModel.stages { await searchHoles(games) }
+            for games in AppModel.stages {
+                await searchHoles(games)
+                // All games together can take very long, and the list of games shouldn't wait for that.
+                if games == AppModel.listedAfter { await reviewGames(AppModel.reviewedGames) }
+            }
             if Task.isCancelled { return }
             isSearching = false
             await reviewGames(AppModel.reviewedGames)
@@ -295,6 +300,7 @@ final class AppModel {
 
     /// The search for holes starts with so many of the latest games, to show the first ones early.
     private static let stages = [10, 30, 100, 400, Int.max]
+    private static let listedAfter = 100
     /// So many single mistakes get a longer look when there is no hole.
     private static let singles = 8
     /// So many of them have to be certain before the search goes on.
@@ -409,10 +415,10 @@ final class AppModel {
 
     private func updateReviews() {
         let latest = latestGames(AppModel.reviewedGames)
-        reviews = latest.compactMap {
-            GameReview($0, book: book, verdicts: verdicts, tree: tree($0.side), strictness: strictness)
+        reviews = latest.map {
+            GameReview($0, book: book, verdicts: verdicts, tree: tree($0.side), strictness: strictness) ?? GameReview(unchecked: $0, book: book)
         }
-        unreviewed = latest.count - reviews.count
+        unreviewed = reviews.count { !$0.isChecked }
     }
 
     /// Judges every move of the latest games.

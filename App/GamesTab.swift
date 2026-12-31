@@ -26,12 +26,13 @@ struct GamesTab: View {
     }
 
     private var list: some View {
-        let shown = model.reviews.filter { filter == .all || ($0.slip == nil) == (filter == .clean) }
+        let shown = model.reviews.filter { filter == .all || $0.isChecked && ($0.slip == nil) == (filter == .clean) }
         return ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(shown) { review in
                     Button { model.visit(review) } label: { GameRow(review: review, repeats: model.repeats(review)) }
                         .buttonStyle(PressStyle())
+                        .allowsHitTesting(review.isChecked)
                         .accessibilityIdentifier("game")
                     if review.id != shown.last?.id { Palette.theme.divider.frame(height: 1) }
                 }
@@ -49,7 +50,8 @@ struct GamesTab: View {
 
     @ViewBuilder
     private func status(isEmpty: Bool) -> some View {
-        let isChecking = model.syncError == nil && model.unreviewed > 0
+        // In the list of all games, every game says so itself.
+        let isChecking = model.syncError == nil && model.unreviewed > 0 && filter != .all
         if isChecking || isEmpty || model.syncError != nil {
             HStack(spacing: 10) {
                 if isChecking { ProgressView().controlSize(.small) }
@@ -79,9 +81,9 @@ private struct GameRow: View {
             .frame(height: 84)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 9) {
-                    Text(slip.map { position.pretty($0.move) } ?? "Clean opening")
+                    Text(!review.isChecked ? "Not checked yet" : slip.map { position.pretty($0.move) } ?? "Clean opening")
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(slip == nil ? theme.good : theme.bad)
+                        .foregroundStyle(!review.isChecked ? theme.dim : slip == nil ? theme.good : theme.bad)
                     if repeats > 1 {
                         Text("Same mistake \(repeats)×")
                             .font(.system(size: 13, weight: .semibold))

@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rashadmb.chess.AppModel
@@ -112,7 +113,7 @@ private fun HoleRow(hole: Hole, onClick: () -> Unit) {
             Text(position.san(spot.answer), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = if (hole.isClosed) theme.good else theme.bad)
             Text(hole.name, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // Two games say too little about when it is gone.
-            if (hole.isConfirmed) Dots(hole, 13, Modifier.padding(top = 6.dp))
+            if (hole.isConfirmed) Dots(hole, 13, Modifier.padding(top = 6.dp), size = 8.dp, gap = 3.dp)
         }
     }
 }
@@ -122,15 +123,15 @@ private fun HoleRow(hole: Hole, onClick: () -> Unit) {
  * hollow for those still missing until it counts as closed. Up to [max].
  */
 @Composable
-fun Dots(hole: Hole, max: Int, modifier: Modifier = Modifier) {
+fun Dots(hole: Hole, max: Int, modifier: Modifier = Modifier, size: Dp = 10.dp, gap: Dp = 4.dp) {
     val theme = Palette.theme
     val missing = if (hole.isClosed) 0 else maxOf(0, hole.needed - hole.streak)
-    val shown = hole.games.takeLast(maxOf(6, max - missing))
+    val shown = hole.games.takeLast(maxOf(4, max - missing))
     Row(
         modifier.clearAndSetSemantics { contentDescription = "Fell in ${hole.fell} of ${hole.games.size} games. Closed after $missing more without it." },
-        Arrangement.spacedBy(4.dp),
+        Arrangement.spacedBy(gap),
     ) {
-        for (isIn in shown) Box(Modifier.size(10.dp).background(if (isIn) theme.bad else theme.good, CircleShape))
-        repeat(missing) { Box(Modifier.size(10.dp).border(2.dp, theme.branch, CircleShape)) }
+        for (isIn in shown) Box(Modifier.size(size).background(if (isIn) theme.bad else theme.good, CircleShape))
+        repeat(missing) { Box(Modifier.size(size).border(size / 5, theme.branch, CircleShape)) }
     }
 }

@@ -98,7 +98,7 @@ private struct HoleRow: View {
                 Text(position.san(spot.answer!)).font(.system(size: 17, weight: .semibold)).foregroundStyle(hole.isClosed ? theme.good : theme.bad)
                 Text(hole.name).font(.system(size: 15))
                 // Two games say too little about when it is gone.
-                if hole.isConfirmed { Dots(hole: hole, limit: 13).padding(.top, 6) }
+                if hole.isConfirmed { Dots(hole: hole, limit: 13, size: 8, gap: 3).frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).clipped().padding(.top, 6) }
             }
             .lineLimit(1)
             Spacer(minLength: 0)
@@ -114,13 +114,15 @@ private struct HoleRow: View {
 struct Dots: View {
     let hole: Hole
     let limit: Int
+    var size: CGFloat = 10
+    var gap: CGFloat = 4
 
     var body: some View {
         let theme = Palette.theme, missing = hole.isClosed ? 0 : max(0, hole.needed - hole.streak)
-        let shown = Array(hole.games.suffix(max(6, limit - missing)))
-        HStack(spacing: 4) {
-            ForEach(shown.indices, id: \.self) { Circle().fill(shown[$0] ? theme.bad : theme.good).frame(width: 10, height: 10) }
-            ForEach(0..<missing, id: \.self) { _ in Circle().strokeBorder(theme.branch, lineWidth: 2).frame(width: 10, height: 10) }
+        let shown = Array(hole.games.suffix(max(4, limit - missing)))
+        HStack(spacing: gap) {
+            ForEach(shown.indices, id: \.self) { Circle().fill(shown[$0] ? theme.bad : theme.good).frame(width: size, height: size) }
+            ForEach(0..<missing, id: \.self) { _ in Circle().strokeBorder(theme.branch, lineWidth: size / 5).frame(width: size, height: size) }
         }
         .accessibilityElement()
         .accessibilityLabel("Fell in \(hole.fell) of \(hole.games.count) games. Closed after \(missing) more without it.")

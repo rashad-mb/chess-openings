@@ -2,6 +2,11 @@
 
 The section of a version becomes the notes of its release on GitHub.
 
+## 1.3.2
+
+- Holes: a hole that still needs many clean games no longer pushes the list over the edges of the screen.
+- My games shows all its games at once, each in its place, and fills in how the opening went as soon as it's checked. It no longer waits until the search for holes is through with all your games.
+
 ## 1.3.1
 
 **When you have no hole**
