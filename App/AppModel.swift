@@ -294,9 +294,11 @@ final class AppModel {
     // MARK: Holes
 
     /// The search for holes starts with so many of the latest games, to show the first ones early.
-    private static let stages = [30, 100, 400, Int.max]
+    private static let stages = [10, 30, 100, 400, Int.max]
     /// So many single mistakes get a longer look when there is no hole.
     private static let singles = 8
+    /// So many of them have to be certain before the search goes on.
+    private static let certain = 3
 
     /// Finds the holes in what the engine has seen so far, and returns the moves worth a longer look.
     @discardableResult
@@ -348,8 +350,12 @@ final class AppModel {
         await look(at: findHoles().filter { looks[$0.id] == nil }.grouped { $0.id }
             .sorted { ($0.items.count, $1.key) > ($1.items.count, $0.key) }.map(\.items[0]))
         // Without a hole, the costliest single mistakes are what there is to train.
-        if !holes.contains(where: { !$0.isClosed }) {
-            await look(at: Holes.costliest(ownMoves, glances, limit: AppModel.singles).filter { looks[$0.id] == nil })
+        // What costs most at first sight often turns out fine, so more of them follow until a few are certain.
+        var limit = AppModel.singles
+        while limit <= AppModel.singles * 3, !holes.contains(where: { !$0.isClosed }), !Task.isCancelled {
+            await look(at: Holes.costliest(ownMoves, glances, limit: limit).filter { looks[$0.id] == nil })
+            if mistakes.count >= AppModel.certain { break }
+            limit += AppModel.singles
         }
         if Task.isCancelled { return }
         updateReviews()

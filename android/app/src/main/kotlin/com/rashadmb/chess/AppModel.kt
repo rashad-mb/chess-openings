@@ -442,7 +442,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
         look(findHoles().filter { it.id !in looks }.groupBy { it.id }.values.sortedByDescending { it.size }.map { it[0] })
         // Without a hole, the costliest single mistakes are what there is to train.
-        if (holes.none { !it.isClosed }) look(Holes.costliest(moves, glances, SINGLES).filter { it.id !in looks })
+        // What costs most at first sight often turns out fine, so more of them follow until a few are certain.
+        var limit = SINGLES
+        while (limit <= SINGLES * 3 && holes.none { !it.isClosed }) {
+            look(Holes.costliest(moves, glances, limit).filter { it.id !in looks })
+            if (mistakes.size >= CERTAIN) break
+            limit += SINGLES
+        }
         updateReviews()
     }
 
@@ -742,10 +748,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         private const val REVIEWED_GAMES = 40
 
         /** The search for holes starts with so many of the latest games, to show the first ones early. */
-        private val STAGES = listOf(30, 100, 400, Int.MAX_VALUE)
+        private val STAGES = listOf(10, 30, 100, 400, Int.MAX_VALUE)
 
         /** So many single mistakes get a longer look when there is no hole. */
         private const val SINGLES = 8
+
+        /** So many of them have to be certain before the search goes on. */
+        private const val CERTAIN = 3
 
         /** So long the first launch waits for a hole, in milliseconds. */
         private const val PATIENCE = 45_000
