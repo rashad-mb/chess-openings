@@ -105,7 +105,10 @@ struct OpeningBook: Sendable {
         let eco: String
         let name: String
         /// "Sicilian Defense" for "Sicilian Defense: Najdorf Variation".
-        var family: String { String(name.prefix { $0 != ":" }) }
+        var family: String {
+            let name = String(name.prefix { $0 != ":" })
+            return name.range(of: ", with ").map { String(name[..<$0.lowerBound]) } ?? name
+        }
     }
 
     private var entries: [UInt64: Entry] = [:]

@@ -106,8 +106,8 @@ fun parseMoves(pgn: String, limit: Int): List<Move> {
 /** Opening names by position. */
 class OpeningBook(tsv: String) {
     data class Entry(val eco: String, val name: String) {
-        /** "Sicilian Defense" for "Sicilian Defense: Najdorf Variation". */
-        val family get() = name.substringBefore(':')
+        /** "Sicilian Defense" for "Sicilian Defense: Najdorf Variation", and "King's Indian Attack" for "King's Indian Attack, with e6". */
+        val family get() = name.substringBefore(':').substringBefore(", with ")
     }
 
     private val entries: Map<Long, Entry> = buildMap {

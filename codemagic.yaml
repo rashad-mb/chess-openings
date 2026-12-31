@@ -1,4 +1,5 @@
 # iPhone builds on Codemagic's Macs. GitHub Actions starts them (tools/codemagic.py), so nothing here starts by itself.
+# Started by hand on codemagic.io, they build the branch that was picked.
 # Only the M2 machines have free minutes: 250 a month.
 workflows:
   ipa:
@@ -10,9 +11,9 @@ workflows:
     scripts:
       - &commit
         name: Use the commit that was asked for
-        script: git fetch --depth 1 origin "$COMMIT" && git checkout --detach "$COMMIT"
+        script: '[ -z "$COMMIT" ] || { git fetch --depth 1 origin "$COMMIT" && git checkout --detach "$COMMIT"; }'
       - name: Build
-        script: tools/build-ipa.sh "$NUMBER"
+        script: tools/build-ipa.sh "${NUMBER:-1}"
     artifacts:
       - Openings.ipa
   walkthrough:

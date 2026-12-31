@@ -23,6 +23,13 @@ static std::atomic<bool> background{false};
 
 void engine_set_background(int isBackground) { background = isBackground != 0; }
 
+static std::atomic<bool> stopped{false};
+
+void engine_set_stop(int isStopped) {
+    stopped = isStopped != 0;
+    if (stopped) Threads.stop = true;
+}
+
 void engine_thread_will_search(void) {
 #ifdef __APPLE__
     pthread_set_qos_class_self_np(background ? QOS_CLASS_UTILITY : QOS_CLASS_USER_INITIATED, 0);
@@ -46,6 +53,7 @@ static void start_engine() {
     Endgames::init();
     Threads.set(1); // must exist before the hash table can be resized
     Options["Hash"] = std::string("32");
+    Options["Contempt"] = std::string("0"); // it favours the side to move, which makes good moves look like mistakes
     Search::clear();
 }
 
@@ -69,6 +77,7 @@ int engine_analyse(const char *fen, const char *onlyMove, int depth, int maxLine
     }
 
     Threads.start_thinking(pos, states, limits, false);
+    if (stopped) Threads.stop = true; // starting has just reset it
     Threads.main()->wait_for_search_finished();
 
     const Search::RootMoves &found = Threads.main()->rootMoves;

@@ -8,7 +8,8 @@ struct OpeningsApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
-                .tint(.brand)
+                .tint(Palette.theme.accent)
+                .foregroundStyle(Palette.theme.text)
         }
     }
 }
@@ -16,50 +17,20 @@ struct OpeningsApp: App {
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
+    @State private var lines = LinesState()
 
     var body: some View {
         @Bindable var model = model
-        if model.username.isEmpty {
-            SignInView()
+        if model.username.isEmpty || model.isStarting {
+            StartScreen()
         } else {
             TabView(selection: $model.tab) {
-                Tab("Openings", systemImage: "book", value: AppTab.openings) { OpeningsView() }
-                Tab("Games", systemImage: "checklist", value: AppTab.games) { GamesView() }
-                Tab("Puzzles", systemImage: "target", value: AppTab.puzzles) { PuzzlesView() }
-                Tab("Tree", systemImage: "arrow.triangle.branch", value: AppTab.tree) { TreeView() }
+                Tab("Fix", systemImage: "square.grid.2x2", value: AppTab.fix) { FixTab().background(Palette.theme.background) }
+                Tab("Holes", systemImage: "scope", value: AppTab.holes) { HolesTab().background(Palette.theme.background) }
+                Tab("My games", systemImage: "clock.arrow.circlepath", value: AppTab.games) { GamesTab().background(Palette.theme.background) }
+                Tab("Lines", systemImage: "arrow.triangle.branch", value: AppTab.lines) { LinesTab(state: lines).background(Palette.theme.background) }
             }
-            .tabBarMinimizeBehavior(.onScrollDown)
             .onChange(of: phase, initial: true) { if phase == .active { model.syncIfStale() } }
         }
-    }
-}
-
-struct SignInView: View {
-    @Environment(AppModel.self) private var model
-    @State private var name = ""
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        VStack(spacing: 20) {
-            Spacer()
-            Image("logo").resizable().scaledToFit().frame(width: 128).clipShape(.rect(cornerRadius: 28))
-            Text("What's your chess.com username?").font(.title2.bold()).multilineTextAlignment(.center)
-            TextField("Username", text: $name)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .textContentType(.username)
-                .submitLabel(.go)
-                .focused($focused)
-                .onSubmit { model.signIn(name) }
-                .padding()
-                .background(.quaternary.opacity(0.6), in: .capsule)
-            Button { model.signIn(name) } label: { Text("Load my games").frame(maxWidth: .infinity).padding(.vertical, 6) }
-                .prominent()
-                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-            Spacer()
-            Spacer()
-        }
-        .padding(28)
-        .onAppear { focused = true }
     }
 }

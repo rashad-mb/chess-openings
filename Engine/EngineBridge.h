@@ -16,6 +16,10 @@ typedef struct {
 /// Returns how many lines were written. Blocks, and must not be called concurrently.
 int engine_analyse(const char *fen, const char *onlyMove, int depth, int maxLines, EngineLine *lines);
 
+/// Ends the running search early, also from another thread, and every following one until it is called with 0. What a
+/// search returns then is worth nothing.
+void engine_set_stop(int isStopped);
+
 /// Makes the next searches run at low priority, which phones do on their slower, much cooler cores.
 void engine_set_background(int isBackground);
 

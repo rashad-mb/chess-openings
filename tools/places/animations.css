@@ -1,0 +1,32 @@
+.tw{animation:tw 3.4s ease-in-out infinite alternate}@keyframes tw{to{opacity:.15}}
+.cl{animation:cl 26s ease-in-out infinite alternate}@keyframes cl{to{transform:translateX(46px)}}
+.sails{animation:sp 14s linear infinite;transform-box:fill-box;transform-origin:center}@keyframes sp{to{transform:rotate(360deg)}}
+.au{animation:au 7s ease-in-out infinite alternate;transform-origin:50% 100%}@keyframes au{from{transform:skewX(-9deg) scaleY(.86);opacity:.5}to{transform:skewX(9deg) scaleY(1.1);opacity:.95}}
+.bob{animation:bob 3.2s ease-in-out infinite alternate}@keyframes bob{to{transform:translateY(4px) rotate(1.2deg)}}
+.fl{animation:fl .5s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:50% 100%}@keyframes fl{to{transform:scale(.86,1.12)}}
+.smoke{animation:smk 6.6s linear infinite}@keyframes smk{from{transform:scale(.4);opacity:.7}to{transform:translate(46px,-120px) scale(2.6);opacity:0}}
+.beam{transform-origin:195px 204px;animation:bm 7s ease-in-out infinite alternate}@keyframes bm{from{transform:rotate(-14deg)}to{transform:rotate(-140deg)}}
+.hand{animation:sp 60s linear infinite}.wheel{animation:sp 40s linear infinite}
+.bus{animation:bus 13s linear infinite}@keyframes bus{from{transform:translateX(-120px)}to{transform:translateX(420px)}}
+.bell{animation:bell 1.500s ease-in-out infinite alternate}@keyframes bell{from{transform:rotate(-16deg)}to{transform:rotate(16deg)}}
+.cupsign{animation:bell 3s ease-in-out infinite alternate}
+.ness{animation:ns 11s ease-in-out infinite;}@keyframes ns{0%,45%,100%{transform:translateY(52px);opacity:0}58%,86%{transform:none;opacity:1}}
+.snow{animation:snow 8s linear infinite}@keyframes snow{to{transform:translate(26px,520px)}}
+.fount{animation:fo 1.100s ease-in-out infinite alternate}@keyframes fo{from{transform:scaleY(.8)}to{transform:scaleY(1.12)}}
+.alice{offset-path:path('M0 74L0 0');offset-rotate:0deg;animation:al 9s ease-in-out infinite}@keyframes al{0%{offset-distance:0%;opacity:0}8%{opacity:1}70%,92%{offset-distance:100%;opacity:1}100%{offset-distance:100%;opacity:0}}
+.crown{transform-box:fill-box;transform-origin:50% 100%;animation:cr 9s infinite}@keyframes cr{0%,70%{transform:scale(0)}76%{transform:scale(1.35)}80%,100%{transform:scale(1)}}
+.glint{animation:tw 2.6s ease-in-out infinite alternate}
+.ray{animation:tw 3s ease-in-out infinite alternate}
+.bubble{animation:bub 8s linear infinite}@keyframes bub{to{transform:translate(12px,-420px);opacity:0}}
+.weed{animation:bell 3s ease-in-out infinite alternate}@keyframes wd{from{transform:skewX(-6deg)}to{transform:skewX(6deg)}}.weed{animation-name:wd}
+.squid{animation:sq 10s ease-in-out infinite}@keyframes sq{0%{transform:translate(-260px,30px)}50%{transform:translate(20px,-14px)}100%{transform:translate(280px,20px)}}
+.hatch{animation:ha 7s infinite}@keyframes ha{0%,40%,100%{opacity:0}48%,85%{opacity:1}}.peek{animation:pk 7s infinite;transform-box:fill-box}@keyframes pk{0%,48%,100%{opacity:0;transform:translateY(10px)}56%,80%{opacity:1;transform:none}}
+.phantom{animation:ph 12s ease-in-out infinite}@keyframes ph{0%,30%,100%{opacity:0;transform:translate(-70px,8px)}42%{opacity:1}60%{opacity:1;transform:translate(14px,0)}80%{opacity:0;transform:translate(60px,10px)}}
+.drape{transform-origin:0 0;animation:dr 4s ease-in-out infinite alternate}@keyframes dr{from{transform:scaleX(.9)}to{transform:scaleX(1.12)}}
+.bat{animation:bt .32s ease-in-out infinite alternate}@keyframes bt{to{transform:scaleY(.45)}}
+.rider{animation:rd 7s linear infinite}@keyframes rd{0%{transform:translateX(-160px)}65%,100%{transform:translateX(420px)}}.gal{animation:gal .34s ease-in-out infinite alternate}@keyframes gal{to{transform:translateY(-7px) rotate(-1.5deg)}}
+.parade{animation:pr 13s linear infinite}@keyframes pr{from{transform:translateX(-250px)}to{transform:translateX(400px)}}.hopa{animation:hp .42s ease-in-out infinite alternate}@keyframes hp{to{transform:translateY(-7px)}}.notes3{animation:n3 1.6s ease-out infinite}@keyframes n3{to{transform:translate(18px,-34px);opacity:0}}
+.fall{animation:tw 1.2s ease-in-out infinite alternate}@keyframes none{}
+.ship{animation:shp 11s ease-in-out infinite alternate}@keyframes shp{from{transform:translate(20px,8px)}to{transform:translate(-250px,-14px)}}
+.lamp{animation:lamp 2.4s ease-in-out infinite alternate}@keyframes lamp{from{opacity:.7}}
+.sail{animation:sail 9s ease-in-out infinite alternate}@keyframes sail{from{transform:translateX(-46px)}to{transform:translateX(46px)}}

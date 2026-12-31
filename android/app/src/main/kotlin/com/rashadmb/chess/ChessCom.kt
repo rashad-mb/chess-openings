@@ -3,6 +3,7 @@ package com.rashadmb.chess
 import android.util.Log
 import com.rashadmb.chess.core.Game
 import com.rashadmb.chess.core.MonthlyArchive
+import com.rashadmb.chess.core.Player
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -51,6 +52,9 @@ class GameArchive(
 
 /** Where games come from. */
 interface GameSource {
+    /** Ratings and experience. Fails when there is no such player. */
+    suspend fun player(name: String): Player
+
     /** Months with games, newest first. */
     suspend fun months(player: String): List<Month>
     suspend fun games(player: String, month: Month): List<Game>
@@ -64,7 +68,7 @@ object ChessCom : GameSource {
 
     private suspend fun fetch(path: String, player: String): String {
         val name = URLEncoder.encode(player.lowercase(Locale.ROOT), "UTF-8").replace("+", "%20")
-        val url = URL("https://api.chess.com/pub/player/$name/games/$path")
+        val url = URL("https://api.chess.com/pub/player/$name$path")
         repeat(3) { attempt ->
             val connection = url.openConnection() as HttpURLConnection
             connection.connectTimeout = 20_000
@@ -89,18 +93,22 @@ object ChessCom : GameSource {
         throw Failure("chess.com is busy. Try again in a minute.")
     }
 
+    override suspend fun player(name: String): Player = withContext(Dispatchers.IO) {
+        Player.of(name, fetch("", name), fetch("/stats", name))
+    }
+
     @Serializable
     private class Archives(val archives: List<String>)
 
     override suspend fun months(player: String): List<Month> = withContext(Dispatchers.IO) {
-        json.decodeFromString<Archives>(fetch("archives", player)).archives.reversed().mapNotNull { url ->
+        json.decodeFromString<Archives>(fetch("/games/archives", player)).archives.reversed().mapNotNull { url ->
             val parts = url.split('/').takeLast(2).mapNotNull { it.toIntOrNull() }
             if (parts.size == 2) Month(parts[0], parts[1]) else null
         }
     }
 
     override suspend fun games(player: String, month: Month): List<Game> = withContext(Dispatchers.IO) {
-        parse(fetch(month.path, player), player)
+        parse(fetch("/games/${month.path}", player), player)
     }
 
     fun parse(text: String, player: String): List<Game> =

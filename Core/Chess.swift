@@ -22,11 +22,6 @@ struct Piece: Hashable, Sendable {
     var side: Side { raw & 8 == 0 ? .white : .black }
 
     func belongs(to side: Side) -> Bool { raw != 0 && self.side == side }
-
-    /// Asset name, such as "wN".
-    var imageName: String {
-        (side == .white ? "w" : "b") + String(" PNBRQK"[String.Index(utf16Offset: Int(raw & 7), in: " PNBRQK")])
-    }
 }
 
 /// Squares run from a1 = 0 to h8 = 63.

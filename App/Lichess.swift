@@ -10,7 +10,7 @@ actor Lichess {
         let count: Int
     }
     /// Nil for positions that Lichess doesn't have.
-    private var known: [Request: [EngineMove]?] = [:]
+    private var known: [Request: [ScoredMove]?] = [:]
     /// Lichess allows one request at a time, so each waits for the one before it.
     private var last: Task<Void, Never>?
     /// No requests until then, because Lichess asked for a break or can't be reached.
@@ -31,7 +31,7 @@ actor Lichess {
     }()
 
     /// The best `count` moves, or nil when the phone has to work them out itself.
-    func evaluate(_ position: Position, count: Int) async -> [EngineMove]? {
+    func evaluate(_ position: Position, count: Int) async -> [ScoredMove]? {
         let request = Request(position: position.epd, count: count)
         let previous = last
         let task = Task {
@@ -56,7 +56,7 @@ actor Lichess {
             breaks = 0
             let found = (try? JSONDecoder().decode(CloudEvaluation.self, from: data))?.moves(in: position) ?? []
             let isComplete = found.count >= min(request.count, position.legalMoves().count) && !found.isEmpty
-            known[request] = .some(isComplete ? found.prefix(request.count).map { EngineMove(move: $0.move, score: $0.score, line: $0.line) } : nil)
+            known[request] = .some(isComplete ? Array(found.prefix(request.count)) : nil)
         case 400, 404:
             breaks = 0
             known[request] = .some(nil)

@@ -6,82 +6,6 @@ struct Idea: Hashable, Sendable {
     let route: [Square]
 
     var moves: [Move] { zip(route, route.dropFirst()).map { Move($0, $1) } }
-    private var isShort: Bool { route[route.count - 1] > route[0] }
-
-    /// "e5", "Nf1", "O-O"
-    var name: String {
-        if kind == .king { return isShort ? "O-O" : "O-O-O" }
-        return ["", "", "N", "B", "R", "Q", ""][Int(kind.rawValue)] + squareName(route[route.count - 1])
-    }
-
-    /// "push e5", "bring your knight to g3 via f1"
-    func text(owner: String) -> String {
-        let goal = squareName(route[route.count - 1])
-        switch kind {
-        case .king: return isShort ? "castle short" : "castle long"
-        case .pawn: return route.count == 2 ? "push \(goal)" : "push the \(goal.prefix(1))-pawn to \(goal)"
-        default:
-            let via = route.dropFirst().dropLast().map(squareName).joined(separator: " and ")
-            return "bring \(owner) \(kind.name) to \(goal)" + (via.isEmpty ? "" : " via \(via)")
-        }
-    }
-
-    /// How far the piece has come after some moves, and what is left. `rest` is nil when it arrived or went elsewhere.
-    func after(_ moves: [Move]) -> (isDone: Bool, rest: Idea?) {
-        var square = route[0], reached = 0
-        let last = route.count - 1
-        for move in moves {
-            if move.from == square {
-                square = move.to
-                if reached < last, square == route[reached + 1] { reached += 1 } else if square == route[last] { reached = last }
-            } else if move.to == square {
-                return (reached == last, nil) // taken
-            }
-        }
-        if reached == last { return (true, nil) }
-        return (false, square == route[reached] ? Idea(kind: kind, route: Array(route.dropFirst(reached))) : nil)
-    }
-}
-
-/// What one side wants to do in the next moves.
-struct Strategy: Hashable, Sendable {
-    let side: Side
-    let ideas: [Idea]
-
-    /// What the ideas have in common. `opponent` is the square of the other king.
-    func title(opponent: Square) -> String {
-        let pawns = ideas.filter { $0.kind == .pawn }.map { $0.route[$0.route.count - 1] }
-        /// Moving a pawn by one square is usually not an attack.
-        func storms(_ files: ClosedRange<Int>) -> Bool {
-            pawns.contains { files.contains($0 & 7) && (side == .white ? $0 >> 3 : 7 - $0 >> 3) >= 3 }
-        }
-        if storms(6...7) && opponent & 7 >= 5 || storms(0...1) && opponent & 7 <= 2 { return "Attack the king" }
-        if storms(0...1) { return "Pawns on the queenside" }
-        if storms(6...7) { return "Space on the kingside" }
-        if pawns.contains(where: { (2...5).contains($0 & 7) }) { return "Pawns in the center" }
-        return ideas.contains { $0.kind == .king } ? "Get the king safe" : "Better squares for the pieces"
-    }
-
-    /// The ideas in a sentence, for the player `reader`. `position` is where they start.
-    func text(in position: Position, reader: Side) -> String {
-        let isOwn = side == reader
-        let own = position.with(turn: side)
-        let parts = ideas.enumerated().map { i, idea -> String in
-            var text = idea.text(owner: isOwn ? "your" : "their")
-            // The first move is on the board, so what it attacks can be said.
-            if i == 0, idea.route.count == 2, own.isLegal(idea.moves[0]),
-               let attack = own.ideas(of: idea.moves[0], reader: reader).first(where: { $0.hasPrefix("attacks") }) {
-                text += ", which \(attack)"
-            }
-            return text
-        }
-        func list(_ items: [String]) -> String {
-            items.count < 2 ? items.joined() : items.dropLast().joined(separator: ", ") + " and " + items[items.count - 1]
-        }
-        // A list with a clause in it reads better as two sentences.
-        let sentence = parts.count > 1 && parts[0].contains(", which") ? "\(parts[0]). Then \(list(Array(parts.dropFirst())))" : list(parts)
-        return isOwn ? sentence.prefix(1).uppercased() + sentence.dropFirst() + "." : "They want to \(sentence)."
-    }
 }
 
 /// What strong players do next, by pawn structure. tools/make_plans.py makes the table and explains it; its function
@@ -89,8 +13,8 @@ struct Strategy: Hashable, Sendable {
 struct StrategyBook: Sendable {
     /// A plan with fewer ideas isn't one.
     static let minimum = 2
-    /// The table starts where openings begin to differ.
-    static let firstPly = 9
+    /// So many are filled up to.
+    static let enough = 4
 
     /// The rest of each line, which is only read when its structure is on the board.
     private var lines: [Substring: Substring] = [:]
@@ -120,8 +44,8 @@ struct StrategyBook: Sendable {
         return found
     }
 
-    /// Up to three ideas for `side` that can be played one after the other. Without the moves in `unsound`.
-    func ideas(in position: Position, for side: Side, without unsound: Set<Move> = []) -> [Idea] {
+    /// Up to `limit` ideas for `side` that can be played one after the other. Without the moves in `unsound`.
+    func ideas(in position: Position, for side: Side, without unsound: Set<Move> = [], limit: Int = 5) -> [Idea] {
         func turned(_ s: Square) -> Square { side == .white ? s : s ^ 56 }
         let levels = StrategyBook.keys(position, side).map(entries)
         let kings = StrategyBook.wing(position, side) + StrategyBook.wing(position, side.other)
@@ -145,14 +69,32 @@ struct StrategyBook: Sendable {
         var chosen: [Entry] = []
         for entry in found {
             let next = (chosen + [entry]).sorted { ($0.time, $0.text) < ($1.time, $1.text) }
-            if canPlay(next.flatMap(\.idea.moves), in: position, side) { chosen = next }
-            if chosen.count == 3 { break }
+            if StrategyBook.canPlay(next.flatMap(\.idea.moves), in: position, side) { chosen = next }
+            if chosen.count == limit { break }
         }
         return chosen.map(\.idea)
     }
 
+    /// Where the structure says too little, the player's next moves in the engine's `line` fill the plan up. Captures depend on
+    /// the opponent, so quiet moves come first.
+    static func fill(_ ideas: [Idea], in position: Position, for side: Side, with line: [Move]) -> [Idea] {
+        var own: [(idea: Idea, isCapture: Bool)] = []
+        var now = position
+        for move in line {
+            guard now.isLegal(move) else { break }
+            if now.turn == side { own.append((Idea(kind: now.board[move.from].kind!, route: [move.from, move.to]), !now.board[move.to].isEmpty)) }
+            now = now.after(move)
+        }
+        var chosen = ideas
+        for (idea, isCapture) in own where chosen.count < enough {
+            if isCapture || chosen.contains(where: { $0.route[0] == idea.route[0] || $0.route.contains(idea.route[1]) }) { continue }
+            if canPlay((chosen + [idea]).flatMap(\.moves), in: position, side) { chosen.append(idea) }
+        }
+        return chosen.count >= minimum ? chosen : own.prefix(3).map(\.idea)
+    }
+
     /// Whether the moves are legal one after the other, without the opponent moving and without taking anything.
-    private func canPlay(_ moves: [Move], in position: Position, _ side: Side) -> Bool {
+    private static func canPlay(_ moves: [Move], in position: Position, _ side: Side) -> Bool {
         var now = position
         for move in moves {
             now = now.with(turn: side)

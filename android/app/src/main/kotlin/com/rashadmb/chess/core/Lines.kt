@@ -1,172 +1,126 @@
 package com.rashadmb.chess.core
 
-/** One line of an opening, as the player sees and practises it. */
-data class OpeningLine(
-    val path: List<Move>,
-    val status: Status,
-    /** Whether it ends with a position the player still has to find the answer to. */
-    val isOpen: Boolean,
-    /** What goes wrong in the player's games on the way, by position. */
-    val puzzles: Map<Long, Puzzle>,
-    /** How many games have got to where the line leaves the others of its opening. */
-    val games: Int,
-) {
-    /** In the order they are practised. */
-    enum class Status {
-        /** Something in it went wrong, in a game or the last time it was practised. */
-        SHAKY,
+/** The moves that followed a position in the player's games, laid out as branches from left to right. */
+class LineMap(val nodes: List<Node>, val rows: Int) {
+    /** [depth] is 0 for the position itself. [row] is where it stands, and can lie between two rows. */
+    class Node(
+        val path: List<Move>,
+        val move: Move?,
+        val tally: Tally,
+        val depth: Int,
+        val row: Double,
+        /** Index of the node it follows. */
+        val parent: Int?,
+        /** Set where the name of the opening changes. */
+        val name: String?,
+        /** For the entry that stands for moves not shown: how many there are. 0 when only the way back to the first ones is left. */
+        val more: Int? = null,
+    )
 
-        /** The opponent's last move has no answer. */
-        MISSING,
-
-        /** Not practised to the end yet. */
-        NEW,
-        KNOWN,
+    /** A move on the way to its place. [next] are the moves that can still be shown after it. */
+    private class Item(val path: List<Move>, val tally: Tally, val move: Move?, val depth: Int, val next: List<GameTree.Branch>) {
+        val shown = ArrayList<Item>()
     }
 
-    /** What goes wrong first, with the number of the move. */
-    val problem: Pair<Puzzle, Int>? get() = puzzles.values.minByOrNull { it.path.size }?.let { it to it.path.size / 2 + 1 }
-
     companion object {
-        /** Only the costliest problems that no line leads to are worth a line of their own. */
-        private const val EXTRAS = 3
+        /** Branches this much rarer than the position aren't shown further right. */
+        private const val RARE = 0.012
 
         /**
-         * All lines of one color by opening, weakest first. [gaps] are the opponents' moves without an answer, [fixes]
-         * everything that costs the player points, and [answers] the best moves for positions without one.
+         * As many branches as fit into [room] rows, two moves deep, the most played first. The first [skipped] moves are
+         * left out, to page through the rarer ones.
          */
-        fun all(
-            repertoire: Repertoire, tree: GameTree, gaps: List<Repertoire.Gap>, fixes: List<Fix>, answers: Map<String, Move>,
-            records: Map<String, PuzzleRecord>, book: OpeningBook,
-        ): Map<String, List<OpeningLine>> {
-            class Draft(val path: List<Move>, val isOpen: Boolean) {
-                val puzzles = HashMap<Long, Puzzle>()
-            }
-
-            val drafts = HashMap<String, ArrayList<Draft>>()
-            fun draft(opening: String, path: List<Move>, isOpen: Boolean) =
-                Draft(path, isOpen).also { drafts.getOrPut(opening, ::ArrayList).add(it) }
-
-            // A problem belongs to one line only, the most played one: otherwise it would show in all that share it.
-            val stored = repertoire.lines()
-            val home = HashMap<Long, Pair<Draft, Int>>()
-            for (line in stored) {
-                val item = draft(book.name(line)?.family ?: "Other", line, isOpen = false)
-                val games = played(line, tree)
-                var position = Position.START
-                for (move in line) {
-                    if (position.turn == repertoire.side && games > (home[position.key]?.second ?: -1)) home[position.key] = item to games
-                    position = position.after(move)
+        fun of(tree: GameTree, names: OpeningNames, path: List<Move>, room: Int, skipped: Int = 0): LineMap {
+            val start = tree[path.position.key]
+            val root = Item(path, start?.tally ?: Tally(), null, 0, start?.branches.orEmpty().drop(skipped))
+            fun hasMore() = skipped > 0 || root.shown.size < root.next.size
+            fun leaves(item: Item): Int =
+                if (item.shown.isEmpty()) 1 else item.shown.sumOf(::leaves) + if (item === root && hasMore()) 1 else 0
+            val open = arrayListOf(root)
+            while (open.isNotEmpty()) {
+                // Three of the next moves come first, so that there is always a choice.
+                val item = if (root in open && root.shown.size < 3 && root.shown.size < root.next.size) root
+                else open.filter { it.shown.size < it.next.size }.maxByOrNull { it.next[it.shown.size].tally.total } ?: break
+                val branch = item.next[item.shown.size]
+                if (item !== root && (branch.tally.total < 2 || branch.tally.total < root.tally.total * RARE)) {
+                    open.remove(item)
+                    continue
+                }
+                val moves = item.path + branch.move
+                val child = Item(moves, branch.tally, branch.move, item.depth + 1, tree[moves.position.key]?.branches.orEmpty())
+                item.shown.add(child)
+                if (leaves(root) > room) {
+                    item.shown.removeAt(item.shown.lastIndex)
+                    open.remove(item)
+                } else if (child.depth < 2) {
+                    open.add(child)
                 }
             }
-            val open = HashMap<Long, Draft>()
-            for (gap in gaps) {
-                val position = gap.path.position
-                if (position.key in open) continue
-                val item = draft(book.name(gap.path)?.family ?: "Other", gap.path, isOpen = true)
-                open[position.key] = item
-                answers[position.epd]?.let { item.puzzles[position.key] = Puzzle(repertoire.side, gap.path, it, null, gap.tally.total, position.epd) }
-            }
-            val extras = HashMap<String, Int>()
-            for (fix in fixes) {
-                if (fix.source is Fix.Source.Unanswered) continue
-                val puzzles = fix.waiting(records).associateBy { it.position.key }
-                var isPlaced = false
-                for ((key, puzzle) in puzzles) {
-                    // The repertoire's own move is the one to learn, whatever the engine prefers.
-                    val item = open[key] ?: home[key]?.first?.takeIf { repertoire.contains(puzzle.best, key) } ?: continue
-                    item.puzzles[key] = puzzle
-                    isPlaced = true
+            val nodes = ArrayList<Node?>()
+            var row = 0
+            fun add(item: Item, parent: Int?, name: String?): Double {
+                val at = nodes.size
+                nodes.add(null)
+                val own = names.of(item.path)
+                val rows = item.shown.map { add(it, at, own) }.toMutableList()
+                if (item === root && hasMore()) {
+                    nodes.add(Node(path, null, Tally(), 1, row.toDouble(), at, null, root.next.size - root.shown.size))
+                    rows.add(row++.toDouble())
                 }
-                val (key, puzzle) = puzzles.entries.firstOrNull() ?: continue
-                if (isPlaced || extras.merge(fix.opening, 1, Int::plus)!! > EXTRAS) continue
-                draft(fix.opening, puzzle.path, isOpen = true).puzzles[key] = puzzle
+                val middle = if (rows.isEmpty()) row++.toDouble() else (rows.first() + rows.last()) / 2
+                nodes[at] = Node(item.path, item.move, item.tally, item.depth, middle, parent, own.takeIf { it != name && item !== root })
+                return middle
             }
-
-            return drafts.mapValues { (_, items) ->
-                val forks = forks(items.map { it.path })
-                items.mapIndexed { i, item ->
-                    val cards = repertoire.answersIn(item.path).map { it.card!! }
-                    val isGap = open[item.path.position.key] === item
-                    val status = when {
-                        isGap -> Status.MISSING
-                        item.puzzles.isNotEmpty() || cards.any { !it.isKnown && it.misses > 0 } -> Status.SHAKY
-                        cards.any { !it.isKnown } -> Status.NEW
-                        else -> Status.KNOWN
-                    }
-                    val games = tree[item.path.take(forks[i].lastOrNull() ?: item.path.size).position.key]?.tally?.total ?: 0
-                    OpeningLine(item.path, status, item.isOpen, item.puzzles, games)
-                }.sortedWith(compareBy<OpeningLine> { it.status }.thenByDescending { it.games })
-            }
+            add(root, null, null)
+            return LineMap(nodes.map { it!! }, row)
         }
+    }
+}
 
-        /** How many games follow a line, counted at every move. */
-        private fun played(line: List<Move>, tree: GameTree): Int {
+/** Names of openings for the ways into them. */
+class OpeningNames(private val book: OpeningBook, private val tree: GameTree) {
+    /** The openings that most games end up in, by early position. */
+    private val ends: Map<Long, String> = buildMap {
+        val found = HashMap<Long, HashMap<String, Int>>()
+        for (game in tree.games) {
+            val family = book.name(game.moves)?.family ?: continue
             var position = Position.START
-            return line.sumOf { move ->
+            for (move in game.moves.take(EARLY)) {
                 position = position.after(move)
-                tree[position.key]?.tally?.total ?: 0
+                found.getOrPut(position.key) { HashMap() }.merge(family, 1, Int::plus)
             }
         }
-
-        /** For each path, after how many moves it has just left some of the others. */
-        fun forks(paths: List<List<Move>>): List<List<Int>> = paths.map { path ->
-            paths.mapNotNullTo(sortedSetOf()) { other ->
-                val shared = path.zip(other).takeWhile { (a, b) -> a == b }.size
-                (shared + 1).takeIf { shared < path.size }
-            }.toList()
+        for ((key, families) in found) {
+            val (name, count) = families.maxBy { it.value }
+            if (2 * count > families.values.sum()) put(key, name)
         }
+    }
+
+    /**
+     * The last name on the way. First moves such as 1. Nf3 have names that say little, so there it is the opening that
+     * most of the player's games go on to.
+     */
+    fun of(path: List<Move>): String? {
+        val name = book.name(path)?.name ?: return null
+        if (name !in VAGUE || path.size > EARLY) return name
+        return ends[path.position.key]?.takeIf { it !in VAGUE } ?: name
+    }
+
+    /** The names on the way, the last one first. */
+    fun all(path: List<Move>): List<String> = path.indices.reversed().mapNotNull { of(path.take(it + 1)) }.distinct()
+
+    private companion object {
+        const val EARLY = 4
+        val VAGUE = setOf("Zukertort Opening", "King's Pawn Game", "King's Pawn Opening", "Queen's Pawn Game", "Indian Defense", "King's Knight Opening")
     }
 }
 
-/** The positions of a problem that haven't been solved since it last went wrong. */
-fun Fix.waiting(records: Map<String, PuzzleRecord>): List<Puzzle> {
-    val lesson = (source as? Fix.Source.Repeated)?.lesson ?: return puzzles
-    return puzzles.filterNot { puzzle -> records[puzzle.id]?.let { it.streak > 0 && it.last > lesson.latest } == true }
-}
+/** What a branch is called next to the name of its opening: "Najdorf Variation". */
+val String.variation get() = substringAfter(": ")
 
-/** Lines that begin with the same moves, up to one of the opponent's. */
-data class LineGroup(
-    /** The moves the lines share. */
-    val path: List<Move>,
-    /** The lengths of [path] at which the group leaves others, or its whole length when there are none. */
-    val heads: List<Int>,
-    /** How many games have begun like this. */
-    val games: Int,
-    val rows: List<Row>,
-) {
-    /** [forks] are the lengths of the line at which it leaves others of the group. */
-    data class Row(val line: OpeningLine, val forks: List<Int>)
+fun List<Move>.startsWith(other: List<Move>) = size >= other.size && subList(0, other.size) == other
 
-    companion object {
-        private const val ROWS = 6
-        private const val GROUPS = 12
-
-        /** Splits the lines of an opening by the moves they begin with, until the groups are short enough to read. */
-        fun of(lines: List<OpeningLine>, tree: GameTree): List<LineGroup> {
-            class Part(val head: Int, val items: List<OpeningLine>) {
-                /** The number of moves they share. */
-                val shared = items.minOf { item -> item.path.zip(items[0].path).takeWhile { (a, b) -> a == b }.size }
-
-                /** One line can end where others go on. */
-                val canSplit = items.size > 1 && items.all { it.path.size > shared }
-                fun split() = items.groupBy { it.path[shared] }.values.map { Part(shared + 1, it) }
-            }
-            if (lines.isEmpty()) return emptyList()
-            val parts = arrayListOf(Part(0, lines))
-            while (true) {
-                val (part, split) = parts.filter { it.canSplit && it.items.size > ROWS }.sortedByDescending { it.items.size }
-                    .map { it to it.split() }.firstOrNull { (_, split) -> parts.size - 1 + split.size <= GROUPS } ?: break
-                parts.remove(part)
-                parts += split
-            }
-            val heads = OpeningLine.forks(parts.map { it.items[0].path.take(it.head) })
-            return parts.mapIndexed { index, part ->
-                val path = part.items[0].path.take(part.shared)
-                val head = if (part.head == 0) part.shared else part.head
-                val forks = OpeningLine.forks(part.items.map { it.path })
-                LineGroup(path, heads[index].ifEmpty { listOf(head) }, tree[path.take(head).position.key]?.tally?.total ?: 0, part.items.mapIndexed { i, line -> Row(line, forks[i]) })
-            }.sortedByDescending { it.games }
-        }
-    }
+/** A branch the player trains on its own. */
+data class Branch(val side: Side, val path: List<Move>, val name: String) {
+    operator fun contains(spot: Spot) = spot.side == side && spot.path.startsWith(path)
 }

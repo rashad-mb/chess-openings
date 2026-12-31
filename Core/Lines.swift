@@ -1,210 +1,155 @@
 import Foundation
 
-/// One line of an opening, as the player sees and practises it.
-struct OpeningLine: Hashable, Sendable {
-    /// In the order they are practised.
-    enum Status: Int, Sendable, CaseIterable {
-        /// Something in it went wrong, in a game or the last time it was practised.
-        case shaky
-        /// The opponent's last move has no answer.
-        case missing
-        /// Not practised to the end yet.
-        case new
-        case known
+/// The moves that followed a position in the player's games, laid out as branches from left to right.
+struct LineMap: Sendable {
+    /// `depth` is 0 for the position itself. `row` is where it stands, and can lie between two rows.
+    struct Node: Identifiable, Hashable, Sendable {
+        let path: [Move]
+        let move: Move?
+        let tally: Tally
+        let depth: Int
+        var row: Double
+        /// Index of the node it follows.
+        let parent: Int?
+        /// Set where the name of the opening changes.
+        let name: String?
+        /// For the entry that stands for moves not shown: how many there are. 0 when only the way back to the first is left.
+        var more: Int?
+
+        var id: String { more != nil ? "more" : path.map(\.uci).joined(separator: " ") }
     }
+    let nodes: [Node]
+    let rows: Int
 
-    let path: [Move]
-    let status: Status
-    /// Whether it ends with a position the player still has to find the answer to.
-    let isOpen: Bool
-    /// What goes wrong in the player's games on the way, by position.
-    let puzzles: [UInt64: Puzzle]
-    /// How many games have got to where the line leaves the others of its opening.
-    let games: Int
+    /// Branches this much rarer than the position aren't shown further right.
+    private static let rare = 0.012
 
-    /// What goes wrong first, with the number of the move.
-    var problem: (puzzle: Puzzle, move: Int)? {
-        puzzles.values.min { $0.path.count < $1.path.count }.map { ($0, $0.path.count / 2 + 1) }
-    }
+    /// A move on the way to its place. `next` are the moves that can still be shown after it.
+    private final class Item {
+        let path: [Move], tally: Tally, move: Move?, depth: Int, next: [GameTree.Branch]
+        var shown: [Item] = []
 
-    /// Only the costliest problems that no line leads to are worth a line of their own.
-    private static let extras = 3
-
-    /// All lines of one color by opening, weakest first. `gaps` are the opponents' moves without an answer, `fixes`
-    /// everything that costs the player points, and `answers` the best moves for positions without one.
-    static func all(
-        repertoire: Repertoire, tree: GameTree, gaps: [Repertoire.Gap], fixes: [Fix], answers: [String: Move],
-        records: [String: PuzzleRecord], book: OpeningBook
-    ) -> [String: [OpeningLine]] {
-        struct Draft {
-            let opening: String
-            let path: [Move]
-            let isOpen: Bool
-            var puzzles: [UInt64: Puzzle] = [:]
-        }
-        func family(_ path: [Move]) -> String { book.name(of: path)?.family ?? "Other" }
-
-        var drafts: [Draft] = []
-        // A problem belongs to one line only, the most played one: otherwise it would show in all that share it.
-        var home: [UInt64: (draft: Int, games: Int)] = [:]
-        for line in repertoire.lines() {
-            var own: [UInt64] = [], games = 0
-            var position = Position.start
-            for move in line {
-                if position.turn == repertoire.side { own.append(position.key) }
-                position = position.after(move)
-                games += tree[position.key]?.tally.total ?? 0
-            }
-            for key in own where games > home[key]?.games ?? -1 { home[key] = (drafts.count, games) }
-            drafts.append(Draft(opening: family(line), path: line, isOpen: false))
-        }
-        var open: [UInt64: Int] = [:]
-        for gap in gaps {
-            let position = gap.path.position
-            if open[position.key] != nil { continue }
-            open[position.key] = drafts.count
-            var draft = Draft(opening: family(gap.path), path: gap.path, isOpen: true)
-            if let best = answers[position.epd] {
-                draft.puzzles[position.key] = Puzzle(side: repertoire.side, path: gap.path, best: best, mistake: nil, games: gap.tally.total)
-            }
-            drafts.append(draft)
-        }
-        var extras: [String: Int] = [:]
-        for fix in fixes {
-            if case .unanswered = fix.source { continue }
-            let puzzles = fix.waiting(records)
-            var isPlaced = false
-            for puzzle in puzzles {
-                let key = puzzle.position.key
-                // The repertoire's own move is the one to learn, whatever the engine prefers.
-                let line = repertoire.contains(puzzle.best, at: key) ? home[key]?.draft : nil
-                guard let draft = open[key] ?? line else { continue }
-                drafts[draft].puzzles[key] = puzzle
-                isPlaced = true
-            }
-            guard let puzzle = puzzles.first, !isPlaced else { continue }
-            extras[fix.opening, default: 0] += 1
-            if extras[fix.opening]! > OpeningLine.extras { continue }
-            drafts.append(Draft(opening: fix.opening, path: puzzle.path, isOpen: true, puzzles: [puzzle.position.key: puzzle]))
-        }
-
-        let gapDrafts = Set(open.values)
-        return Dictionary(grouping: drafts.indices, by: { drafts[$0].opening }).mapValues { items in
-            let forks = OpeningLine.forks(items.map { drafts[$0].path })
-            let lines = zip(items, forks).map { item, forks in
-                let draft = drafts[item]
-                let cards = repertoire.answers(in: draft.path).map { $0.card! }
-                let status: Status =
-                    if gapDrafts.contains(item) {
-                        .missing
-                    } else if !draft.puzzles.isEmpty || cards.contains(where: { !$0.isKnown && $0.misses > 0 }) {
-                        .shaky
-                    } else if cards.contains(where: { !$0.isKnown }) {
-                        .new
-                    } else {
-                        .known
-                    }
-                let games = tree[Array(draft.path.prefix(forks.last ?? draft.path.count)).position.key]?.tally.total ?? 0
-                return OpeningLine(path: draft.path, status: status, isOpen: draft.isOpen, puzzles: draft.puzzles, games: games)
-            }
-            // Equal ones keep their order.
-            return lines.enumerated().sorted { a, b in
-                (a.element.status.rawValue, -a.element.games, a.offset) < (b.element.status.rawValue, -b.element.games, b.offset)
-            }
-            .map(\.element)
+        init(path: [Move], tally: Tally, move: Move?, depth: Int, next: [GameTree.Branch]) {
+            self.path = path
+            self.tally = tally
+            self.move = move
+            self.depth = depth
+            self.next = next
         }
     }
 
-    /// For each path, after how many moves it has just left some of the others.
-    static func forks(_ paths: [[Move]]) -> [[Int]] {
-        paths.map { path in
-            Set(paths.compactMap { other in
-                let shared = path.shared(with: other)
-                return shared < path.count ? shared + 1 : nil
-            })
-            .sorted()
+    /// As many branches as fit into `room` rows, two moves deep, the most played first. The first `skipped` moves are left
+    /// out, to page through the rarer ones.
+    init(tree: GameTree, names: OpeningNames, path: [Move], room: Int, skipped: Int = 0) {
+        let start = tree[path.position.key]
+        let root = Item(path: path, tally: start?.tally ?? Tally(), move: nil, depth: 0, next: Array((start?.branches ?? []).dropFirst(skipped)))
+        var hasMore: Bool { skipped > 0 || root.shown.count < root.next.count }
+        func leaves(_ item: Item) -> Int {
+            item.shown.isEmpty ? 1 : item.shown.reduce(0) { $0 + leaves($1) } + (item === root && hasMore ? 1 : 0)
         }
-    }
-}
-
-private extension [Move] {
-    /// How many moves two lines have in common at their start.
-    func shared(with other: [Move]) -> Int { zip(self, other).prefix { $0 == $1 }.count }
-}
-
-extension Fix {
-    /// The positions of a problem that haven't been solved since it last went wrong.
-    func waiting(_ records: [String: PuzzleRecord]) -> [Puzzle] {
-        guard case .repeated(let lesson) = source else { return puzzles }
-        return puzzles.filter { puzzle in
-            guard let record = records[puzzle.id] else { return true }
-            return record.streak == 0 || record.last <= lesson.latest
-        }
-    }
-}
-
-/// Lines that begin with the same moves, up to one of the opponent's.
-struct LineGroup: Hashable, Sendable {
-    struct Row: Hashable, Sendable {
-        let line: OpeningLine
-        /// The lengths of the line at which it leaves others of the group.
-        let forks: [Int]
-    }
-
-    /// The moves the lines share.
-    let path: [Move]
-    /// The lengths of `path` at which the group leaves others, or its whole length when there are none.
-    let heads: [Int]
-    /// How many games have begun like this.
-    let games: Int
-    let rows: [Row]
-
-    private static let rows = 6
-    private static let groups = 12
-
-    /// Splits the lines of an opening by the moves they begin with, until the groups are short enough to read.
-    static func of(_ lines: [OpeningLine], tree: GameTree) -> [LineGroup] {
-        struct Part {
-            let head: Int
-            let lines: [OpeningLine]
-            /// The number of moves they share.
-            let shared: Int
-
-            init(head: Int, lines: [OpeningLine]) {
-                self.head = head
-                self.lines = lines
-                shared = lines.map { $0.path.shared(with: lines[0].path) }.min()!
-            }
-
-            /// One line can end where others go on.
-            var canSplit: Bool { lines.count > 1 && lines.allSatisfy { $0.path.count > shared } }
-
-            func split() -> [Part] {
-                var order: [Move] = [], byMove: [Move: [OpeningLine]] = [:]
-                for line in lines {
-                    let move = line.path[shared]
-                    if byMove[move] == nil { order.append(move) }
-                    byMove[move, default: []].append(line)
+        var open = [root]
+        while !open.isEmpty {
+            // Three of the next moves come first, so that there is always a choice.
+            var item = root
+            if !(open.contains { $0 === root } && root.shown.count < 3 && root.shown.count < root.next.count) {
+                var found: Item?
+                for other in open where other.shown.count < other.next.count {
+                    if found.map({ other.next[other.shown.count].tally.total > $0.next[$0.shown.count].tally.total }) ?? true { found = other }
                 }
-                return order.map { Part(head: shared + 1, lines: byMove[$0]!) }
+                guard let found else { break }
+                item = found
+            }
+            let branch = item.next[item.shown.count]
+            if item !== root, branch.tally.total < 2 || Double(branch.tally.total) < Double(root.tally.total) * LineMap.rare {
+                open.removeAll { $0 === item }
+                continue
+            }
+            let moves = item.path + [branch.move]
+            let child = Item(path: moves, tally: branch.tally, move: branch.move, depth: item.depth + 1, next: tree[moves.position.key]?.branches ?? [])
+            item.shown.append(child)
+            if leaves(root) > room {
+                item.shown.removeLast()
+                open.removeAll { $0 === item }
+            } else if child.depth < 2 {
+                open.append(child)
             }
         }
-        if lines.isEmpty { return [] }
-        var parts = [Part(head: 0, lines: lines)]
-        while true {
-            let large = parts.indices.filter { parts[$0].canSplit && parts[$0].lines.count > rows }
-                .sorted { (-parts[$0].lines.count, $0) < (-parts[$1].lines.count, $1) }
-            guard let index = large.first(where: { parts.count - 1 + parts[$0].split().count <= groups }) else { break }
-            parts += parts.remove(at: index).split()
+        var nodes: [Node] = []
+        var row = 0
+        @discardableResult
+        func add(_ item: Item, _ parent: Int?, _ name: String?) -> Double {
+            let at = nodes.count
+            let own = names.name(of: item.path)
+            nodes.append(Node(
+                path: item.path, move: item.move, tally: item.tally, depth: item.depth, row: 0, parent: parent,
+                name: own != name && item !== root ? own : nil))
+            var rows = item.shown.map { add($0, at, own) }
+            if item === root, hasMore {
+                nodes.append(Node(
+                    path: path, move: nil, tally: Tally(), depth: 1, row: Double(row), parent: at, name: nil, more: root.next.count - root.shown.count))
+                rows.append(Double(row))
+                row += 1
+            }
+            if rows.isEmpty {
+                rows.append(Double(row))
+                row += 1
+            }
+            nodes[at].row = (rows[0] + rows[rows.count - 1]) / 2
+            return nodes[at].row
         }
-        let heads = OpeningLine.forks(parts.map { Array($0.lines[0].path.prefix($0.head)) })
-        return zip(parts, heads).map { part, heads in
-            let path = Array(part.lines[0].path.prefix(part.shared))
-            let head = part.head == 0 ? part.shared : part.head
-            let rows = zip(part.lines, OpeningLine.forks(part.lines.map(\.path))).map { Row(line: $0, forks: $1) }
-            return LineGroup(
-                path: path, heads: heads.isEmpty ? [head] : heads, games: tree[Array(path.prefix(head)).position.key]?.tally.total ?? 0, rows: rows)
-        }
-        .enumerated().sorted { ($1.element.games, $0.offset) < ($0.element.games, $1.offset) }.map(\.element)
+        add(root, nil, nil)
+        self.nodes = nodes
+        rows = row
     }
+}
+
+/// Names of openings for the ways into them.
+struct OpeningNames: Sendable {
+    private let book: OpeningBook
+    /// The openings that most games end up in, by early position.
+    private var ends: [UInt64: String] = [:]
+
+    private static let early = 4
+    private static let vague: Set = [
+        "Zukertort Opening", "King's Pawn Game", "King's Pawn Opening", "Queen's Pawn Game", "Indian Defense", "King's Knight Opening",
+    ]
+
+    init(book: OpeningBook, tree: GameTree) {
+        self.book = book
+        var found: [UInt64: [String: Int]] = [:]
+        for game in tree.games {
+            guard let family = book.name(of: game.moves)?.family else { continue }
+            var position = Position.start
+            for move in game.moves.prefix(OpeningNames.early) {
+                position = position.after(move)
+                found[position.key, default: [:]][family, default: 0] += 1
+            }
+        }
+        for (key, families) in found {
+            if let most = families.max(by: { $0.value < $1.value }), 2 * most.value > families.values.reduce(0, +) { ends[key] = most.key }
+        }
+    }
+
+    /// The last name on the way. First moves such as 1. Nf3 have names that say little, so there it is the opening that
+    /// most of the player's games go on to.
+    func name(of path: [Move]) -> String? {
+        guard let name = book.name(of: path)?.name else { return nil }
+        guard OpeningNames.vague.contains(name), path.count <= OpeningNames.early, let end = ends[path.position.key],
+              !OpeningNames.vague.contains(end) else { return name }
+        return end
+    }
+
+    /// The names on the way, the last one first.
+    func all(on path: [Move]) -> [String] {
+        var found: [String] = []
+        for count in stride(from: path.count, to: 0, by: -1) {
+            if let name = name(of: Array(path.prefix(count))), !found.contains(name) { found.append(name) }
+        }
+        return found
+    }
+}
+
+extension String {
+    /// What a branch is called next to the name of its opening: "Najdorf Variation" for "Sicilian Defense: Najdorf Variation".
+    var variation: String { range(of: ": ").map { String(self[$0.upperBound...]) } ?? self }
 }

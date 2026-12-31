@@ -2,8 +2,8 @@ package com.rashadmb.chess
 
 import android.os.Process
 import android.util.Log
-import com.rashadmb.chess.core.Continuation
-import com.rashadmb.chess.core.Mistake
+import com.rashadmb.chess.core.Glance
+import com.rashadmb.chess.core.Look
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.Position
 import com.rashadmb.chess.core.ScoredMove
@@ -11,9 +11,11 @@ import com.rashadmb.chess.core.Verdict
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -21,6 +23,7 @@ import kotlinx.coroutines.withContext
  * time.
  */
 object Engine {
+    private const val GLANCE = 9
     private const val QUICK = 14
     private const val CAREFUL = 17
 
@@ -32,6 +35,10 @@ object Engine {
 
     @JvmStatic
     private external fun analyse(fen: String, onlyMove: String?, depth: Int, count: Int): Array<String>
+
+    /** Ends the running search, and every following one until it is called with false. */
+    @JvmStatic
+    private external fun setStop(isStopped: Boolean)
 
     /** Set for work that nobody is waiting for. It runs slower but keeps the phone cool. */
     object Background : AbstractCoroutineContextElement(Key) {
@@ -62,59 +69,109 @@ object Engine {
         if (threads.size > 1) priority = wanted
     }
 
-    private suspend fun search(fen: String, only: Move? = null, depth: Int = QUICK, count: Int = 1): List<ScoredMove> =
-        withContext(thread) {
-            val isBackground = coroutineContext[Background.Key] != null
-            setPriority(if (isBackground) Process.THREAD_PRIORITY_BACKGROUND else Process.THREAD_PRIORITY_DEFAULT)
-            analyse(fen, only?.uci, depth, count).mapNotNull { text ->
-                val parts = text.split(' ')
-                val moves = parts.drop(1).mapNotNull(Move::of)
-                moves.firstOrNull()?.let { ScoredMove(it, parts[0].toInt(), moves) }
+    // A long search gives way to all others.
+    private val waiting = AtomicInteger()
+    private val turns = Any()
+    private var isLong = false
+    private var isStopped = false
+
+    private suspend fun search(fen: String, only: Move? = null, depth: Int = QUICK, count: Int = 1): List<ScoredMove> {
+        waiting.incrementAndGet()
+        try {
+            synchronized(turns) {
+                if (isLong) {
+                    isStopped = true
+                    setStop(true)
+                }
             }
+            return withContext(thread) {
+                setPriority(if (coroutineContext[Background.Key] != null) Process.THREAD_PRIORITY_BACKGROUND else Process.THREAD_PRIORITY_DEFAULT)
+                read(analyse(fen, only?.uci, depth, count))
+            }
+        } finally {
+            waiting.decrementAndGet()
         }
+    }
 
-    suspend fun best(position: Position, count: Int, carefully: Boolean = false): List<ScoredMove> =
-        Lichess.evaluate(position, count) ?: search(position.fen, depth = if (carefully) CAREFUL else QUICK, count = count)
-
-    /** The next few moves after [move], with best play from both sides. */
-    suspend fun follow(move: Move, position: Position): Continuation {
-        val reply = Lichess.evaluate(position.after(move), 1)?.first()
-        val moves = if (reply != null) listOf(move) + reply.line
-        else search(position.fen, only = move, depth = CAREFUL).firstOrNull()?.line ?: listOf(move)
-        var line = Continuation(position, moves)
-        // The engine sometimes cuts its line short, so ask again from where it stopped, until things have settled.
-        while (line.moves.size < 16 && line.settled(8).moves.size == line.moves.size) {
-            val more = best(line.position(line.moves.size), 1).firstOrNull() ?: break
-            line = Continuation(position, line.moves + more.line)
+    /** Null when it had to give way. */
+    private suspend fun searchLong(fen: String, depth: Int, count: Int): List<ScoredMove>? = withContext(thread) {
+        synchronized(turns) {
+            if (waiting.get() > 0) return@withContext null
+            isLong = true
+            isStopped = false
         }
-        return line.settled(8)
+        val found = analyse(fen, null, depth, count)
+        synchronized(turns) {
+            isLong = false
+            setStop(false)
+            if (isStopped) null else read(found)
+        }
+    }
+
+    private fun read(lines: Array<String>) = lines.mapNotNull { text ->
+        val parts = text.split(' ')
+        val moves = parts.drop(1).mapNotNull(Move::of)
+        moves.firstOrNull()?.let { ScoredMove(it, parts[0].toInt(), moves) }
     }
 
     /**
-     * The best moves in a position, and what follows a certain [move]. All of them are searched carefully and on the
-     * same scale, so their scores can be compared.
+     * Looks deeper and deeper into a position until it is cancelled, up to a limit that keeps the phone cool, and tells what
+     * it [found] each time. Every other search comes first. Lichess has looked deeper than a phone can.
      */
-    suspend fun lines(move: Move, position: Position, count: Int): Pair<List<ScoredMove>, ScoredMove>? {
-        val known = Lichess.evaluate(position, count)
-        if (known != null) {
-            known.firstOrNull { it.move == move }?.let { return known to it }
-            val reply = Lichess.evaluate(position.after(move), 1)?.firstOrNull()
-            if (reply != null) return known to ScoredMove(move, -reply.score, listOf(move) + reply.line)
+    suspend fun deepen(position: Position, count: Int, found: (List<ScoredMove>) -> Unit) {
+        if (Lichess.evaluate(position, count) != null) return
+        for (depth in QUICK + 2..22 step 2) {
+            val start = System.nanoTime()
+            var moves: List<ScoredMove>? = null
+            while (moves == null) {
+                moves = searchLong(position.fen, depth, count)
+                if (moves == null) delay(50)
+            }
+            if (moves.isEmpty()) return
+            found(moves)
+            if (System.nanoTime() - start > 2_000_000_000) return
         }
-        val best = search(position.fen, depth = CAREFUL, count = count)
-        val played = best.firstOrNull { it.move == move }
-            ?: search(position.fen, only = move, depth = CAREFUL).firstOrNull() ?: return null
-        return best to played
     }
+
+    /** A first impression of a position, to find the moves worth a longer look. Null where the game is over. */
+    suspend fun glance(position: Position): Glance? = search(position.fen, depth = GLANCE).firstOrNull()?.let { Glance(it.score, it.move) }
+
+    /** Whether a move is a mistake, and what it allows. Null where the game is over. */
+    suspend fun look(move: Move, position: Position): Look? {
+        lookInCloud(move, position)?.let { return it }
+        val best = search(position.fen, depth = CAREFUL).firstOrNull() ?: return null
+        return look(move, position, best.move) { search(it.fen, depth = CAREFUL, count = 3) }
+    }
+
+    /** Null unless Lichess knows everything, because its scores can't be compared with those of the engine on the phone. */
+    private suspend fun lookInCloud(move: Move, position: Position): Look? {
+        val best = Lichess.evaluate(position, 1)?.first() ?: return null
+        val wrong = Lichess.evaluate(position.after(move), 3) ?: return null
+        val right = if (best.move == move) wrong else Lichess.evaluate(position.after(best.move), 1) ?: return null
+        return Look(best.move, -right[0].score, -wrong[0].score, wrong.map { Look.Answer(it.move, it.score) })
+    }
+
+    private suspend fun look(move: Move, position: Position, best: Move, answers: suspend (Position) -> List<ScoredMove>): Look {
+        fun score(found: List<ScoredMove>, after: Position) = found.firstOrNull()?.let { -it.score } ?: if (after.isCheck) 10_000 else 0
+        val after = position.after(move)
+        val wrong = answers(after)
+        val played = score(wrong, after)
+        val right = if (best == move) played else position.after(best).let { score(answers(it), it) }
+        return Look(best, right, played, wrong.map { Look.Answer(it.move, it.score) })
+    }
+
+    /** The best [count] moves in a position. */
+    suspend fun best(position: Position, count: Int): List<ScoredMove> =
+        Lichess.evaluate(position, count) ?: search(position.fen, count = count)
 
     /**
      * Compares a move with the best one. A quick search overrates space and center control, so moves that
-     * look bad, giving away [doubt] or more, are searched again more carefully before they count as mistakes.
+     * look bad are searched again more carefully before they count as mistakes.
      */
-    suspend fun judge(move: Move, position: Position, doubt: Double = Mistake.THRESHOLD): Verdict? {
+    suspend fun judge(move: Move, position: Position): Verdict? {
         judgeInCloud(move, position)?.let { return it }
         val verdict = compare(move, position, QUICK) ?: return null
-        return if (verdict.cost < doubt) verdict else compare(move, position, CAREFUL)
+        return if (verdict.cost < Verdict.DOUBT) verdict else compare(move, position, CAREFUL)
     }
 
     /**
@@ -123,16 +180,15 @@ object Engine {
      */
     private suspend fun judgeInCloud(move: Move, position: Position): Verdict? {
         val best = Lichess.evaluate(position, 1)?.first() ?: return null
-        if (best.move == move) return Verdict(move, best.score, best.score, isCareful = true)
+        if (best.move == move) return Verdict(move, best.score, best.score)
         val reply = Lichess.evaluate(position.after(move), 1)?.first() ?: return null
-        return Verdict(best.move, best.score, -reply.score, isCareful = true)
+        return Verdict(best.move, best.score, -reply.score)
     }
 
     private suspend fun compare(move: Move, position: Position, depth: Int): Verdict? {
-        val isCareful = depth == CAREFUL
         val best = search(position.fen, depth = depth).firstOrNull() ?: return null
-        if (best.move == move) return Verdict(move, best.score, best.score, isCareful)
+        if (best.move == move) return Verdict(move, best.score, best.score)
         val played = search(position.fen, only = move, depth = depth).firstOrNull() ?: return null
-        return Verdict(best.move, best.score, played.score, isCareful)
+        return Verdict(best.move, best.score, played.score)
     }
 }

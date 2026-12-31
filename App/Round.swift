@@ -1,0 +1,456 @@
+import Foundation
+import Observation
+
+/// One position on the board. The usual mistake plays itself first, with what it allows and what that costs. Then the
+/// player finds `goal` good moves, and a costly one is punished and taken back. The plan ends it.
+@MainActor @Observable
+final class Round {
+    enum Phase {
+        /// The moves up to the position play themselves.
+        case running
+        /// The board shows something. A touch goes on.
+        case showing
+        /// The player is to move.
+        case asking
+        case thinking
+        case ended
+    }
+
+    /// The line above the board. `isGood` gives it a color.
+    struct Note: Hashable {
+        var label = "", value = ""
+        var isGood: Bool?
+
+        init(_ label: String = "", _ value: String = "", isGood: Bool? = nil) {
+            self.label = label
+            self.value = value
+            self.isGood = isGood
+        }
+        init(_ fact: Fact, isGood: Bool) { self.init(fact.label, fact.value, isGood: isGood) }
+    }
+
+    /// What the player's mistake allows, and the piece that would have prevented it.
+    struct Aim {
+        let answer: Move
+        let san: String
+        let guardian: Move?
+        let isThreat: Bool
+        let punishment: ScoredMove
+    }
+
+    /// The engine's best moves in the position after `path`. Old ones belong to the position before.
+    struct Lines {
+        let path: [Move]
+        let moves: [ScoredMove]
+        var isOld = false
+    }
+
+    /// So many good moves show that the player has understood it.
+    static let goal = 3
+    /// So many moves before the position play themselves.
+    private static let runUp = 12
+    /// So many engine lines fit above the board.
+    static let shownLines = 2
+
+    private(set) var spot: Spot?
+    private(set) var phase = Phase.running
+    var side: Side { spot?.side ?? .white }
+    /// The moves on the board. While something is shown there, or the player looks back, the game itself is in `path`.
+    private(set) var shown: [Move] = []
+    private(set) var path: [Move] = []
+    private(set) var note = Note()
+    /// White's winning chance in percent.
+    private(set) var whiteChance = 50.0
+    /// The answer that must not work, while it is pointed out.
+    private(set) var warning: Aim?
+    /// How many good moves the player has found, and how many costly ones.
+    private(set) var good = 0
+    private(set) var bad = 0
+    /// First the piece, then the move.
+    private(set) var hintStep = 0
+    private(set) var hint: Move?
+    private(set) var lines: Lines?
+    /// Shown when the position is over.
+    private(set) var plan: [Idea] = []
+    /// Whether the position comes back soon.
+    @ObservationIgnored private(set) var isMissed = false
+    /// Whether the engine's lines were open while the player had to find the first move.
+    @ObservationIgnored private(set) var isAided = false
+
+    /// Whether the player looks at an earlier position.
+    var isBack: Bool { (phase == .asking || phase == .ended) && shown.count < path.count }
+
+    @ObservationIgnored private unowned let model: AppModel
+    @ObservationIgnored private var aim: Aim?
+    @ObservationIgnored private var tries = 0
+    @ObservationIgnored private var threat: Threat?
+    @ObservationIgnored private var isPlayingLine = false
+    /// Set by a touch on the board while it shows something.
+    @ObservationIgnored private var isHurried = false
+    @ObservationIgnored private var job: Task<Void, Never>?
+    @ObservationIgnored private var hintJob: Task<Void, Never>?
+    @ObservationIgnored private var linesJob: Task<Void, Never>?
+
+    init(model: AppModel) { self.model = model }
+
+    func clear() {
+        stop()
+        spot = nil
+    }
+
+    private func stop() {
+        job?.cancel()
+        linesJob?.cancel()
+        forgetHint()
+    }
+
+    func start(_ spot: Spot) {
+        stop()
+        self.spot = spot
+        phase = .running
+        path = []
+        note = Note()
+        whiteChance = 50
+        good = 0
+        bad = 0
+        lines = nil
+        plan = []
+        warning = nil
+        aim = nil
+        threat = nil
+        isMissed = false
+        isAided = false
+        isPlayingLine = false
+        run { try await self.play(spot) }
+    }
+
+    /// Everything on the board happens in one task, and a new one ends the one before.
+    private func run(_ work: @escaping @MainActor () async throws -> Void) {
+        job?.cancel()
+        job = Task { try? await work() }
+    }
+
+    /// An answer that comes after its task has ended changes nothing.
+    private func wait<Value: Sendable>(_ question: @MainActor () async -> Value) async throws -> Value {
+        let answer = await question()
+        try Task.checkCancellation()
+        return answer
+    }
+
+    private func rest(_ milliseconds: Int) async throws { try await Task.sleep(for: .milliseconds(milliseconds)) }
+
+    /// Waits, unless the player touches the board.
+    private func pause(_ milliseconds: Int) async throws {
+        let end = ContinuousClock.now + .milliseconds(milliseconds)
+        while ContinuousClock.now < end, !isHurried { try await Task.sleep(for: min(.milliseconds(30), end - .now)) }
+    }
+
+    private func play(_ spot: Spot) async throws {
+        var line = spot.path
+        // A game that ended in the opening is taken up before its end.
+        while !line.isEmpty, line.position.legalMoves().isEmpty { line.removeLast(min(2, line.count)) }
+        let from = max(0, line.count - Round.runUp)
+        isHurried = false
+        put(Array(line.prefix(from)))
+        for i in from..<line.count {
+            try await pause(i == line.count - 1 ? 260 : i == from ? 200 : 95)
+            if isHurried { break }
+            put(Array(line.prefix(i + 1)))
+        }
+        put(line)
+        if path.position.turn != side {
+            try await rest(300)
+            guard let reply = try await wait({ await self.model.suggest(for: self.path.position) }).first else { return try await end() }
+            put(path + [reply.move])
+        }
+        if let move = spot.move, path.position.isLegal(move) { try await demonstrate(move, spot) }
+        note = task
+        try await ask()
+    }
+
+    /// Goes on at once while the board shows something, and back to the game from an earlier position.
+    func touch() {
+        if phase == .running || phase == .showing { isHurried = true }
+        if isBack { look(path.count) }
+    }
+
+    private func put(_ path: [Move]) {
+        self.path = path
+        display(path)
+    }
+
+    private func display(_ moves: [Move]) {
+        shown = moves
+        updateLines()
+    }
+
+    /// What the player has to do, always on the same line.
+    private var task: Note { aim.map { Note($0.isThreat ? "Stop" : "Don’t allow", $0.san) } ?? Note("Your move") }
+
+    // MARK: The mistake
+
+    private func aim(_ move: Move, in position: Position, answer: Move?) async -> Aim? {
+        let after = position.after(move)
+        let replies = await model.suggest(for: after)
+        guard let hit = replies.first(where: { $0.move == answer }) ?? replies.first else { return nil }
+        return Aim(
+            answer: hit.move, san: after.san(hit.move), guardian: Comments.lostGuard(position, move, hit.move.to),
+            isThreat: await model.isThreat(hit.move, in: position), punishment: hit)
+    }
+
+    /// What goes wrong, before the player moves: their usual move, what it allows, and what that costs.
+    private func demonstrate(_ move: Move, _ spot: Spot) async throws {
+        let base = path, position = base.position, san = position.san(move)
+        note = spot.games > 1 ? Note("You played \(san) in", "\(spot.games) games") : Note("You played", san)
+        phase = .showing
+        isHurried = false
+        let began = ContinuousClock.now
+        // A touch doesn't skip this, because the task needs it.
+        let found = try await wait { await self.aim(move, in: position, answer: spot.answer) }
+        try await pause(900 - Int((ContinuousClock.now - began) / .milliseconds(1)))
+        if let found, !isHurried {
+            display(base + [move])
+            try await pause(700)
+            if !isHurried {
+                warning = found
+                show(found.punishment.score, in: position.after(move))
+                note = found.guardian != nil
+                    ? Note("\(position.board[move.from].kind!.name.capitalized) no longer guards", squareName(found.answer.to), isGood: false)
+                    : Note("\(san) \(found.isThreat ? "doesn’t stop" : "allows")", found.san, isGood: false)
+                try await pause(1700)
+            }
+            warning = nil
+            if !isHurried { try await punish(base, move, found.punishment) }
+        }
+        aim = found
+        warning = found
+        display(base)
+        if let best = try await wait({ await self.model.suggest(for: position) }).first { show(best.score, in: position) }
+    }
+
+    /// Plays the answer to a mistake until its price is on the board, and names it.
+    private func punish(_ base: [Move], _ move: Move, _ answer: ScoredMove) async throws {
+        let position = base.position
+        let count = Comments.plies(position, move, answer.line)
+        for i in stride(from: 1, through: count, by: 1) {
+            display(base + [move] + answer.line.prefix(i))
+            try await pause(i < count ? 700 : 350)
+            if isHurried { return }
+        }
+        note = Note(Comments.wrong(position, move, reply: answer), isGood: false)
+        try await pause(2200)
+    }
+
+    // MARK: The player's move
+
+    private func ask() async throws {
+        phase = .asking
+        tries = 0
+        forgetHint()
+        try await prepare()
+    }
+
+    private func prepare() async throws {
+        updateLines()
+        let position = path.position
+        // Asked for now, so that the answer to the player's move comes quickly.
+        if let best = try await wait({ await self.model.suggest(for: position) }).first { show(best.score, in: position) }
+        // It isn't pointed out before the player has moved, because seeing it is their job.
+        threat = try await wait { await self.model.threat(in: position) }
+    }
+
+    private func forgetHint() {
+        hintJob?.cancel()
+        hintJob = nil
+        hintStep = 0
+        hint = nil
+    }
+
+    /// `score` is for the side to move in `position`, which has to be on the board.
+    private func show(_ score: Int, in position: Position) {
+        if shown.position == position { whiteChance = Verdict.winChance(position.turn == .white ? score : -score) }
+    }
+
+    func play(_ move: Move) {
+        guard phase == .asking, !isBack else { return }
+        hintJob?.cancel()
+        hintJob = nil
+        let before = path
+        phase = .thinking
+        warning = nil
+        note = Note()
+        put(before + [move])
+        run { try await self.judge(move, before) }
+    }
+
+    private func judge(_ move: Move, _ before: [Move]) async throws {
+        let position = before.position, danger = threat
+        let best = try await wait { await self.model.suggest(for: position) }
+        let verdict = try await wait { await self.model.verdict(on: move, in: position) }
+        guard let verdict, !best.isEmpty else {
+            put(before)
+            note = Note("Engine", "No answer, play again")
+            phase = .asking
+            return
+        }
+        if verdict.best != move, verdict.cost >= Verdict.costly { return try await reject(move, before, verdict) }
+        let reply = try await wait { await self.model.suggest(for: position.after(move)) }.first
+        let played = best.first { $0.move == move } ?? ScoredMove(move: move, score: verdict.playedScore, line: [move] + (reply?.line ?? []))
+        try await accept(played, before, reply, danger)
+    }
+
+    private func accept(_ played: ScoredMove, _ before: [Move], _ reply: ScoredMove?, _ danger: Threat?) async throws {
+        let isFirst = good == 0, after = path.position
+        good += 1
+        show(reply?.score ?? -played.score, in: after)
+        if isFirst, let aim {
+            note = Note("Avoids", aim.san, isGood: true)
+        } else {
+            let own = try await wait { await self.model.threat(in: after) }
+            note = Note(Comments.right(before.position, played, previous: before.last, threat: danger, reply: reply, own: own), isGood: true)
+        }
+        guard let reply, good < Round.goal else { return try await end() }
+        phase = .showing
+        isHurried = false
+        try await pause(1300)
+        phase = .thinking
+        put(path + [reply.move])
+        if path.position.legalMoves().isEmpty { return try await end() }
+        try await rest(320)
+        note = Note("Your move")
+        try await ask()
+    }
+
+    /// A costly move plays on until its price is on the board, and is taken back.
+    private func reject(_ move: Move, _ before: [Move], _ verdict: Verdict) async throws {
+        let position = before.position
+        isMissed = true
+        tries += 1
+        bad += 1
+        let found = try await wait { await self.aim(move, in: position, answer: self.good == 0 ? self.spot?.answer : nil) }
+        phase = .showing
+        isHurried = false
+        if let found {
+            show(found.punishment.score, in: position.after(move))
+            try await pause(520)
+            if !isHurried { try await punish(before, move, found.punishment) }
+        } else {
+            note = Note("Position", "A draw", isGood: false)
+            try await pause(2200)
+        }
+        put(before)
+        show(verdict.bestScore, in: position)
+        if good == 0, let found {
+            // What the first mistake allowed stays the task as long as it is the same.
+            if aim?.san != found.san { aim = found }
+            warning = aim
+        }
+        note = good == 0 ? task : Note("Your move")
+        phase = .asking
+        // After two tries the piece is marked, so that nobody gets stuck.
+        if tries > 1, hintStep == 0 {
+            hint = verdict.best
+            hintStep = 1
+        }
+        try await prepare()
+    }
+
+    private func end() async throws {
+        phase = .ended
+        warning = nil
+        forgetHint()
+        if path.position.legalMoves().isEmpty { return }
+        updateLines()
+        try await rest(900)
+        if let aim, good > 0 {
+            note = Note(aim.san, "no longer works", isGood: true)
+            try await rest(1700)
+        }
+        try await showPlan()
+    }
+
+    /// What to do next, by itself.
+    private func showPlan() async throws {
+        let ideas = plan.isEmpty ? try await wait { await self.model.plan(in: self.path.position, for: self.side) } : plan
+        if ideas.isEmpty { return }
+        plan = ideas
+        note = Note("Your plan")
+    }
+
+    // MARK: Helpers
+
+    var canHint: Bool { phase == .asking && hintStep < 2 && !isBack }
+
+    func help() {
+        guard canHint, hintJob == nil else { return }
+        let position = path.position
+        hintJob = Task {
+            let move = await model.suggest(for: position).first?.move
+            if Task.isCancelled { return }
+            hintJob = nil
+            guard let move, phase == .asking else { return }
+            hint = move
+            hintStep += 1
+            if hintStep == 2 { isMissed = true }
+        }
+    }
+
+    var canGoBack: Bool { (phase == .asking || phase == .ended) && !shown.isEmpty }
+
+    /// One move back or forward. The game waits.
+    func step(_ by: Int) { look(shown.count + by) }
+
+    private func look(_ ply: Int) {
+        guard phase == .asking || phase == .ended, (0...path.count).contains(ply) else { return }
+        display(Array(path.prefix(ply)))
+        let position = shown.position
+        Task { if let best = await model.suggest(for: position).first { show(best.score, in: position) } }
+    }
+
+    /// Keeps the engine's lines at the position on the board. Call it whenever that or the switch changes.
+    func updateLines() {
+        if isPlayingLine { return }
+        linesJob?.cancel()
+        let path = shown, position = path.position
+        guard model.showsLines, phase != .running, !position.legalMoves().isEmpty else { return lines = nil }
+        if phase == .asking, good == 0, !isBack { isAided = true }
+        if lines?.path != path { lines?.isOld = true }
+        linesJob = Task {
+            @MainActor func put(_ moves: [ScoredMove]) {
+                guard !Task.isCancelled, let first = moves.first else { return }
+                lines = Lines(path: path, moves: Array(moves.prefix(Round.shownLines)))
+                show(first.score, in: position)
+            }
+            put(await model.suggest(for: position))
+            if !Task.isCancelled { await model.deepen(position, found: put) }
+        }
+    }
+
+    /// Plays a line of the engine on the board, and then everything is back where it was.
+    func preview(_ line: ScoredMove) {
+        guard let from = lines, !from.isOld, phase == .asking || phase == .ended else { return }
+        let back = phase, chance = whiteChance, here = shown
+        linesJob?.cancel()
+        isPlayingLine = true
+        phase = .showing
+        isHurried = false
+        run {
+            for i in 1...min(8, line.line.count) {
+                try await self.pause(520)
+                if self.isHurried { break }
+                self.display(from.path + line.line.prefix(i))
+            }
+            try await self.pause(1100)
+            self.isPlayingLine = false
+            self.phase = back
+            self.shown = here
+            self.whiteChance = chance
+            if back == .asking {
+                try await self.prepare()
+            } else {
+                self.updateLines()
+                try await self.showPlan()
+            }
+        }
+    }
+}

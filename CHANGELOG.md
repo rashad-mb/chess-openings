@@ -2,6 +2,36 @@
 
 The section of a version becomes the notes of its release on GitHub.
 
+## 1.3.0
+
+Openings is now called **Patzer**, and it does one thing: it finds the mistake you keep making, lets you fix it on the board, and shows in your next games whether it's gone.
+
+**Fix**
+- Your usual mistake plays itself first, with what it allows and what that costs. Then it's your move, and you find a way out.
+- After three good moves you see that the mistake no longer works, and then your plan as numbered arrows.
+- A move that costs you gets punished on the board and is taken back. What you miss comes back after two other positions.
+- The engine's two best lines are at the top when you want them. They always belong to the position on the board and get deeper while you think.
+- Hint shows first the piece, then the move. Two arrows go back and forward through the moves.
+
+**Holes**
+- Every mistake that keeps coming back, the costliest first, with your real games as dots: red where you fell in, green where you stayed out. After enough green ones in a row, the hole is closed.
+
+**My games**
+- Your latest games with the move where the opening went wrong. Tap one to play that position again.
+
+**Lines**
+- Everything you play and meet, as one tree of moves with the names of the variations. Thicker branches come up more often, and a red dot means you go wrong in there.
+- Every position shows its opening, your games and how many of them you won, next to a picture of the place.
+- Train stays in the branch you are looking at.
+
+**A new look**
+- A start screen that shows what the app does and asks for your chess.com name, nothing else.
+- The standard theme is Graphite. Five more are in your profile: Walnut, Night, Forest, Lagoon and Plum.
+- New pieces, notation on the board, buttons that go down like keys, and a new icon: a pawn that slips.
+
+**Gone**
+- The old Openings, Puzzles and Tree tabs, and with them the repertoire and its export and import. Your games stay.
+
 ## 1.2.2
 
 **Openings: your lines, and what you know of them**

@@ -104,7 +104,7 @@ jobs:
           $(tools/notes.sh)"
           if gh release view android >/dev/null 2>&1; then
             gh release upload android Openings.apk --clobber
-            gh release edit android --notes "$notes"
+            gh release edit android --title "Patzer for Android" --notes "$notes"
           else
-            gh release create android Openings.apk --target "$GITHUB_SHA" --latest=false --title "Openings for Android" --notes "$notes"
+            gh release create android Openings.apk --target "$GITHUB_SHA" --latest=false --title "Patzer for Android" --notes "$notes"
           fi

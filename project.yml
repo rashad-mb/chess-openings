@@ -33,6 +33,10 @@ targets:
         buildPhase: resources
       - path: Resources/plans.tsv
         buildPhase: resources
+      - path: Resources/places.txt
+        buildPhase: resources
+      - path: Resources/pieces.txt
+        buildPhase: resources
     dependencies:
       - target: Engine
     settings:
@@ -45,10 +49,10 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: Openings
+        CFBundleDisplayName: Patzer
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: {}
+        UILaunchScreen: { UIColorName: Background, UIImageName: splash }
         UIUserInterfaceStyle: Dark
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
