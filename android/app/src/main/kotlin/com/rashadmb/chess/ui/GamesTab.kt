@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,8 +78,11 @@ fun GamesTab(model: AppModel, toBoard: () -> Unit) {
             NoGames(model)
             return
         }
-        val shown = model.reviews.filter { filter == GamesFilter.ALL || (it.slip == null) == (filter == GamesFilter.CLEAN) }
-        PullToRefreshBox(model.isSyncing, model::sync, Modifier.fillMaxSize()) {
+        val shown = model.reviews.filter { filter == GamesFilter.ALL || it.isChecked && (it.slip == null) == (filter == GamesFilter.CLEAN) }
+        // Only for those who pulled: the first download takes a while and would cover the list.
+        var isPulled by remember { mutableStateOf(false) }
+        LaunchedEffect(model.isSyncing) { if (!model.isSyncing) isPulled = false }
+        PullToRefreshBox(isPulled && model.isSyncing, { isPulled = true; model.sync() }, Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp, 4.dp, 14.dp, 14.dp)) {
                 itemsIndexed(shown, { _, item -> item.game.url }) { index, item ->
                     val top = if (index == 0) 20.dp else 0.dp
@@ -99,7 +103,8 @@ fun GamesTab(model: AppModel, toBoard: () -> Unit) {
 
 @Composable
 private fun Status(model: AppModel, isEmpty: Boolean, filter: GamesFilter) {
-    val isChecking = model.syncError == null && model.unreviewed > 0
+    // In the list of all games, every game says so itself.
+    val isChecking = model.syncError == null && model.unreviewed > 0 && filter != GamesFilter.ALL
     val text = model.syncError ?: when {
         isChecking -> "Checking the openings"
         !isEmpty -> return
@@ -118,7 +123,7 @@ private fun GameRow(review: GameReview, repeats: Int, onClick: () -> Unit) {
     val slip = review.slip
     val position = remember(review) { review.path.position }
     Row(
-        Modifier.fillMaxWidth().pressable(onClick = onClick).padding(14.dp, 13.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically
+        Modifier.fillMaxWidth().pressable(enabled = review.isChecked, onClick = onClick).padding(14.dp, 13.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically
     ) {
         Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(5.dp)) {
             EvaluationBar(review.whiteChance, review.side, Modifier.width(7.dp).fillMaxHeight())
@@ -127,8 +132,8 @@ private fun GameRow(review: GameReview, repeats: Int, onClick: () -> Unit) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    slip?.let { position.pretty(it.move) } ?: "Clean opening", fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                    color = if (slip == null) theme.good else theme.bad)
+                    if (!review.isChecked) "Not checked yet" else slip?.let { position.pretty(it.move) } ?: "Clean opening", fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                    color = if (!review.isChecked) theme.dim else if (slip == null) theme.good else theme.bad)
                 if (repeats > 1) Text(
                     "Same mistake $repeats×", Modifier.background(theme.mark, RoundedCornerShape(10.dp)).padding(9.dp, 2.dp),
                     fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = theme.bad, maxLines = 1)

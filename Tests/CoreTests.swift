@@ -144,6 +144,9 @@ final class TrainingTests: XCTestCase {
         XCTAssertEqual(review(game, verdicts)?.slip?.move.uci, "f1c4", "the costliest, not the first")
         verdicts[game.ownMoves.last!.id] = nil
         XCTAssertNil(review(game, verdicts), "one move hasn't been judged")
+        let unchecked = GameReview(unchecked: game, book: OpeningBook(tsv: ""))
+        XCTAssertFalse(unchecked.isChecked)
+        XCTAssertEqual(unchecked.path, game.moves, "it is listed where its opening ends")
     }
 
 }

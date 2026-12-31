@@ -38,6 +38,8 @@ data class GameReview(
     val slip: Slip?,
     /** White's winning chance before the slip, or where the opening ends without one. In percent. */
     val whiteChance: Double,
+    /** False while some of the moves haven't been judged. */
+    val isChecked: Boolean = true,
 ) {
     data class Slip(val path: List<Move>, val move: Move, val verdict: Verdict)
 
@@ -50,6 +52,10 @@ data class GameReview(
     val path get() = slip?.path ?: game.moves.take(OPENING)
 
     companion object {
+        fun unchecked(game: Game, book: OpeningBook) = GameReview(game, name(game, book), null, 50.0, false)
+
+        private fun name(game: Game, book: OpeningBook) = book.name(game.moves)?.family ?: "Opening"
+
         /** Null while some of the moves haven't been judged. [tree] tells which dubious moves work for the player. */
         fun of(game: Game, book: OpeningBook, verdicts: Map<String, Verdict>, tree: GameTree, strictness: Strictness): GameReview? {
             var worst: Slip? = null
@@ -64,7 +70,7 @@ data class GameReview(
                 worst = Slip(game.moves.take(item.ply), item.move, verdict)
                 chance = white(verdict.bestScore)
             }
-            return GameReview(game, book.name(game.moves)?.family ?: "Opening", worst, chance)
+            return GameReview(game, name(game, book), worst, chance)
         }
     }
 }

@@ -215,6 +215,9 @@ class CoreTest {
         val verdicts = game.ownMoves.zip(listOf(0, 200, 300, 250)).associate { (move, cost) -> move.id to Verdict(move("a2a3"), 0, -cost) }
         assertEquals("the costliest, not the first", "f1c4", review(game, verdicts)!!.slip!!.move.uci)
         assertNull("one move hasn't been judged", review(game, verdicts - game.ownMoves.last().id))
+        val unchecked = GameReview.unchecked(game, OpeningBook(""))
+        assertFalse(unchecked.isChecked)
+        assertEquals("it is listed where its opening ends", game.moves, unchecked.path)
     }
 
     /** The best line in a position, written as in a game. */

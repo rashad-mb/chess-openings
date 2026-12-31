@@ -207,6 +207,11 @@ class ScreensTest {
         // The board opens with the first hole. 5. Nxf7 in the Blackburne Shilling Gambit loses to the queen on g2.
         waitFor(hasText("Next"), 120_000)
         val model = app.activity.model
+        // While the search goes on, the list already has all games.
+        tab("My games")
+        assertEquals("all games at once", minOf(40, model.gameCount), model.reviews.size)
+        snap("2-games-loading")
+        tab("Fix")
         waitUntil(180_000) { !model.isSearching && model.unreviewed == 0 }
         assertTrue(model.holes.zipWithNext().all { (a, b) -> a.cost >= b.cost })
         val hole = model.holes.first { it.spots[0].move?.uci == "e5f7" }
