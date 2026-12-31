@@ -43,7 +43,7 @@ enum Strictness: Int, CaseIterable, Sendable {
     var move: Double {
         switch self {
         case .relaxed: 25
-        case .normal: Moment.cost
+        case .normal: Holes.mistake
         case .strict: Verdict.costly
         }
     }
@@ -94,11 +94,8 @@ struct GameReview: Identifiable, Hashable, Sendable {
         opening = book.name(of: game.moves)?.family ?? "Opening"
     }
 
-    /// What to train after this game.
-    func moment(repeats: Int) -> Moment {
-        guard let slip else { return Moment(side: side, path: path, reason: .picked) }
-        return Moment(side: side, path: path, reason: .mistake, move: slip.move, games: repeats, date: date, outcome: outcome)
-    }
+    /// What to look at after this game.
+    func spot(repeats: Int) -> Spot { Spot(side: side, path: path, move: slip?.move, games: repeats) }
 }
 
 extension Tally {

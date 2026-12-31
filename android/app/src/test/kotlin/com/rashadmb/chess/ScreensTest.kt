@@ -10,9 +10,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.rashadmb.chess.core.Game
-import com.rashadmb.chess.core.Moment
+import com.rashadmb.chess.core.Player
 import com.rashadmb.chess.core.Move
-import com.rashadmb.chess.core.pretty
 import com.rashadmb.chess.core.Outcome
 import com.rashadmb.chess.core.Position
 import com.rashadmb.chess.core.ScoredMove
@@ -64,6 +63,11 @@ private object MadeUpGames : GameSource {
         Line("1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Nbd7 5. cxd5 exd5 6. Nxd5 Nxd5", Side.BLACK, 7, 1, 1),
         Line("1. d4 d5 2. Bf4 Nf6 3. e3 Bf5 4. c4 e6 5. Qb3 b6 6. Nc3 Bd6", Side.BLACK, 3, 2, 8),
         Line("1. d4 d5 2. Nf3 Nf6 3. Bf4 Bf5 4. e3 e6 5. Bd3 Bxd3", Side.BLACK, 6, 1, 3))
+
+    override suspend fun player(name: String): Player {
+        if (name != "someone") throw ChessCom.Failure("chess.com has no player called “$name”.")
+        return Player(name, 1_577_836_800, ratings = mapOf("blitz" to Player.Rating(1610, 1702, 600, 60, 540)))
+    }
 
     private val today = YearMonth.now(ZoneOffset.UTC)
 
@@ -172,7 +176,7 @@ class ScreensTest {
         waitUntil(60_000) { round.phase == Round.Phase.ASKING || round.phase == Round.Phase.ENDED }
     } catch (e: ComposeTimeoutException) {
         snap("failed")
-        throw AssertionError("Stuck in ${round.phase}: ${round.text}", e)
+        throw AssertionError("Stuck in ${round.phase}: ${round.note}", e)
     }
 
     private fun play(move: Move) {
@@ -183,137 +187,155 @@ class ScreensTest {
     private fun best() = ranked(round.path.position, 3).first().move
 
     @Test fun walkthrough() {
-        snap("1-sign-in")
-        app.onNode(hasSetTextAction()).performTextInput("someone")
-        tap("Load my games")
+        waitFor(hasText("You fix it on the board"))
+        snap("1-start")
+        app.onNode(hasSetTextAction()).performTextInput("nobody")
+        tap("Find my mistakes")
+        waitFor(hasText("chess.com has no player called “nobody”."))
+        app.onNode(hasSetTextAction()).performTextReplacement("someone")
+        tap("Find my mistakes")
+        waitFor(hasText("Playing since"))
+        snap("2-searching")
 
-        // The board opens on a position at once, and mistakes follow as soon as they are known.
-        waitFor(hasText("Next game"), 120_000)
+        // The board opens with the first hole. 5. Nxf7 in the Blackburne Shilling Gambit loses to the queen on g2.
+        waitFor(hasText("Next"), 120_000)
         val model = app.activity.model
-        waitUntil(120_000) { model.unreviewed == 0 && model.mistakes.count { it.games > 1 } > 1 }
-        assertTrue(model.mistakes.zipWithNext().all { (a, b) -> a.weight >= b.weight })
+        waitUntil(180_000) { !model.isSearching && model.unreviewed == 0 }
+        assertTrue(model.holes.zipWithNext().all { (a, b) -> a.cost >= b.cost })
+        val hole = model.holes.first { it.spots[0].move?.uci == "e5f7" }
+        assertEquals(5, hole.fell)
+        app.runOnUiThread { model.train(hole) }
+        val spot = hole.spots[0]
+        waitUntil(60_000) { round.note.label == "You played Nxf7 in" }
+        waitUntil(60_000) { round.warning != null }
+        snap("3-mistake")
+        waitUntil(60_000) { round.note.label == "Costs" }
+        snap("4-price")
         waitForTurn()
-        repeat(5) {
-            if (round.moment!!.move?.uci != "e5f7") {
-                tap("Next game")
-                waitForTurn()
-            }
-        }
+        assertEquals("the board is back", spot.path, round.shown)
+        assertTrue("${round.note}", round.note.label in listOf("Don’t allow", "Stop") && round.note.value == "Qxg2")
+        snap("5-task")
 
-        // 5. Nxf7 in the Blackburne Shilling Gambit loses to the queen on g2.
-        val moment = round.moment!!
-        assertEquals("e5f7", moment.move?.uci)
-        assertEquals("You played Nxf7 here in ${moment.games} games. What’s better?", round.text)
-        val start = round.path
-        snap("2-board")
-        play(moment.move!!)
-        waitUntil(60_000) { round.phase == Round.Phase.PUNISHING && round.shown.size == start.size + 2 }
-        snap("3-punished")
-        assertTrue(round.text, round.text.startsWith("After Qxg2 "))
+        // The same mistake again is punished and taken back.
+        play(spot.move!!)
+        waitUntil(60_000) { round.phase == Round.Phase.SHOWING && round.shown.size >= spot.path.size + 2 }
         waitForTurn()
-        assertEquals("taken back", start, round.shown)
+        assertEquals("taken back", spot.path, round.shown)
         assertTrue(round.isMissed)
 
-        // The plan leaves out the move that is being asked for, and the hint comes in two steps.
-        tap("Plan")
-        waitUntil(60_000) { round.plan != null }
-        snap("4-plan")
         tap("Hint")
         waitUntil(60_000) { round.hintStep == 1 }
-        snap("5-hint-piece")
+        snap("6-hint-piece")
         tap("Hint")
         waitUntil(60_000) { round.hintStep == 2 }
-        snap("6-hint-move")
+        snap("7-hint-move")
         assertTrue(!round.canHint)
 
+        // The lines always belong to the position on the board.
         tap("Engine")
+        waitUntil(60_000) { round.lines?.isOld == false }
+        assertEquals(round.shown, round.lines!!.path)
         play(best())
+        waitUntil(60_000) { round.note.label == "Avoids" }
         waitForTurn()
+        waitUntil(60_000) { round.lines?.let { !it.isOld && it.path == round.shown } == true }
         assertEquals(1, round.good)
-        assertTrue(round.text, round.text.startsWith("Better. Nxf7 ran into …Qxg2."))
-        snap("7-engine")
+        snap("8-engine")
         val before = round.path
-        app.onAllNodesWithContentDescription("Good").onFirst().performClick()
-        waitUntil(60_000) { round.phase == Round.Phase.PREVIEWING && round.shown.size > start.size + 1 }
-        snap("8-line")
+        app.onAllNodesWithContentDescription("Board", substring = true)
+        app.runOnUiThread { round.preview(round.lines!!.moves[0]) }
+        waitUntil(60_000) { round.phase == Round.Phase.SHOWING && round.shown.size > before.size + 1 }
         waitForTurn()
         assertEquals("the board is back", before, round.shown)
+        tap("Engine")
+
+        app.onNodeWithContentDescription("Back a move").performClick()
+        waitUntil(10_000) { round.isBack }
+        app.onNodeWithContentDescription("Forward a move").performClick()
+        waitUntil(10_000) { !round.isBack }
 
         while (round.phase != Round.Phase.ENDED) {
             play(best())
             waitForTurn()
         }
         assertEquals(Round.GOAL, round.good)
-        waitUntil(60_000) { round.text.endsWith("What you missed comes back later.") }
-        waitUntil(60_000) { round.comparison?.played == null }
-        snap("9-end")
-        // It comes back as the third game from here.
+        waitUntil(60_000) { round.note.value == "no longer works" }
+        snap("9-closed")
+        waitUntil(60_000) { round.plan.size > 1 }
+        app.waitForIdle()
+        waitUntil(10_000) { app.mainClock.currentTime > 0 }
+        snap("10-plan")
+
+        // It was missed, so it comes back after two others.
         repeat(2) {
-            tap("Next game")
+            tap("Next")
             waitForTurn()
-            assertTrue(round.moment!!.id != moment.id)
-            play(best())
-            waitForTurn()
+            assertTrue(round.spot!!.id != spot.id)
         }
-        tap("Next game")
+        tap("Next")
         waitForTurn()
-        assertEquals(moment.id, round.moment!!.id)
-        tap("Engine")
+        assertEquals(spot.id, round.spot!!.id)
+
+        tab("Holes")
+        app.waitForIdle()
+        snap("11-holes")
+        tap("Closed")
+        app.waitForIdle()
+        snap("12-closed")
 
         tab("My games")
         waitFor(hasText("Clean opening"))
-        snap("10-games")
+        snap("13-games")
         tap("Mistakes")
         app.waitForIdle()
-        snap("11-mistakes")
+        snap("14-mistakes")
         app.onNodeWithContentDescription("Strictness").performClick()
         app.waitForIdle()
         app.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
         waitFor(hasText("A move counts as a mistake when it costs 10 points of your winning chance."))
-        snap("12-strictness")
+        snap("15-strictness")
         closeSheet()
         app.waitForIdle()
-        tap("Be3")
+        tap("…fxe5")
         waitFor(hasText("From My games"))
         waitForTurn()
-        snap("13-from-my-games")
+        snap("16-from-my-games")
         app.onNodeWithContentDescription("Leave").performClick()
         waitForTurn()
-        assertTrue(!round.isVisit)
+        assertTrue(!model.isVisit)
 
         tab("Lines")
         waitFor(hasText("All openings"))
-        snap("14-lines")
+        snap("17-lines")
         tap("e4")
         app.waitForIdle()
         tap("e5")
         waitUntil(10_000) { app.onAllNodesWithText("Italian Game", substring = true).fetchSemanticsNodes().isNotEmpty() }
-        snap("15-lines-inside")
+        snap("18-lines-inside")
         tab("Black")
         tap("e4")
         app.waitForIdle()
-        snap("16-lines-black")
+        snap("19-lines-black")
         tap("Train")
         waitForTurn()
         assertEquals(Side.BLACK, round.side)
         assertEquals("e2e4", round.path[0].uci)
-        assertEquals(1, round.moment!!.path.count { it.uci == "e2e4" })
-        snap("17-branch")
-        val first = round.moment!!
-        tap("Next game")
+        snap("20-branch")
+        val first = round.spot!!
+        tap("Next")
         waitForTurn()
-        assertEquals("the next game stays in the branch", "e2e4", round.path[0].uci)
-        assertTrue(round.moment!!.id != first.id)
+        assertEquals("the next one stays in the branch", "e2e4", round.path[0].uci)
+        assertTrue(round.spot!!.id != first.id)
 
         app.onNodeWithContentDescription("Profile").performClick()
         waitFor(hasText("Theme"))
-        snap("18-profile")
+        snap("21-profile")
         tap("Walnut")
         app.waitForIdle()
         assertEquals(Theme.WALNUT, Palette.theme)
         closeSheet()
         app.waitForIdle()
-        snap("19-walnut")
+        snap("22-walnut")
         app.runOnUiThread { model.show(Theme.GRAPHITE) }
     }
 }

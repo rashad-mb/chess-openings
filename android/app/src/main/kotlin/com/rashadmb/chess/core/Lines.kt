@@ -117,3 +117,10 @@ class OpeningNames(private val book: OpeningBook, private val tree: GameTree) {
 
 /** What a branch is called next to the name of its opening: "Najdorf Variation". */
 val String.variation get() = substringAfter(": ")
+
+fun List<Move>.startsWith(other: List<Move>) = size >= other.size && subList(0, other.size) == other
+
+/** A branch the player trains on its own. */
+data class Branch(val side: Side, val path: List<Move>, val name: String) {
+    operator fun contains(spot: Spot) = spot.side == side && spot.path.startsWith(path)
+}

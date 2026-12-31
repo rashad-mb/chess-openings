@@ -59,23 +59,3 @@ class CloudEvaluation(private val pvs: List<Line>) {
     /** Mates count like in the app's engine: 10,000 less the number of plies. */
     private fun mateScore(mate: Int) = if (mate > 0) 10_000 - (2 * mate - 1) else -10_000 - 2 * mate
 }
-
-/**
- * Picks the opponent's move: usually one that the player's opponents have played here, otherwise a good one from the
- * engine. [chance] is a random number from 0 to 1.
- */
-fun reply(played: List<GameTree.Branch>, engine: List<ScoredMove>, chance: Double): Move? {
-    fun pick(options: List<Pair<Move, Double>>): Move? {
-        var left = chance * options.sumOf { it.second }
-        for ((move, weight) in options) {
-            left -= weight
-            if (left < 0) return move
-        }
-        return options.lastOrNull()?.first
-    }
-    val common = played.filter { it.tally.total >= 2 }
-    if (common.isNotEmpty()) return pick(common.map { it.move to it.tally.total.toDouble() })
-    val best = Verdict.winChance(engine.maxOfOrNull { it.score } ?: return null)
-    // Any move that is about as good will do, so that it isn't the same game every time.
-    return pick(engine.map { it.move to 5 - (best - Verdict.winChance(it.score)) }.filter { it.second > 1 })
-}

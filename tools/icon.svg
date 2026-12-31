@@ -1,13 +1,2 @@
 <!-- Goes on by 256 on every side, for the moving icons of Android. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs>
-<linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1024"><stop offset="0" stop-color="#121a30"/><stop offset="1" stop-color="#2c4478"/></linearGradient>
-<radialGradient id="glow"><stop offset="0" stop-color="#ffc968" stop-opacity=".75"/><stop offset="1" stop-color="#ffc968" stop-opacity="0"/></radialGradient>
-<clipPath id="body"><path d="M262 176h118v74h74v-74h116v74h74v-74h118v176q0 34-34 34H700C704 560 724 690 764 792H260C300 690 320 560 324 386H296q-34 0-34-34Z"/></clipPath></defs>
-<rect x="-256" y="-256" width="1536" height="1536" fill="url(#sky)"/>
-<g fill="#fff"><circle cx="150" cy="250" r="8" opacity=".7"/><circle cx="880" cy="180" r="9" opacity=".7"/><circle cx="906" cy="470" r="6" opacity=".5"/><circle cx="112" cy="520" r="6" opacity=".5"/><circle cx="190" cy="120" r="5" opacity=".5"/></g>
-<path d="M-256 800L0 760Q250 640 520 740T1024 700L1280 660V1280H-256Z" fill="#22365c"/>
-<g clip-path="url(#body)"><rect width="1024" height="1024" fill="#f0d3b4"/><path d="M590 0H1024V1024H640C610 760 590 560 590 386Z" fill="#cfa37e"/><path d="M0 386H1024V424H0Z" fill="#96505a"/><circle cx="512" cy="610" r="215" fill="url(#glow)"/></g>
-<path d="M432 740V592a80 80 0 0 1 160 0V740Z" fill="#96505a"/><path d="M452 740V592a60 60 0 0 1 120 0V740Z" fill="#ffd384"/><path d="M506 532h12v208h-12zM452 624h120v12H452z" fill="#96505a"/>
-<rect x="222" y="782" width="580" height="92" rx="34" fill="#f0d3b4"/><path d="M640 782H768q34 0 34 34v24q0 34-34 34H640Z" fill="#cfa37e"/>
-<path d="M-256 890L0 850Q280 806 540 838T1024 812L1280 798V1280H-256Z" fill="#17233f"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1024"><stop offset="0" stop-color="#ffd766"/><stop offset="1" stop-color="#f9b934"/></linearGradient></defs><path fill="url(#g)" d="M-256-256h1536v1536H-256z"/><path fill="#2a2b30" d="M-256 806h1536v474H-256z"/><path d="M150 742h150M96 672h136" stroke="#2a2b30" stroke-opacity=".75" stroke-width="34" stroke-linecap="round" fill="none"/><g transform="translate(552 806) rotate(-24) scale(19.6) translate(-15 -40.5)"><defs><clipPath id="k1"><path d="M22.5 17c-6 1.5-3.5 10-9.5 18h19c-6-8-3.5-16.5-9.500-18zM15.5 14.5a7 7 0 1 0 14 0a7 7 0 1 0-14 0zM12.700 34a3.250 3.250 0 0 0 0 6.500h19.600a3.250 3.250 0 0 0 0-6.500z"/></clipPath></defs><g fill="#ffffff"><path d="M22.5 17c-6 1.5-3.5 10-9.5 18h19c-6-8-3.5-16.5-9.500-18zM15.5 14.5a7 7 0 1 0 14 0a7 7 0 1 0-14 0zM12.700 34a3.250 3.250 0 0 0 0 6.500h19.600a3.250 3.250 0 0 0 0-6.500z"/></g><path clip-path="url(#k1)" fill="#e9dcc0" d="M26 0h20v45H24c5-14 5-30 2-45z"/></g></svg>

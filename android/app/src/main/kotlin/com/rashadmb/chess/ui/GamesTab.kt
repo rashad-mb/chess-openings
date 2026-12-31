@@ -52,7 +52,6 @@ import com.rashadmb.chess.core.Outcome
 import com.rashadmb.chess.core.Strictness
 import com.rashadmb.chess.core.position
 import com.rashadmb.chess.core.pretty
-import com.rashadmb.chess.times
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -144,6 +143,9 @@ private fun GameRow(review: GameReview, repeats: Int, onClick: () -> Unit) {
         }
     }
 }
+
+/** "6 times" */
+private fun times(n: Int) = if (n == 2) "twice" else "$n times"
 
 /** "30 December", with the year when it's another one. */
 private fun day(seconds: Long): String {

@@ -52,6 +52,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.sp
+import com.rashadmb.chess.core.Idea
 import com.rashadmb.chess.core.Kind
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.Piece
@@ -65,6 +77,9 @@ import kotlin.math.floor
 import kotlinx.coroutines.launch
 
 data class Arrow(val move: Move, val color: Color)
+
+/** An answer that must not work, and the piece that guards against it. */
+data class Warning(val answer: Move, val guard: Move?)
 
 /** The pieces in the colors of a theme, each drawn once. */
 private object Pieces {
@@ -105,7 +120,10 @@ private fun corner(s: Square, side: Side): Offset {
     return if (side == Side.WHITE) Offset(file.toFloat(), 7f - rank) else Offset(7f - file, rank.toFloat())
 }
 
-/** Without [onMove], the board is read-only, and [onTouch] tells of taps. One more [good] move gets a soft ring, and one more [bad] move a shake. */
+/**
+ * [plan] is drawn as numbered arrows, one after the other. Without [onMove], the board is read-only, and
+ * [onTouch] tells of taps. One more [good] move gets a soft ring, and one more [bad] move a shake.
+ */
 @Composable
 fun BoardView(
     position: Position,
@@ -115,6 +133,9 @@ fun BoardView(
     arrows: List<Arrow> = emptyList(),
     hint: Square? = null,
     corners: Dp = 6.dp,
+    warning: Warning? = null,
+    plan: List<Idea> = emptyList(),
+    hasNotation: Boolean = false,
     good: Int = 0,
     bad: Int = 0,
     onTouch: (() -> Unit)? = null,
@@ -198,6 +219,11 @@ fun BoardView(
         if (isMore) for (x in listOf(-7f, 6f, -4f, 2f, 0f)) shake.animateTo(x, tween(70))
     }
 
+    // Counts up by one with every arrow of the plan.
+    val drawn = remember(plan) { Animatable(0f) }
+    LaunchedEffect(plan) { if (plan.isNotEmpty()) drawn.animateTo(plan.size.toFloat(), tween(plan.size * 550, easing = LinearEasing)) }
+    val measurer = rememberTextMeasurer()
+
     val targets = remember(position, selected) { selected?.let(position::legalTargets).orEmpty() }
     Canvas(
         modifier.graphicsLayer { translationX = shake.value.dp.toPx() }.aspectRatio(1f).clip(RoundedCornerShape(corners)).semantics { contentDescription = label }.then(touch)
@@ -210,6 +236,14 @@ fun BoardView(
             val isMarked = s == lastMove?.from || s == lastMove?.to || s == selected
             val isDark = ((s and 7) + (s shr 3)) % 2 == 0
             fill(if (isDark) (if (isMarked) theme.darkMark else theme.darkSquare) else if (isMarked) theme.lightMark else theme.lightSquare)
+            if (hasNotation) {
+                val name = TextStyle(if (isDark) theme.lightSquare else lerp(theme.darkSquare, Color.Black, 0.2f), 10.sp, FontWeight.Bold)
+                if (at.x == 0f) drawText(measurer, "${(s shr 3) + 1}", at + Offset(2.5.dp.toPx(), 0f), name)
+                if (at.y > square * 6.5f) {
+                    val text = measurer.measure("${'a' + (s and 7)}", name)
+                    drawText(text, topLeft = at + Offset(square - text.size.width - 2.5.dp.toPx(), square - text.size.height))
+                }
+            }
             if (s == hint) drawRoundRect(theme.accent, at + Offset(square, square) * 0.05f, Size(square, square) * 0.9f, CornerRadius(square * 0.14f), Stroke(square * 0.1f))
         }
         for (item in pieces) {
@@ -224,7 +258,15 @@ fun BoardView(
                 drawCircle(Color(0x40000000), square * 0.46f, center, style = Stroke(square * 0.08f))
             }
         }
+        if (warning != null) {
+            warning.guard?.let { drawGuard(it, side, square) }
+            drawArrow(Arrow(warning.answer, theme.bad), side, square)
+        }
         for (arrow in arrows) drawArrow(arrow, side, square)
+        plan.forEachIndexed { i, idea ->
+            val part = ((drawn.value - i) * 1.6f).coerceIn(0f, 1f)
+            if (part > 0) drawRoute(idea.route, "${i + 1}", part, side, square, measurer)
+        }
         if (burst.value < 1f) drawBurst((corner(burstAt, side) + Offset(0.5f, 0.5f)) * square, square, burst.value)
         val point = dragged
         val held = selected
@@ -266,6 +308,48 @@ private fun DrawScope.drawArrow(arrow: Arrow, side: Side, square: Float) {
     }) {
         drawPath(path, arrow.color.copy(alpha = 0.9f))
     }
+}
+
+/** A thin line from the piece that guards a square. */
+private fun DrawScope.drawGuard(guard: Move, side: Side, square: Float) {
+    val from = (corner(guard.from, side) + Offset(0.5f, 0.5f)) * square
+    val to = (corner(guard.to, side) + Offset(0.5f, 0.5f)) * square
+    val step = (to - from) / (to - from).getDistance() * square
+    drawLine(Palette.theme.good, from + step * 0.3f, to - step * 0.12f, square * 0.1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(square * 0.16f, square * 0.12f)))
+}
+
+/** An arrow along the squares of [route], as far as [part] of it, with a number in its head. */
+private fun DrawScope.drawRoute(route: List<Square>, number: String, part: Float, side: Side, square: Float, measurer: TextMeasurer) {
+    val theme = Palette.theme
+    val points = route.map { (corner(it, side) + Offset(0.5f, 0.5f)) * square }.toMutableList()
+    fun direction(a: Offset, b: Offset) = (b - a) / (b - a).getDistance()
+    points[0] += direction(points[0], points[1]) * square * 0.3f
+    val last = points.last()
+    val along = direction(points[points.size - 2], last)
+    val across = Offset(-along.y, along.x)
+    val tip = last + along * square * 0.36f
+    val base = tip - along * square * 0.62f
+    points[points.size - 1] = base + along * square * 0.04f
+    // The line grows, and the head follows when it has arrived.
+    val shaft = Path().apply {
+        moveTo(points[0].x, points[0].y)
+        for (point in points.drop(1)) lineTo(point.x, point.y)
+    }
+    val measure = PathMeasure().apply { setPath(shaft, false) }
+    val shown = Path()
+    measure.getSegment(0f, measure.length * minOf(1f, part * 1.4f), shown)
+    val color = theme.accent.copy(alpha = 0.95f)
+    drawPath(shown, color, style = Stroke(square * 0.17f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    val head = ((part - 0.6f) / 0.4f).coerceIn(0f, 1f)
+    if (head == 0f) return
+    val shape = Path().apply {
+        moveTo(tip.x, tip.y)
+        for (corner in listOf(base + across * square * 0.36f, base - across * square * 0.36f)) lineTo(corner.x, corner.y)
+        close()
+    }
+    drawPath(shape, theme.accent, head)
+    val text = measurer.measure(number, TextStyle(theme.ink, (square * 0.27f).toSp(), FontWeight.Bold))
+    drawText(text, topLeft = base + along * square * 0.21f - Offset(text.size.width / 2f, text.size.height / 2f), alpha = head)
 }
 
 /** Matches the new position with the pieces on screen: first those that stayed, then those that moved. */

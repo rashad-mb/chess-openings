@@ -66,21 +66,3 @@ struct CloudEvaluation: Decodable {
     /// Mates count like in the app's engine: 10,000 less the number of plies.
     private static func score(mate: Int) -> Int { mate > 0 ? 10_000 - (2 * mate - 1) : -10_000 - 2 * mate }
 }
-
-/// Picks the opponent's move: usually one that the player's opponents have played here, otherwise a good one from the
-/// engine. `chance` is a random number from 0 to 1.
-func reply(played: [GameTree.Branch], engine: [ScoredMove], chance: Double) -> Move? {
-    func pick(_ options: [(move: Move, weight: Double)]) -> Move? {
-        var left = chance * options.reduce(0) { $0 + $1.weight }
-        for option in options {
-            left -= option.weight
-            if left < 0 { return option.move }
-        }
-        return options.last?.move
-    }
-    let common = played.filter { $0.tally.total >= 2 }
-    if !common.isEmpty { return pick(common.map { ($0.move, Double($0.tally.total)) }) }
-    guard let best = engine.map(\.score).max().map(Verdict.winChance) else { return nil }
-    // Any move that is about as good will do, so that it isn't the same game every time.
-    return pick(engine.map { ($0.move, 5 - (best - Verdict.winChance($0.score))) }.filter { $0.1 > 1 })
-}

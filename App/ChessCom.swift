@@ -54,7 +54,7 @@ enum ChessCom {
 
     private static func fetch(_ path: String, player: String) async throws -> Data {
         let name = player.lowercased().addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "-_"))) ?? ""
-        var request = URLRequest(url: URL(string: "https://api.chess.com/pub/player/\(name)/games/\(path)")!)
+        var request = URLRequest(url: URL(string: "https://api.chess.com/pub/player/\(name)\(path)")!)
         request.setValue("ChessOpeningLearner/1.0 (iOS)", forHTTPHeaderField: "User-Agent")
         request.cachePolicy = .reloadRevalidatingCacheData
         for attempt in 0..<3 {
@@ -69,10 +69,16 @@ enum ChessCom {
         throw Failure.busy
     }
 
+    /// Ratings and experience. Fails when there is no such player.
+    static func player(_ name: String) async throws -> Player {
+        let profile = try await fetch("", player: name)
+        return try Player(name: name, profile: profile, stats: await fetch("/stats", player: name))
+    }
+
     /// Months with games, newest first.
     static func months(of player: String) async throws -> [Month] {
         struct Response: Decodable { let archives: [String] }
-        let response = try JSONDecoder().decode(Response.self, from: await fetch("archives", player: player))
+        let response = try JSONDecoder().decode(Response.self, from: await fetch("/games/archives", player: player))
         return response.archives.reversed().compactMap { url in
             let parts = url.split(separator: "/").suffix(2).compactMap { Int($0) }
             return parts.count == 2 ? Month(year: parts[0], month: parts[1]) : nil
@@ -80,7 +86,7 @@ enum ChessCom {
     }
 
     static func games(of player: String, in month: Month) async throws -> [Game] {
-        let data = try await fetch(month.path, player: player)
+        let data = try await fetch("/games/\(month.path)", player: player)
         return try await Task.detached(priority: .userInitiated) {
             try JSONDecoder().decode(MonthlyArchive.self, from: data).games.compactMap { Game($0, username: player) }
         }.value

@@ -1,8 +1,9 @@
-# Openings
+# Patzer
 
-An app for iPhone and Android that finds the mistakes in your chess openings from your chess.com games, and helps you fix them. Needs iOS 26 or Android 8.
+An app for iPhone and Android that finds the mistake you keep making in your chess.com games, lets you fix it on the board, and shows in your next games that it's gone. Needs iOS 26 or Android 8.
 
-- **Board:** one training. A game of yours runs to the move where the opening went wrong, and you find a better one. Good moves get a reason and a reply, costly ones are punished on the board and taken back. The mistake that costs you most comes first.
+- **Fix:** your usual mistake plays itself with what it costs, you find the way out, and your plan follows as arrows.
+- **Holes:** all mistakes that keep coming back, costliest first, with every real game in which you fell in or stayed out. `Core/Holes.swift` explains the rules that find them.
 - **My games:** how the opening went in your latest games, with an evaluation bar. Filter for mistakes or clean openings, and set how strict that is.
 - **Lines:** every line you play and meet as a tree with its names, your games and how many you won. Train any branch.
 

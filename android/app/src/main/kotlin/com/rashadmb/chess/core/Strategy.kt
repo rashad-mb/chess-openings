@@ -5,26 +5,8 @@ import kotlin.math.abs
 /** One idea of a plan: a piece on its way, square by square. */
 data class Idea(val kind: Kind, val route: List<Square>) {
     val moves get() = route.zipWithNext { from, to -> Move(from, to) }
-    /** "push e5", "bring your knight to g3 via f1" */
-    val text: String get() {
-        val goal = squareName(route.last())
-        return when {
-            kind == Kind.KING && abs((route.last() and 7) - (route.first() and 7)) > 1 -> if (route.last() > route.first()) "castle short" else "castle long"
-            kind == Kind.PAWN -> if (route.size == 2) "push $goal" else "push the ${goal[0]}-pawn to $goal"
-            else -> "bring your ${kind.label} to $goal" +
-                if (route.size == 2) "" else " via " + route.subList(1, route.size - 1).joinToString(" and ") { squareName(it) }
-        }
-    }
-}
 
-/** What to do next, in one sentence: "Push h3, bring your knight to g3 via f1 and castle short." */
-val List<Idea>.sentence: String
-    get() {
-        fun isPush(idea: Idea) = idea.kind == Kind.PAWN && idea.route.size == 2
-        val parts = mapIndexed { i, idea -> if (i > 0 && isPush(idea) && isPush(this[i - 1])) idea.text.removePrefix("push ") else idea.text }
-        val text = if (parts.size < 2) parts.joinToString() else parts.dropLast(1).joinToString(", ") + " and " + parts.last()
-        return text.replaceFirstChar(Char::uppercase) + "."
-    }
+}
 
 /**
  * What strong players do next, by pawn structure. tools/make_plans.py makes the table and explains it; its function
@@ -48,8 +30,8 @@ class StrategyBook(text: String) {
         parts[0].substring(0, piece + 2) to parts
     }
 
-    /** Up to three ideas for [side] that can be played one after the other. Without the moves in [unsound]. */
-    fun ideas(position: Position, side: Side, unsound: Set<Move> = emptySet()): List<Idea> {
+    /** Up to [limit] ideas for [side] that can be played one after the other. Without the moves in [unsound]. */
+    fun ideas(position: Position, side: Side, unsound: Set<Move> = emptySet(), limit: Int = 5): List<Idea> {
         fun turned(s: Square) = if (side == Side.WHITE) s else s xor 56
         val levels = keys(position, side).map(::entries)
         val kings = wing(position, side) + wing(position, side.other)
@@ -70,25 +52,50 @@ class StrategyBook(text: String) {
         for (entry in found) {
             val next = (chosen + entry).sortedWith(compareBy({ it.time }, { it.text }))
             if (canPlay(next.flatMap { it.idea.moves }, position, side)) chosen = next
-            if (chosen.size == 3) break
+            if (chosen.size == limit) break
         }
         return chosen.map { it.idea }
     }
 
-    /** Whether the moves are legal one after the other, without the opponent moving and without taking anything. */
-    private fun canPlay(moves: List<Move>, position: Position, side: Side): Boolean {
-        var now = position
-        for (move in moves) {
-            now = now.withTurn(side)
-            if (!now[move.to].isEmpty || !now.isLegal(move)) return false
-            now = now.after(move)
-        }
-        return true
-    }
-
     companion object {
+        /**
+         * Where the structure says too little, the player's next moves in the engine's [line] fill the plan up. Captures depend on
+         * the opponent, so quiet moves come first.
+         */
+        fun fill(ideas: List<Idea>, position: Position, side: Side, line: List<Move>): List<Idea> {
+            val own = ArrayList<Pair<Idea, Boolean>>()
+            var now = position
+            for (move in line) {
+                if (!now.isLegal(move)) break
+                if (now.turn == side) own.add(Idea(now[move.from].kind!!, listOf(move.from, move.to)) to !now[move.to].isEmpty)
+                now = now.after(move)
+            }
+            var chosen = ideas
+            for ((idea, isCapture) in own) {
+                if (chosen.size >= ENOUGH) break
+                if (isCapture || chosen.any { it.route.first() == idea.route.first() || idea.route.last() in it.route }) continue
+                val next = chosen + idea
+                if (canPlay(next.flatMap { it.moves }, position, side)) chosen = next
+            }
+            return if (chosen.size >= MINIMUM) chosen else own.take(3).map { it.first }
+        }
+
+        /** Whether the moves are legal one after the other, without the opponent moving and without taking anything. */
+        private fun canPlay(moves: List<Move>, position: Position, side: Side): Boolean {
+            var now = position
+            for (move in moves) {
+                now = now.withTurn(side)
+                if (!now[move.to].isEmpty || !now.isLegal(move)) return false
+                now = now.after(move)
+            }
+            return true
+        }
+
         /** A plan with fewer ideas isn't one. */
         const val MINIMUM = 2
+
+        /** So many are filled up to. */
+        const val ENOUGH = 4
 
         /** The table starts where openings begin to differ. */
         const val FIRST_PLY = 9

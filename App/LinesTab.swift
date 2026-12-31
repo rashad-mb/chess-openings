@@ -98,8 +98,8 @@ private struct SmallBoard: View {
     }
 
     var body: some View {
-        let position = shown.position, id = position.epd
-        let mistake = isSettled ? model.mistakes.first { $0.side == side && $0.id == id }?.move : nil
+        let position = shown.position
+        let mistake = isSettled ? model.mistakes(side, after: shown).first { $0.path.count == shown.count }?.move : nil
         BoardView(
             position: position, side: side, lastMove: shown.last, arrows: mistake.map { [Arrow(move: $0, color: Palette.theme.bad)] } ?? [], corners: 12)
             .task(id: path) {
@@ -240,7 +240,7 @@ private struct Branches: View {
                             Chip(text: item.text, mover: item.mover, isSelected: item.node.depth == 0, height: Branches.height)
                         }
                         .overlay(alignment: .topTrailing) {
-                            if item.node.depth > 0, model.hasMistake(side, after: item.node.path) {
+                            if item.node.depth > 0, !model.mistakes(side, after: item.node.path).isEmpty {
                                 Circle().fill(theme.bad).frame(width: 7, height: 7).padding(2).background(theme.background, in: .circle).offset(x: 4, y: -4)
                                     .accessibilityLabel("You go wrong in here")
                             }

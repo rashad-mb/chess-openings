@@ -20,14 +20,14 @@ enum GameRange: String, CaseIterable, Identifiable {
     }
 }
 
-enum AppTab { case board, games, lines }
+enum AppTab { case fix, holes, games, lines }
 
 /// Everything the screens show, and the only place that changes it.
 @MainActor @Observable
 final class AppModel {
     // MARK: State
 
-    var tab = AppTab.board
+    var tab = AppTab.fix
     private(set) var username: String
     var range: GameRange {
         didSet {
@@ -50,10 +50,14 @@ final class AppModel {
             updateReviews()
         }
     }
-    /// Which of the two helpers is open under the board.
-    var helper: Helper? {
-        didSet { UserDefaults.standard.set(helper?.rawValue, forKey: "helper") }
-    }
+    /// Whether the engine's lines are open above the board.
+    private(set) var showsLines: Bool
+
+    /// What chess.com tells about the player.
+    private(set) var player: Player?
+    /// Set from the moment the player gives their name until there is something to play.
+    private(set) var isStarting = false
+    private(set) var startError: String?
 
     private(set) var archive: GameArchive
     private(set) var isSyncing = false
@@ -67,8 +71,16 @@ final class AppModel {
     private(set) var unreviewed = 0
     /// False until saved games have been read into the trees.
     private(set) var isReady = false
-    /// What the player keeps getting wrong with both colors, costliest first.
-    private(set) var mistakes: [Moment] = []
+    /// Mistakes that keep coming back, costliest first.
+    private(set) var holes: [Hole] = []
+    /// Whether the engine still looks for holes.
+    private(set) var isSearching = true
+    /// All other mistakes in the opening, costliest first.
+    private(set) var mistakes: [Spot] = []
+    /// The branch that is trained on its own. Nil for everything.
+    private(set) var branch: Branch?
+    /// The position on the board was picked from the list of games.
+    private(set) var isVisit = false
 
     /// The game on the board.
     @ObservationIgnored private(set) lazy var round = Round(model: self)
@@ -76,11 +88,14 @@ final class AppModel {
     let places: Places
     private let book: OpeningBook
     private var names: [Side: OpeningNames] = [:]
-    @ObservationIgnored private var habits: [Habit] = []
-    @ObservationIgnored private var frequent: [Moment] = []
-    /// Remembers what was solved and what was missed.
-    @ObservationIgnored private var schedule: Schedule
+    @ObservationIgnored private var ownMoves: [OwnMove] = []
+    @ObservationIgnored private var frequent: [Spot] = []
+    @ObservationIgnored private var queue = Queue()
+    /// The order in which positions came up since the launch.
+    @ObservationIgnored private var trained: [String: Int] = [:]
     @ObservationIgnored private var verdicts: [String: Verdict]
+    @ObservationIgnored private var glances: [UInt64: Glance]
+    @ObservationIgnored private var looks: [String: Look]
     @ObservationIgnored private var suggestions: [String: [ScoredMove]] = [:]
     /// Engine questions from the screens that are still being answered.
     @ObservationIgnored private var openRequests = 0
@@ -95,10 +110,12 @@ final class AppModel {
         range = GameRange(rawValue: defaults.string(forKey: "range") ?? "") ?? .year
         timeClass = defaults.string(forKey: "timeClass")
         strictness = (defaults.object(forKey: "strictness") as? Int).flatMap(Strictness.init(rawValue:)) ?? .normal
-        helper = defaults.string(forKey: "helper").flatMap(Helper.init(rawValue:))
+        showsLines = defaults.bool(forKey: "lines")
+        player = Store.load("player")
         archive = Store.load("games") ?? GameArchive()
         verdicts = Store.load("verdicts") ?? [:]
-        schedule = Store.load("schedule") ?? Schedule()
+        glances = Store.load("glances") ?? [:]
+        looks = Store.load("looks") ?? [:]
         book = OpeningBook(tsv: AppModel.resource("openings", "tsv"))
         places = Places(AppModel.resource("places", "txt"))
         refresh()
@@ -115,17 +132,56 @@ final class AppModel {
 
     // MARK: Syncing
 
-    func signIn(_ name: String) {
-        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// The first launch: checks the name, gets the games, and opens the board as soon as there is something to play.
+    func start(_ text: String) {
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !isStarting else { return }
+        isStarting = true
+        startError = nil
+        Task {
+            defer { isStarting = false }
+            do {
+                player = try await ChessCom.player(name)
+            } catch {
+                startError = describe(error)
+                return
+            }
+            signIn(name)
+            let began = ContinuousClock.now
+            // A hole says more than a single mistake, so it gets some time to show up.
+            while syncError == nil {
+                let time = ContinuousClock.now - began
+                let isDone = holes.contains { !$0.isClosed } || time > .seconds(45) && gameCount > 0 || isReady && !isSyncing && gameCount == 0
+                if isDone, time > .seconds(3) { break }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            startNext(isFresh: true)
+        }
+    }
+
+    func signIn(_ text: String) {
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name.lowercased() != username.lowercased() else { return }
         syncTask?.cancel()
-        isSyncing = false
         username = name
+        isReady = false
         UserDefaults.standard.set(name, forKey: "username")
+        UserDefaults.standard.removeObject(forKey: "hole")
+        if player?.name.lowercased() != name.lowercased() { player = nil }
         archive = GameArchive()
         Store.save(archive, "games")
+        round.clear()
+        queue = Queue()
+        branch = nil
+        isVisit = false
         refresh()
         sync()
+    }
+
+    func toggleLines() {
+        showsLines.toggle()
+        UserDefaults.standard.set(showsLines, forKey: "lines")
+        round.updateLines()
     }
 
     func syncIfStale() {
@@ -145,15 +201,28 @@ final class AppModel {
                 archive.synced = .now
                 // Left over from a sync that was interrupted.
                 if hasUnshownGames { refresh() }
+                try await updatePlayer()
             } catch {
                 // A newer sync has taken over.
                 if Task.isCancelled { return }
                 if hasUnshownGames { refresh() }
-                syncError = (error as? ChessCom.Failure)?.message ?? "Couldn't reach chess.com. Check your connection and try again."
+                syncError = describe(error)
             }
             Store.save(archive, "games")
             isSyncing = false
         }
+    }
+
+    private func describe(_ error: Error) -> String {
+        (error as? ChessCom.Failure)?.message ?? "Couldn't reach chess.com. Check your connection and try again."
+    }
+
+    /// Ratings, experience and how much the player plays, for features that fit the app to them.
+    private func updatePlayer() async throws {
+        let found = try await ChessCom.player(username).with(archive.games)
+        try Task.checkCancellation()
+        player = found
+        Store.save(found, "player")
     }
 
     private func download() async throws {
@@ -174,10 +243,11 @@ final class AppModel {
         }
     }
 
-    // MARK: Trees and mistakes
+    // MARK: Trees
 
     private func refresh() {
         hasUnshownGames = false
+        isSearching = true
         refreshTask?.cancel()
         let games = archive.games, start = range.start, timeClass = timeClass, book = book
         refreshTask = Task {
@@ -190,35 +260,104 @@ final class AppModel {
                     trees[side] = tree
                     names[side] = OpeningNames(book: book, tree: tree)
                 }
-                let habits = trees.values.flatMap { $0.habits() }.sorted { ($0.tally.total, $1.id) > ($1.tally.total, $0.id) }
-                let frequent = trees.values.flatMap { Moment.frequent(in: $0) }.sorted { ($0.weight, $1.id) > ($1.weight, $0.id) }
-                return (trees, names, habits, frequent)
+                let frequent = trees.values.flatMap { $0.frequent() }.sorted { ($0.games, $1.id) > ($1.games, $0.id) }
+                return (trees, names, frequent, OwnMove.of(shown))
             }
             let result = await work.value
             if Task.isCancelled { return }
-            (trees, names, habits, frequent) = result
+            (trees, names, frequent, ownMoves) = result
+            await findHoles()
+            if Task.isCancelled { return }
             isReady = true
-            updateMistakes()
             updateReviews()
-            if round.moment == nil { startNext() }
-            // The first check of all moves takes long, so a few games come before it.
+            if round.spot == nil { startNext() }
+            // The search takes a while, so a few games come before it.
             await reviewGames(5)
-            await checkHabits()
+            for games in AppModel.stages { await searchHoles(games) }
+            if Task.isCancelled { return }
+            isSearching = false
             await reviewGames(AppModel.reviewedGames)
             // Someone who seldom repeats a mistake has the ones from their latest games to train.
             await reviewGames(AppModel.searchedGames)
         }
     }
 
-    private func updateMistakes() {
-        let found = Moment.mistakes(habits, verdicts)
-        if found != mistakes { mistakes = found }
+    // MARK: Holes
+
+    /// The search for holes starts with so many of the latest games, to show the first ones early.
+    private static let stages = [100, 400, Int.max]
+
+    /// Finds the holes in what the engine has seen so far, and returns the moves worth a longer look.
+    @discardableResult
+    private func findHoles() async -> [OwnMove] {
+        let moves = ownMoves, glances = glances, looks = looks, verdicts = verdicts, book = book
+        let work = Task.detached(priority: .userInitiated) {
+            let suspects = Holes.suspects(moves, glances)
+            let holes = Holes.find(moves, suspects: suspects, looks: looks) { book.name(of: $0)?.family ?? "Opening" }
+            return (suspects, holes, mistakesOutside(moves, verdicts, holes))
+        }
+        let (suspects, holes, mistakes) = await work.value
+        if Task.isCancelled { return [] }
+        if holes != self.holes { self.holes = holes }
+        if mistakes != self.mistakes { self.mistakes = mistakes }
+        return suspects
+    }
+
+    /// Goes through the latest games: a quick look at every position, then a longer one at what looks bad in several games.
+    private func searchHoles(_ games: Int) async {
+        if Task.isCancelled { return }
+        var seen = Set<String>()
+        let latest = ownMoves.map(\.game).filter { seen.insert($0.url).inserted }.sorted { $0.date > $1.date }.prefix(games)
+        let byGame = Dictionary(grouping: ownMoves) { $0.game.url }
+        var count = 0
+        func glance(_ key: UInt64, _ position: Position) async -> Glance? {
+            if let known = glances[key] { return known }
+            await letScreensGoFirst()
+            if Task.isCancelled { return nil }
+            guard let found = await inBackground({ await Engine.shared.glance(position) }) else { return nil }
+            glances[key] = found
+            count += 1
+            if count % 200 == 0 { Store.saveSoon(glances, "glances") }
+            return found
+        }
+        for game in latest {
+            for move in byGame[game.url] ?? [] {
+                // The best move can't be a mistake.
+                if let before = await glance(move.key, move.position), before.best != move.move { _ = await glance(move.afterKey, move.after) }
+                if Task.isCancelled { break }
+            }
+            if Task.isCancelled { break }
+        }
+        // Also when newer games interrupt this.
+        if count > 0 { Store.saveSoon(glances, "glances") }
+        if Task.isCancelled { return }
+        let waiting = await findHoles().filter { looks[$0.id] == nil }.grouped { $0.id }
+            .sorted { ($0.items.count, $1.key) > ($1.items.count, $0.key) }.map(\.items[0])
+        // In groups, because every change redraws the screens.
+        for start in stride(from: 0, to: waiting.count, by: 6) {
+            for item in waiting[start..<min(start + 6, waiting.count)] {
+                await letScreensGoFirst()
+                if Task.isCancelled { break }
+                guard let look = await inBackground({ await Engine.shared.look(at: item.move, in: item.position) }) else { continue }
+                looks[item.id] = look
+                verdicts[item.id] = Verdict(best: look.best, bestScore: look.bestScore, playedScore: look.playedScore)
+            }
+            Store.saveSoon(looks, "looks")
+            Store.saveSoon(verdicts, "verdicts")
+            if Task.isCancelled { return }
+            await findHoles()
+        }
+        updateReviews()
+    }
+
+    /// The hole a position belongs to.
+    func hole(_ spot: Spot) -> Hole? {
+        holes.first { hole in hole.side == spot.side && hole.spots.contains { $0.id == spot.id && $0.move == spot.move } }
     }
 
     // MARK: Latest games
 
     private static let reviewedGames = 40
-    private static let checkedMoves = 500
     private static let searchedGames = 100
 
     private func latestGames(_ count: Int) -> [Game] {
@@ -241,20 +380,7 @@ final class AppModel {
             await judge(waiting.map { ($0.move, $0.position) })
             if Task.isCancelled { return }
             updateReviews()
-            updateMistakes()
-        }
-    }
-
-    /// Asks the engine about the most played moves first.
-    private func checkHabits() async {
-        let waiting = habits.prefix(AppModel.checkedMoves).filter { verdicts[$0.id] == nil }
-        // In groups, because every change redraws the screens.
-        for start in stride(from: 0, to: waiting.count, by: 10) {
-            await judge(waiting[start..<min(start + 10, waiting.count)].map { ($0.move, $0.position) })
-            if Task.isCancelled { return }
-            updateMistakes()
-            // These moves are in the latest games too.
-            updateReviews()
+            await findHoles()
         }
     }
 
@@ -266,13 +392,15 @@ final class AppModel {
             // Kept also when newer games interrupt this.
             if let verdict { verdicts[Verdict.id(item.move, in: item.position)] = verdict }
         }
-        Store.save(verdicts, "verdicts")
+        Store.saveSoon(verdicts, "verdicts")
     }
 
     /// Runs engine work that nobody is waiting for, then rests as long as it took, or longer when the phone is
     /// warm or saving power. When it is hot, the work waits until it has cooled down.
     private func inBackground<Value: Sendable>(_ work: () async -> Value) async -> Value {
         await coolDown()
+        // On the first launch, somebody is waiting for it.
+        if isStarting { return await work() }
         let phone = ProcessInfo.processInfo
         let start = ContinuousClock.now
         let value = await Engine.$isBackground.withValue(true) { await work() }
@@ -296,62 +424,91 @@ final class AppModel {
 
     // MARK: Training
 
-    /// The mistakes, and then the positions the player often gets and doesn't do well in.
-    private func moments(_ branch: Branch?) -> [Moment] {
+    /// What to train in a branch, or without one when the player has no hole: single mistakes, then positions that often go badly.
+    private func spots(_ branch: Branch?) -> [Spot] {
+        let open = holes.filter { !$0.isClosed }.flatMap { $0.spots.prefix(Queue.count) }
         guard let branch else {
-            let all = (mistakes + frequent).unique()
-            return all.isEmpty ? latestGames(1).map { Moment(side: $0.side, path: Array($0.moves.prefix(4)), reason: .picked) } : all
+            let all = (open + mistakes.prefix(20) + frequent.prefix(20)).unique()
+            return all.isEmpty ? latestGames(1).map { Spot(side: $0.side, path: Array($0.moves.prefix(4))) } : all
         }
-        let own = (mistakes.filter(branch.contains) + Moment.frequent(in: tree(branch.side), after: branch.path)).unique()
-        return own.isEmpty ? [Moment(side: branch.side, path: branch.path, reason: .picked)] : own
+        let own = ((open + mistakes).filter(branch.contains) + tree(branch.side).frequent(branch.path)).unique()
+        return own.isEmpty ? [Spot(side: branch.side, path: branch.path)] : own
     }
 
-    /// Remembers how the game on the board went. A game without a move is passed over with `isSkipped`.
-    private func close(isSkipped: Bool = false) {
-        guard let moment = round.moment else { return }
-        if round.isTouched {
-            schedule.close(moment, isMissed: round.isMissed, isSolved: round.good > 0, slips: round.slips)
-        } else if isSkipped, !round.isVisit {
-            schedule.skip(moment)
-        }
-        Store.save(schedule, "schedule")
+    /// The next open hole after the one that was trained, or everything else where there is none.
+    private func refill() -> Queue {
+        if let branch { return Queue(spots(branch)) }
+        let open = holes.filter { !$0.isClosed }
+        if open.isEmpty { return Queue(spots(nil)) }
+        let last = open.firstIndex { $0.id == queue.hole } ?? -1
+        let next = open[(last + 1) % open.count]
+        if next.id != queue.hole { return Queue(next) }
+        // The only one left doesn't come up twice in a row, so the mistakes trained longest ago go in between.
+        let others = (mistakes + frequent).filter { other in !next.spots.contains { $0.id == other.id } }.unique()
+        let rested = others.enumerated().sorted { (trained[$0.element.id] ?? 0, $0.offset) < (trained[$1.element.id] ?? 0, $1.offset) }.map(\.element)
+        return Queue(Array(rested.prefix(Queue.pause) + next.spots.prefix(Queue.count)), hole: next.id)
     }
 
-    private func startNext() {
-        if let next = schedule.next(of: moments(round.branch), after: round.moment, in: round.branch) { round.start(next) }
+    private func take(_ queue: Queue) {
+        self.queue = queue
+        if branch == nil { UserDefaults.standard.set(queue.hole, forKey: "hole") }
+        guard let spot = queue.spots.first else { return }
+        trained[spot.id] = (trained.values.max() ?? 0) + 1
+        round.start(spot)
+    }
+
+    /// What was on the board the last time comes first.
+    private func startNext(isFresh: Bool = false) {
+        let last = isFresh ? nil : UserDefaults.standard.string(forKey: "hole")
+        if let hole = holes.first(where: { !$0.isClosed && $0.id == last }) { return take(Queue(hole)) }
+        queue = Queue()
+        take(refill())
     }
 
     func next() {
-        close(isSkipped: true)
-        startNext()
+        if isVisit { return leaveScope() }
+        // Without a hole so far, the search may have found one in the meantime.
+        if branch == nil, queue.hole == nil, holes.contains(where: { !$0.isClosed }) { return take(refill()) }
+        take(queue.next(isMissed: round.isMissed || round.isAided, refill: refill))
+    }
+
+    func train(_ hole: Hole) {
+        branch = nil
+        isVisit = false
+        take(Queue(hole))
+        tab = .fix
     }
 
     /// From now on, only positions of a branch come up.
     func train(_ branch: Branch) {
-        close()
-        // The position it was picked in comes first, if it is one to train.
-        let here = moments(branch).first { $0.path.count == branch.path.count }
-        round.clear(branch)
-        if let here { round.start(here) } else { startNext() }
-        tab = .board
+        self.branch = branch
+        isVisit = false
+        take(Queue(spots(branch)))
+        tab = .fix
     }
 
     /// Trains what happened in a game.
     func visit(_ review: GameReview) {
-        close()
-        round.start(review.moment(repeats: repeats(review)), isVisit: true)
-        tab = .board
+        isVisit = true
+        round.start(review.spot(repeats: repeats(review)))
+        tab = .fix
     }
 
     /// Back from a single game, or from a branch, to the mix of all openings.
     func leaveScope() {
-        close()
-        round.clear(round.isVisit ? round.branch : nil)
+        if isVisit, !queue.spots.isEmpty {
+            isVisit = false
+            return take(queue)
+        }
+        isVisit = false
+        branch = nil
         startNext()
     }
 
-    /// Whether the player goes wrong somewhere after these moves.
-    func hasMistake(_ side: Side, after path: [Move]) -> Bool { mistakes.contains { $0.side == side && $0.path.starts(with: path) } }
+    /// The mistakes after some moves, those in open holes first.
+    func mistakes(_ side: Side, after path: [Move]) -> [Spot] {
+        (holes.filter { !$0.isClosed }.flatMap(\.spots) + mistakes).filter { $0.side == side && $0.path.starts(with: path) }
+    }
 
     /// How often the player has made the mistake of this game, in this and all other games.
     func repeats(_ review: GameReview) -> Int {
@@ -381,13 +538,20 @@ final class AppModel {
         return await askEngine { await Engine.shared.judge(move, in: position) }
     }
 
-    /// The opponent's next move, or nil when there is none.
-    func reply(after path: [Move], side: Side) async -> Move? {
-        let position = path.position
-        let played = tree(side)[position.key]?.branches ?? []
-        // The engine is only needed where the player's opponents haven't shown what they play.
-        let engine = played.contains { $0.tally.total >= 2 } ? [] : await suggest(for: position)
-        return Openings.reply(played: played, engine: engine, chance: .random(in: 0..<1))
+    /// Looks deeper and deeper into a position for as long as the task runs.
+    func deepen(_ position: Position, found: @MainActor ([ScoredMove]) -> Void) async {
+        await Engine.shared.deepen(position, count: 3) { moves in
+            suggestions[position.epd] = moves
+            found(moves)
+        }
+    }
+
+    /// Whether the opponent threatens `answer` already, so that a move has to stop it.
+    func isThreat(_ answer: Move, in position: Position) async -> Bool {
+        let turned = position.with(turn: position.turn.other)
+        guard !position.isCheck, turned.isLegal(answer), let now = await suggest(for: position).first,
+              let passed = await suggest(for: turned).first(where: { $0.move == answer }) else { return false }
+        return Verdict.winChance(passed.score) - Verdict.winChance(-now.score) >= Holes.mistake
     }
 
     /// What the side that has just moved is up to. Nil when that is nothing.
@@ -400,15 +564,29 @@ final class AppModel {
     /// The table of plans, read when it is first needed.
     private static let strategies = Task.detached(priority: .userInitiated) { StrategyBook(tsv: resource("plans", "tsv")) }
 
-    /// What strong players would do next as `side`, without the moves in `hidden` and those that lose something. Empty when
-    /// that isn't clear.
-    func plan(in position: Position, for side: Side, hiding hidden: Set<Move>) async -> [Idea] {
-        guard !position.isCheck else { return [] }
-        let book = await AppModel.strategies.value
+    /// What to do next as `side`: what strong players do in this structure, without what loses something here. Where that says
+    /// too little, the engine's line fills it up.
+    func plan(in position: Position, for side: Side) async -> [Idea] {
+        // Taking a check back is not a plan.
+        if position.isCheck { return [] }
         let own = position.with(turn: side)
-        var sound = Set<Move>(), unsound = hidden
+        if own.isCheck || own.legalMoves().isEmpty { return [] }
+        let ideas = await soundIdeas(own, side)
+        if ideas.count >= StrategyBook.enough { return ideas }
+        var line: [Move] = [], now = position
+        for _ in 0..<3 {
+            guard let next = await suggest(for: now).first else { break }
+            line += next.line
+            for move in next.line { now = now.after(move) }
+        }
+        return StrategyBook.fill(ideas, in: position, for: side, with: line)
+    }
+
+    private func soundIdeas(_ own: Position, _ side: Side) async -> [Idea] {
+        let book = await AppModel.strategies.value
+        var sound = Set<Move>(), unsound = Set<Move>()
         for _ in 0..<4 {
-            let ideas = book.ideas(in: position, for: side, without: unsound)
+            let ideas = book.ideas(in: own, for: side, without: unsound)
             guard ideas.count >= StrategyBook.minimum else { return [] }
             // Moves that only become possible later can't be checked yet.
             for move in ideas.map({ $0.moves[0] }) where !sound.contains(move) && own.isLegal(move) {
@@ -438,5 +616,11 @@ enum Store {
         } catch {
             print("Could not save \(name): \(error)")
         }
+    }
+    private static let queue = DispatchQueue(label: "store", qos: .utility)
+
+    /// Saves in the background, in the order of the calls. For large files.
+    static func saveSoon(_ value: some Encodable & Sendable, _ name: String) {
+        queue.async { save(value, name) }
     }
 }

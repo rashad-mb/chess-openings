@@ -63,6 +63,9 @@ struct GamesTab: View {
     }
 }
 
+/// "6 times"
+private func times(_ n: Int) -> String { n == 2 ? "twice" : "\(n) times" }
+
 private struct GameRow: View {
     let review: GameReview
     let repeats: Int

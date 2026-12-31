@@ -21,46 +21,16 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var model = model
-        if model.username.isEmpty {
-            SignInView()
+        if model.username.isEmpty || model.isStarting {
+            StartScreen()
         } else {
             TabView(selection: $model.tab) {
-                Tab("Board", systemImage: "square.grid.2x2", value: AppTab.board) { BoardTab().background(Palette.theme.background) }
+                Tab("Fix", systemImage: "square.grid.2x2", value: AppTab.fix) { FixTab().background(Palette.theme.background) }
+                Tab("Holes", systemImage: "scope", value: AppTab.holes) { HolesTab().background(Palette.theme.background) }
                 Tab("My games", systemImage: "clock.arrow.circlepath", value: AppTab.games) { GamesTab().background(Palette.theme.background) }
                 Tab("Lines", systemImage: "arrow.triangle.branch", value: AppTab.lines) { LinesTab(state: lines).background(Palette.theme.background) }
             }
             .onChange(of: phase, initial: true) { if phase == .active { model.syncIfStale() } }
         }
-    }
-}
-
-struct SignInView: View {
-    @Environment(AppModel.self) private var model
-    @State private var name = ""
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        VStack(spacing: 20) {
-            Spacer()
-            Image("logo").resizable().scaledToFit().frame(width: 112).clipShape(.rect(cornerRadius: 26))
-            Text("What's your chess.com username?").font(.title2.bold()).multilineTextAlignment(.center)
-            TextField("Username", text: $name)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .textContentType(.username)
-                .submitLabel(.go)
-                .focused($focused)
-                .onSubmit { model.signIn(name) }
-                .padding()
-                .background(Palette.theme.raised, in: .rect(cornerRadius: 14))
-            Button { model.signIn(name) } label: { Text("Load my games").frame(maxWidth: .infinity) }
-                .buttonStyle(KeyStyle())
-                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-            Spacer()
-            Spacer()
-        }
-        .padding(28)
-        .background(Palette.theme.background, ignoresSafeAreaEdges: .all)
-        .onAppear { focused = true }
     }
 }

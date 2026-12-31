@@ -165,7 +165,9 @@ private fun SmallBoard(model: AppModel, side: Side, path: List<Move>, modifier: 
         isSettled = true
     }
     val position = remember(shown) { shown.position }
-    val mistake = model.mistakes.firstOrNull { isSettled && it.side == side && it.id == position.epd }?.move
+    val mistake = remember(shown, model.holes, model.mistakes) {
+        model.mistakes(side, shown).firstOrNull { it.path.size == shown.size }
+    }?.takeIf { isSettled }?.move
     BoardView(position, side, modifier, shown.lastOrNull(), listOfNotNull(mistake?.let { Arrow(it, Palette.theme.bad) }), corners = 12.dp)
 }
 

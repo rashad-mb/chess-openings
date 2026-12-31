@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -46,21 +47,22 @@ import com.rashadmb.chess.AppModel
 import com.rashadmb.chess.R
 
 private enum class Tab(val label: String, val icon: ImageVector) {
-    BOARD("Board", Icons.Outlined.GridView),
+    FIX("Fix", Icons.Outlined.GridView),
+    HOLES("Holes", Icons.Outlined.TrackChanges),
     GAMES("My games", Icons.Outlined.History),
     LINES("Lines", Icons.Outlined.AccountTree),
 }
 
 @Composable
 fun App(model: AppModel) = Surface(Modifier.fillMaxSize(), color = Palette.theme.background) {
-    if (model.username.isEmpty()) {
-        SignIn(model)
+    if (model.username.isEmpty() || model.isStarting) {
+        StartScreen(model)
         return@Surface
     }
-    var tab by rememberSaveable { mutableStateOf(Tab.BOARD) }
+    var tab by rememberSaveable { mutableStateOf(Tab.FIX) }
     val states = rememberSaveableStateHolder()
     val lines = remember { LinesState() }
-    BackHandler(tab != Tab.BOARD) { if (tab != Tab.LINES || !lines.back()) tab = Tab.BOARD }
+    BackHandler(tab != Tab.FIX) { if (tab != Tab.LINES || !lines.back()) tab = Tab.FIX }
     Scaffold(
         containerColor = Palette.theme.background,
         bottomBar = {
@@ -73,33 +75,14 @@ fun App(model: AppModel) = Surface(Modifier.fillMaxSize(), color = Palette.theme
     ) { padding ->
         Box(Modifier.padding(bottom = padding.calculateBottomPadding())) {
             states.SaveableStateProvider(tab.name) {
-                val toBoard = { tab = Tab.BOARD }
+                val toBoard = { tab = Tab.FIX }
                 when (tab) {
-                    Tab.BOARD -> BoardTab(model)
+                    Tab.FIX -> FixTab(model)
+                    Tab.HOLES -> HolesTab(model, toBoard)
                     Tab.GAMES -> GamesTab(model, toBoard)
                     Tab.LINES -> LinesTab(model, lines, toBoard)
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SignIn(model: AppModel) {
-    var name by remember { mutableStateOf("") }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(28.dp),
-        Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
-        Alignment.CenterHorizontally,
-    ) {
-        Image(painterResource(R.drawable.ic_app), null, Modifier.size(112.dp).clip(RoundedCornerShape(28.dp)))
-        Text("What's your chess.com username?", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-        OutlinedTextField(
-            name, { name = it }, Modifier.fillMaxWidth().focusRequester(focus),
-            label = { Text("Username") }, singleLine = true,
-            keyboardOptions = usernameKeyboard, keyboardActions = KeyboardActions { model.signIn(name) })
-        MainButton("Load my games", Modifier.fillMaxWidth(), name.isNotBlank()) { model.signIn(name) }
     }
 }

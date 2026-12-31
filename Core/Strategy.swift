@@ -6,26 +6,6 @@ struct Idea: Hashable, Sendable {
     let route: [Square]
 
     var moves: [Move] { zip(route, route.dropFirst()).map { Move($0, $1) } }
-
-    /// "push e5", "bring your knight to g3 via f1"
-    var text: String {
-        let first = route[0], last = route[route.count - 1]
-        let goal = squareName(last)
-        if kind == .king, abs(last & 7 - first & 7) > 1 { return last > first ? "castle short" : "castle long" }
-        if kind == .pawn { return route.count == 2 ? "push \(goal)" : "push the \(goal.prefix(1))-pawn to \(goal)" }
-        let via = route.dropFirst().dropLast().map(squareName).joined(separator: " and ")
-        return "bring your \(kind.name) to \(goal)" + (via.isEmpty ? "" : " via \(via)")
-    }
-}
-
-extension [Idea] {
-    /// What to do next, in one sentence: "Push h3, bring your knight to g3 via f1 and castle short."
-    var sentence: String {
-        func isPush(_ idea: Idea) -> Bool { idea.kind == .pawn && idea.route.count == 2 }
-        let parts = indices.map { i in i > 0 && isPush(self[i]) && isPush(self[i - 1]) ? String(self[i].text.dropFirst(5)) : self[i].text }
-        let text = parts.count < 2 ? parts.joined() : parts.dropLast().joined(separator: ", ") + " and " + parts[parts.count - 1]
-        return text.prefix(1).uppercased() + text.dropFirst() + "."
-    }
 }
 
 /// What strong players do next, by pawn structure. tools/make_plans.py makes the table and explains it; its function
@@ -33,8 +13,8 @@ extension [Idea] {
 struct StrategyBook: Sendable {
     /// A plan with fewer ideas isn't one.
     static let minimum = 2
-    /// The table starts where openings begin to differ.
-    static let firstPly = 9
+    /// So many are filled up to.
+    static let enough = 4
 
     /// The rest of each line, which is only read when its structure is on the board.
     private var lines: [Substring: Substring] = [:]
@@ -64,8 +44,8 @@ struct StrategyBook: Sendable {
         return found
     }
 
-    /// Up to three ideas for `side` that can be played one after the other. Without the moves in `unsound`.
-    func ideas(in position: Position, for side: Side, without unsound: Set<Move> = []) -> [Idea] {
+    /// Up to `limit` ideas for `side` that can be played one after the other. Without the moves in `unsound`.
+    func ideas(in position: Position, for side: Side, without unsound: Set<Move> = [], limit: Int = 5) -> [Idea] {
         func turned(_ s: Square) -> Square { side == .white ? s : s ^ 56 }
         let levels = StrategyBook.keys(position, side).map(entries)
         let kings = StrategyBook.wing(position, side) + StrategyBook.wing(position, side.other)
@@ -89,14 +69,32 @@ struct StrategyBook: Sendable {
         var chosen: [Entry] = []
         for entry in found {
             let next = (chosen + [entry]).sorted { ($0.time, $0.text) < ($1.time, $1.text) }
-            if canPlay(next.flatMap(\.idea.moves), in: position, side) { chosen = next }
-            if chosen.count == 3 { break }
+            if StrategyBook.canPlay(next.flatMap(\.idea.moves), in: position, side) { chosen = next }
+            if chosen.count == limit { break }
         }
         return chosen.map(\.idea)
     }
 
+    /// Where the structure says too little, the player's next moves in the engine's `line` fill the plan up. Captures depend on
+    /// the opponent, so quiet moves come first.
+    static func fill(_ ideas: [Idea], in position: Position, for side: Side, with line: [Move]) -> [Idea] {
+        var own: [(idea: Idea, isCapture: Bool)] = []
+        var now = position
+        for move in line {
+            guard now.isLegal(move) else { break }
+            if now.turn == side { own.append((Idea(kind: now.board[move.from].kind!, route: [move.from, move.to]), !now.board[move.to].isEmpty)) }
+            now = now.after(move)
+        }
+        var chosen = ideas
+        for (idea, isCapture) in own where chosen.count < enough {
+            if isCapture || chosen.contains(where: { $0.route[0] == idea.route[0] || $0.route.contains(idea.route[1]) }) { continue }
+            if canPlay((chosen + [idea]).flatMap(\.moves), in: position, side) { chosen.append(idea) }
+        }
+        return chosen.count >= minimum ? chosen : own.prefix(3).map(\.idea)
+    }
+
     /// Whether the moves are legal one after the other, without the opponent moving and without taking anything.
-    private func canPlay(_ moves: [Move], in position: Position, _ side: Side) -> Bool {
+    private static func canPlay(_ moves: [Move], in position: Position, _ side: Side) -> Bool {
         var now = position
         for move in moves {
             now = now.with(turn: side)

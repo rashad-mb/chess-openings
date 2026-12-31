@@ -25,7 +25,7 @@ const val OPENING = 24
  * not give away.
  */
 enum class Strictness(val label: String, val move: Double) {
-    RELAXED("Relaxed", 25.0), NORMAL("Normal", Moment.COST), STRICT("Strict", Verdict.COSTLY);
+    RELAXED("Relaxed", 25.0), NORMAL("Normal", Holes.MISTAKE), STRICT("Strict", Verdict.COSTLY);
 
     val explanation get() = "A move counts as a mistake when it costs ${move.toInt()} points of your winning chance."
 }
@@ -43,10 +43,8 @@ data class GameReview(
 
     val side get() = game.side
 
-    /** What to train after this game. */
-    fun moment(repeats: Int) =
-        if (slip == null) Moment(side, path, Moment.Reason.PICKED)
-        else Moment(side, path, Moment.Reason.MISTAKE, slip.move, repeats, 0.0, game.date, game.outcome)
+    /** What to look at after this game. */
+    fun spot(repeats: Int) = Spot(side, path, slip?.move, games = repeats)
 
     /** Before the slip, or where the opening ends: after move 12, or at the end of a shorter game. */
     val path get() = slip?.path ?: game.moves.take(OPENING)

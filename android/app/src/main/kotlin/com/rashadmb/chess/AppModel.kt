@@ -22,7 +22,6 @@ import java.time.Instant
 import java.time.ZonedDateTime
 import java.util.concurrent.Executors
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -72,8 +71,18 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         Strictness.entries.firstOrNull { it.name == settings.getString("strictness", null) } ?: Strictness.NORMAL)
         private set
 
-    /** Which of the two helpers is open under the board. */
-    var helper by mutableStateOf(Helper.entries.firstOrNull { it.name == settings.getString("helper", null) })
+    /** Whether the engine's lines are open above the board. */
+    var showsLines by mutableStateOf(settings.getBoolean("lines", false))
+        private set
+
+    /** What chess.com tells about the player. */
+    var player by mutableStateOf<Player?>(null)
+        private set
+
+    /** Set from the moment the player gives their name until there is something to play. */
+    var isStarting by mutableStateOf(false)
+        private set
+    var startError by mutableStateOf<String?>(null)
         private set
 
     var archive by mutableStateOf(GameArchive())
@@ -100,15 +109,32 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var book by mutableStateOf(OpeningBook(""))
         private set
     private var names by mutableStateOf(emptyMap<Side, OpeningNames>())
-    private var habits = emptyList<Habit>()
+    private var ownMoves = emptyList<OwnMove>()
 
-    /** What the player keeps getting wrong with both colors, costliest first. */
-    var mistakes by mutableStateOf(emptyList<Moment>())
+    /** Mistakes that keep coming back, costliest first. */
+    var holes by mutableStateOf(emptyList<Hole>())
         private set
-    private var frequent = emptyList<Moment>()
 
-    /** Remembers what was solved and what was missed. */
-    private var schedule = Schedule()
+    /** Whether the engine still looks for holes. */
+    var isSearching by mutableStateOf(true)
+        private set
+
+    /** All other mistakes in the opening, costliest first. */
+    var mistakes by mutableStateOf(emptyList<Spot>())
+        private set
+    private var frequent = emptyList<Spot>()
+    private var queue = Queue(emptyList())
+
+    /** The order in which positions came up since the launch. */
+    private val trained = HashMap<String, Int>()
+
+    /** The branch that is trained on its own. Null for everything. */
+    var branch by mutableStateOf<Branch?>(null)
+        private set
+
+    /** The position on the board was picked from the list of games. */
+    var isVisit by mutableStateOf(false)
+        private set
 
     /** The game on the board. */
     val round = Round(this, viewModelScope)
@@ -117,6 +143,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var places by mutableStateOf<Places?>(null)
         private set
     private var verdicts = emptyMap<String, Verdict>()
+    private var glances = emptyMap<Long, Glance>()
+    private var looks = emptyMap<String, Look>()
     private val suggestions = HashMap<String, List<ScoredMove>>()
 
     /** Downloaded games that aren't in the trees yet. */
@@ -136,14 +164,18 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             object {
                 val archive = store.load("games", GameArchive.serializer())
                 val verdicts = store.load("verdicts", verdictMap)
-                val schedule = store.load("schedule", Schedule.serializer())
+                val glances = store.load("glances", glanceMap)
+                val looks = store.load("looks", lookMap)
+                val player = store.load("player", Player.serializer())
                 val places = Places(app.assets.open("places.txt").bufferedReader().use { it.readText() })
                 val book = OpeningBook(app.assets.open("openings.tsv").bufferedReader().use { it.readText() })
             }
         }
         archive = saved.archive ?: archive
         verdicts = saved.verdicts ?: verdicts
-        schedule = saved.schedule ?: schedule
+        glances = saved.glances ?: glances
+        looks = saved.looks ?: looks
+        player = saved.player
         book = saved.book
         places = saved.places
         refresh()
@@ -179,9 +211,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         updateReviews()
     }
 
-    fun open(helper: Helper?) {
-        this.helper = helper
-        settings.edit().putString("helper", helper?.name).apply()
+    fun toggleLines() {
+        showsLines = !showsLines
+        settings.edit().putBoolean("lines", showsLines).apply()
+        round.updateLines()
     }
 
     fun show(theme: Theme) {
@@ -189,16 +222,53 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         settings.edit().putString("theme", theme.name).apply()
     }
 
+    /** The first launch: checks the name, gets the games, and opens the board as soon as there is something to play. */
+    fun start(text: String) {
+        val name = text.trim()
+        if (name.isEmpty() || isStarting) return
+        isStarting = true
+        startError = null
+        viewModelScope.launch {
+            try {
+                player = source.player(name)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                startError = describe(e)
+                isStarting = false
+                return@launch
+            }
+            signIn(name)
+            val began = SystemClock.elapsedRealtime()
+            // A hole says more than a single mistake, so it gets some time to show up.
+            while (syncError == null) {
+                val time = SystemClock.elapsedRealtime() - began
+                val isDone = holes.any { !it.isClosed } || time > PATIENCE && gameCount > 0 || isReady && !isSyncing && gameCount == 0
+                if (isDone && time > 3_000) break
+                delay(100)
+            }
+            if (round.spot == null || round.good == 0) startNext(isFresh = true)
+            isStarting = false
+        }
+    }
+
     fun signIn(text: String) {
         val name = text.trim()
         if (name.isEmpty() || name.equals(username, ignoreCase = true)) return
         syncJob?.cancel()
         username = name
-        settings.edit().putString("username", name).apply()
+        isReady = false
+        settings.edit().putString("username", name).remove("hole").apply()
+        if (!name.equals(player?.name, ignoreCase = true)) player = null
+        isSyncing = true
         viewModelScope.launch {
             loading.join()
             archive = GameArchive()
             store.save("games", GameArchive.serializer(), archive)
+            round.clear()
+            queue = Queue(emptyList())
+            branch = null
+            isVisit = false
             refresh()
             sync()
         }
@@ -224,19 +294,29 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 archive = archive.synced()
                 // Left over from a sync that was interrupted.
                 if (hasUnshownGames) refresh()
+                updatePlayer()
             } catch (e: CancellationException) {
                 throw e // A newer sync has taken over.
             } catch (e: Exception) {
                 if (hasUnshownGames) refresh()
-                syncError = when (e) {
-                    is ChessCom.Failure -> e.message
-                    is IOException -> "Couldn't reach chess.com. Check your connection and try again."
-                    else -> "chess.com isn't responding properly. Try again later."
-                }
+                syncError = describe(e)
             }
             store.save("games", GameArchive.serializer(), archive)
             isSyncing = false
         }
+    }
+
+    private fun describe(e: Exception) = when (e) {
+        is ChessCom.Failure -> e.message
+        is IOException -> "Couldn't reach chess.com. Check your connection and try again."
+        else -> "chess.com isn't responding properly. Try again later."
+    }
+
+    /** Ratings, experience and how much the player plays, for features that fit the app to them. */
+    private suspend fun updatePlayer() {
+        val found = source.player(username).with(archive.games)
+        player = found
+        store.save("player", Player.serializer(), found)
     }
 
     private suspend fun download() {
@@ -257,10 +337,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // Trees and mistakes
+    // Trees
 
     private fun refresh() {
         hasUnshownGames = false
+        isSearching = true
         refreshJob?.cancel()
         val archive = archive
         val start = range.start.epochSecond
@@ -272,30 +353,98 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 object {
                     val trees = Side.entries.associateWith { GameTree(it, shown) }
                     val names = trees.mapValues { OpeningNames(book, it.value) }
-                    val habits = trees.values.flatMap { it.habits() }.sortedByDescending { it.tally.total }
-                    val frequent = trees.values.flatMap { Moment.frequent(it) }.sortedByDescending { it.weight }
+                    val frequent = trees.values.flatMap { it.frequent() }.sortedByDescending { it.games }
+                    val moves = OwnMove.of(shown)
                 }
             }
             trees = found.trees
             names = found.names
-            habits = found.habits
+            ownMoves = found.moves
             frequent = found.frequent
             isReady = true
-            updateMistakes()
+            findHoles()
             updateReviews()
-            if (round.moment == null) startNext()
-            // The first check of all moves takes long, so a few games come before it.
+            if (round.spot == null) startNext()
+            // The search takes a while, so a few games come before it.
             reviewGames(5)
-            checkHabits()
+            for (games in STAGES) searchHoles(games)
+            isSearching = false
             reviewGames(REVIEWED_GAMES)
             // Someone who seldom repeats a mistake has the ones from their latest games to train.
             reviewGames(SEARCHED_GAMES)
         }
     }
 
-    private fun updateMistakes() {
-        mistakes = Moment.mistakes(habits, verdicts)
+    // Holes
+
+    /** Finds the holes in what the engine has seen so far. */
+    private suspend fun findHoles(): List<OwnMove> {
+        val moves = ownMoves
+        val glances = glances
+        val looks = looks
+        val verdicts = verdicts
+        val book = book
+        return withContext(Dispatchers.Default) {
+            val suspects = Holes.suspects(moves, glances)
+            val holes = Holes.find(moves, suspects, looks) { book.name(it)?.family ?: "Opening" }
+            Triple(suspects, holes, mistakes(moves, verdicts, holes))
+        }.let { (suspects, holes, mistakes) ->
+            this.holes = holes
+            this.mistakes = mistakes
+            suspects
+        }
     }
+
+    /** Goes through the latest games: a quick look at every position, then a longer one at what looks bad in several games. */
+    private suspend fun searchHoles(games: Int) {
+        val latest = ownMoves.map { it.game }.distinctBy { it.url }.sortedByDescending { it.date }.take(games).mapTo(HashSet()) { it.url }
+        val moves = ownMoves.filter { it.game.url in latest }.sortedByDescending { it.game.date }
+        val known = HashMap(glances)
+        var count = 0
+        suspend fun glance(position: Position): Glance? = known[position.key] ?: run {
+            letScreensGoFirst()
+            val found = inBackground { Engine.glance(position) } ?: return@run null
+            known[position.key] = found
+            if (++count % 200 == 0) keep(known)
+            found
+        }
+        try {
+            for (move in moves) {
+                val before = glance(move.position) ?: continue
+                // The best move can't be a mistake.
+                if (before.best != move.move) glance(move.after)
+            }
+        } finally {
+            // Also when newer games interrupt this.
+            if (count > 0) keep(known)
+        }
+        val waiting = findHoles().filter { it.id !in looks }.groupBy { it.id }.values.sortedByDescending { it.size }.map { it[0] }
+        // In groups, because every change redraws the screens.
+        for (group in waiting.chunked(6)) {
+            val found = HashMap<String, Look>()
+            try {
+                for (item in group) {
+                    letScreensGoFirst()
+                    inBackground { Engine.look(item.move, item.position) }?.let { found[item.id] = it }
+                }
+            } finally {
+                looks = looks + found
+                verdicts = verdicts + found.mapValues { (_, look) -> Verdict(look.best, look.bestScore, look.playedScore) }
+                store.save("looks", lookMap, looks)
+                store.save("verdicts", verdictMap, verdicts)
+            }
+            findHoles()
+        }
+        updateReviews()
+    }
+
+    private fun keep(found: Map<Long, Glance>) {
+        glances = HashMap(found)
+        store.save("glances", glanceMap, glances)
+    }
+
+    /** The hole a position belongs to. */
+    fun hole(spot: Spot?) = holes.firstOrNull { hole -> hole.side == spot?.side && hole.spots.any { it.id == spot.id && it.move == spot.move } }
 
     // Latest games
 
@@ -325,29 +474,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 store.save("verdicts", verdictMap, verdicts)
             }
             updateReviews()
-            updateMistakes()
-        }
-    }
-
-    /** Asks the engine about the most played moves first. */
-    private suspend fun checkHabits() {
-        val waiting = habits.take(CHECKED_MOVES).filter { it.id !in verdicts }
-        // In groups, because every change redraws the screens.
-        for (group in waiting.chunked(10)) {
-            val found = HashMap<String, Verdict>()
-            try {
-                for (habit in group) {
-                    letScreensGoFirst()
-                    inBackground { Engine.judge(habit.move, habit.position)?.let { found[habit.id] = it } }
-                }
-            } finally {
-                // Also when newer games interrupt this.
-                verdicts = verdicts + found
-                store.save("verdicts", verdictMap, verdicts)
-            }
-            updateMistakes()
-            // These moves are in the latest games too.
-            updateReviews()
+            findHoles()
         }
     }
 
@@ -358,6 +485,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private suspend fun <T> inBackground(work: suspend () -> T): T {
         while (!isVisible) delay(1000)
         coolDown()
+        // On the first launch, somebody is waiting for it.
+        if (isStarting) return work()
         val start = SystemClock.elapsedRealtime()
         val value = withContext(Engine.Background) { work() }
         val isStrained = heat > PowerManager.THERMAL_STATUS_NONE || power.isPowerSaveMode
@@ -382,57 +511,85 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     // Training
 
-    /** The mistakes, and then the positions the player often gets and doesn't do well in. */
-    private fun moments(branch: Branch?): List<Moment> {
-        if (branch == null) return (mistakes + frequent).distinctBy { it.id }.ifEmpty { latestGames(1).map { Moment(it.side, it.moves.take(4), Moment.Reason.PICKED) } }
-        val own = mistakes.filter { it in branch }
-        return (own + Moment.frequent(tree(branch.side), branch.path)).distinctBy { it.id }
-            .ifEmpty { listOf(Moment(branch.side, branch.path, Moment.Reason.PICKED)) }
+    /** What to train in a branch, or without one when the player has no hole: single mistakes, then positions that often go badly. */
+    private fun spots(branch: Branch?): List<Spot> {
+        val open = holes.filter { !it.isClosed }.flatMap { it.spots.take(Queue.SPOTS) }
+        if (branch == null) return (open + mistakes.take(20) + frequent.take(20)).distinctBy { it.id }
+            .ifEmpty { latestGames(1).map { Spot(it.side, it.moves.take(4)) } }
+        return ((open + mistakes).filter { it in branch } + tree(branch.side).frequent(branch.path)).distinctBy { it.id }
+            .ifEmpty { listOf(Spot(branch.side, branch.path)) }
     }
 
-    /** Remembers how the game on the board went. A game without a move is passed over with [isSkipped]. */
-    private fun close(isSkipped: Boolean) {
-        val moment = round.moment ?: return
-        if (round.isTouched) schedule = schedule.closed(moment, round.isMissed, round.good > 0, round.slips)
-        else if (isSkipped && !round.isVisit) schedule = schedule.skipped(moment)
-        store.save("schedule", Schedule.serializer(), schedule)
+    /** The next open hole after the one that was trained, or everything else where there is none. */
+    private fun refill(): Queue {
+        if (branch != null) return Queue(spots(branch))
+        val open = holes.filter { !it.isClosed }
+        if (open.isEmpty()) return Queue(spots(null))
+        val next = open[(open.indexOfFirst { it.id == queue.hole } + 1) % open.size]
+        if (next.id != queue.hole) return Queue.of(next)
+        // The only one left doesn't come up twice in a row, so the mistakes trained longest ago go in between.
+        val others = (mistakes + frequent).filter { other -> next.spots.none { it.id == other.id } }.distinctBy { it.id }
+        return Queue(others.sortedBy { trained[it.id] ?: 0 }.take(Queue.PAUSE) + next.spots.take(Queue.SPOTS), next.id)
     }
 
-    private fun startNext() {
-        val (next, changed) = schedule.next(moments(round.branch), round.moment, round.branch)
-        schedule = changed
-        if (next != null) round.start(next)
+    private fun take(queue: Queue) {
+        this.queue = queue
+        if (branch == null) settings.edit().putString("hole", queue.hole).apply()
+        val spot = queue.spots.firstOrNull() ?: return
+        trained[spot.id] = (trained.values.maxOrNull() ?: 0) + 1
+        round.start(spot)
+    }
+
+    /** What was on the board the last time comes first. */
+    private fun startNext(isFresh: Boolean = false) {
+        val open = holes.filter { !it.isClosed }
+        val last = settings.getString("hole", null).takeIf { !isFresh }
+        take(open.firstOrNull { it.id == last }?.let(Queue::of) ?: run {
+            queue = Queue(emptyList())
+            refill()
+        })
     }
 
     fun next() {
-        close(isSkipped = true)
-        startNext()
+        if (isVisit) return leaveScope()
+        // Without a hole so far, the search may have found one in the meantime.
+        if (branch == null && queue.hole == null && holes.any { !it.isClosed }) return take(refill())
+        take(queue.next(round.isMissed || round.isAided, ::refill))
+    }
+
+    fun train(hole: Hole) {
+        branch = null
+        isVisit = false
+        take(Queue.of(hole))
     }
 
     /** From now on, only positions of a branch come up. */
     fun train(branch: Branch) {
-        close(isSkipped = false)
-        // The position it was picked in comes first, if it is one to train.
-        val here = moments(branch).firstOrNull { it.path.size == branch.path.size }
-        round.clear(branch)
-        if (here != null) round.start(here) else startNext()
+        this.branch = branch
+        isVisit = false
+        take(Queue(spots(branch)))
     }
 
-    /** Trains what happened in a game. The one that was on the board comes back after it. */
+    /** Trains what happened in a game. */
     fun visit(review: GameReview) {
-        close(isSkipped = false)
-        round.start(review.moment(repeats(review)), isVisit = true)
+        isVisit = true
+        round.start(review.spot(repeats(review)))
     }
 
     /** Back from a single game, or from a branch, to the mix of all openings. */
     fun leaveScope() {
-        close(isSkipped = false)
-        round.clear(if (round.isVisit) round.branch else null)
+        if (isVisit && queue.spots.isNotEmpty()) {
+            isVisit = false
+            return take(queue)
+        }
+        isVisit = false
+        branch = null
         startNext()
     }
 
-    /** The mistakes after some moves. */
-    fun mistakes(side: Side, path: List<Move>) = mistakes.filter { it.side == side && it.path.startsWith(path) }
+    /** The mistakes after some moves, those in open holes first. */
+    fun mistakes(side: Side, path: List<Move>) =
+        (holes.filter { !it.isClosed }.flatMap { it.spots } + mistakes).filter { it.side == side && it.path.startsWith(path) }
 
     /** How often the player has made the mistake of this game, in this and all other games. */
     fun repeats(review: GameReview): Int {
@@ -460,13 +617,20 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     suspend fun verdict(move: Move, position: Position): Verdict? =
         verdicts[Verdict.id(move, position)] ?: askEngine { Engine.judge(move, position) }
 
-    /** The opponent's next move after [path], or null when there is none. */
-    suspend fun reply(path: List<Move>, side: Side): Move? {
-        val position = path.position
-        val played = tree(side)[position.key]?.branches.orEmpty()
-        // The engine is only needed where the player's opponents haven't shown what they play.
-        val engine = if (played.any { it.tally.total >= 2 }) emptyList() else suggest(position)
-        return reply(played, engine, Random.nextDouble())
+    /** Looks deeper and deeper into a position until it is cancelled. */
+    suspend fun deepen(position: Position, found: (List<ScoredMove>) -> Unit) = Engine.deepen(position, 3) {
+        suggestions[position.epd] = it
+        found(it)
+    }
+
+    /** Whether the opponent threatens [answer] already, so that a move has to stop it. */
+    suspend fun isThreat(answer: Move, position: Position): Boolean {
+        if (position.isCheck) return false
+        val turned = position.withTurn(position.turn.other)
+        if (!turned.isLegal(answer)) return false
+        val now = suggest(position).firstOrNull() ?: return false
+        val passed = suggest(turned).firstOrNull { it.move == answer } ?: return false
+        return Verdict.winChance(passed.score) - Verdict.winChance(-now.score) >= Holes.MISTAKE
     }
 
     /** What the side that has just moved is up to. Null when that is nothing. */
@@ -483,17 +647,32 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * What strong players would do next as [side], without the moves in [hidden] and those that lose something. Empty when
-     * that isn't clear.
+     * What to do next as [side]: what strong players do in this structure, without what loses something here. Where that says
+     * too little, the engine's line fills it up.
      */
-    suspend fun plan(position: Position, side: Side, hidden: Set<Move>): List<Idea> {
+    suspend fun plan(position: Position, side: Side): List<Idea> {
+        // Taking a check back is not a plan.
         if (position.isCheck) return emptyList()
-        val book = strategies.await()
         val own = position.withTurn(side)
+        if (own.isCheck || own.legalMoves().isEmpty()) return emptyList()
+        val ideas = soundIdeas(own, side)
+        if (ideas.size >= StrategyBook.ENOUGH) return ideas
+        val line = ArrayList<Move>()
+        var now = position
+        for (round in 0 until 3) {
+            val next = suggest(now).firstOrNull() ?: break
+            line.addAll(next.line)
+            for (move in next.line) now = now.after(move)
+        }
+        return withContext(Dispatchers.Default) { StrategyBook.fill(ideas, position, side, line) }
+    }
+
+    private suspend fun soundIdeas(own: Position, side: Side): List<Idea> {
+        val book = strategies.await()
         val sound = HashSet<Move>()
-        val unsound = HashSet(hidden)
+        val unsound = HashSet<Move>()
         repeat(4) {
-            val ideas = withContext(Dispatchers.Default) { book.ideas(position, side, unsound) }
+            val ideas = withContext(Dispatchers.Default) { book.ideas(own, side, unsound) }
             if (ideas.size < StrategyBook.MINIMUM) return emptyList()
             // Moves that only become possible later can't be checked yet.
             for (move in ideas.map { it.moves.first() }) if (move !in sound && own.isLegal(move)) {
@@ -507,9 +686,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val REVIEWED_GAMES = 40
-        private const val CHECKED_MOVES = 500
+
+        /** The search for holes starts with so many of the latest games, to show the first ones early. */
+        private val STAGES = listOf(100, 400, Int.MAX_VALUE)
+
+        /** So long the first launch waits for a hole, in milliseconds. */
+        private const val PATIENCE = 45_000
         private const val SEARCHED_GAMES = 100
         private val verdictMap = MapSerializer(String.serializer(), Verdict.serializer())
+        private val glanceMap = MapSerializer(Long.serializer(), Glance.serializer())
+        private val lookMap = MapSerializer(String.serializer(), Look.serializer())
 
         /** Tests put their own games here. */
         internal var source: GameSource = ChessCom

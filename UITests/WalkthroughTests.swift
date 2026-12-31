@@ -17,7 +17,7 @@ final class WalkthroughTests: XCTestCase {
     }
 
     private var hint: XCUIElement { app.buttons["Hint"] }
-    private var comment: XCUIElement { app.staticTexts["comment"] }
+    private var comment: XCUIElement { app.descendants(matching: .any)["note"].firstMatch }
 
     /// Waits until the player is to move.
     private func waitForTurn(_ seconds: Int = 60) {
@@ -28,14 +28,17 @@ final class WalkthroughTests: XCTestCase {
     private func signIn() throws {
         continueAfterFailure = false
         app.launch()
-        let field = app.textFields["Username"]
+        let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
-        snap("1-sign-in")
+        snap("1-start")
         field.tap()
         field.typeText(try XCTUnwrap(ProcessInfo.processInfo.environment["CHESS_USERNAME"]) + "\n")
         // chess.com sometimes turns GitHub's machines away for a while.
+        sleep(4)
+        snap("1-searching")
         for _ in 0..<30 where !hint.exists {
-            if app.buttons["Try again"].exists { app.buttons["Try again"].tap() }
+            let start = app.buttons["Find my mistakes"]
+            if start.exists, start.isEnabled { start.tap() }
             _ = hint.waitForExistence(timeout: 20)
         }
         waitForTurn()
@@ -44,10 +47,7 @@ final class WalkthroughTests: XCTestCase {
     private func checkBoard(_ stage: String) {
         waitForTurn()
         XCTAssertFalse(comment.label.isEmpty, "nothing is said")
-        snap("\(stage)-board")
-        app.buttons["Plan"].tap()
-        sleep(6)
-        snap("\(stage)-plan")
+        snap("\(stage)-task")
         hint.tap()
         sleep(3)
         snap("\(stage)-hint-piece")
@@ -55,24 +55,31 @@ final class WalkthroughTests: XCTestCase {
         sleep(3)
         XCTAssertFalse(hint.isEnabled, "there is no third hint")
         snap("\(stage)-hint-move")
+        app.buttons["Back a move"].tap()
+        app.buttons["Forward a move"].tap()
         app.buttons["Engine"].tap()
-        // Moves of a pawn on the edge, one of which is usually legal.
-        let board = app.otherElements["board"].firstMatch
-        func tapSquare(_ x: Double, _ y: Double) { board.coordinate(withNormalizedOffset: CGVector(dx: (x + 0.5) / 8, dy: (y + 0.5) / 8)).tap() }
-        let before = comment.label
-        for x in [0.0, 7, 1, 6] where comment.label == before {
-            tapSquare(x, 6)
-            tapSquare(x, 5)
-            sleep(2)
-        }
-        XCTAssertNotEqual(comment.label, before, "no move was played")
-        snap("\(stage)-played")
-        waitForTurn()
+        let line = app.buttons.matching(identifier: "line").firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 20), "no engine lines")
         snap("\(stage)-engine")
         app.buttons["Engine"].tap()
-        app.buttons["Next game"].tap()
+        app.buttons["Next"].tap()
+        // The mistake plays itself first.
+        for second in 1...6 {
+            sleep(1)
+            snap("\(stage)-mistake-\(second)")
+        }
         waitForTurn()
         snap("\(stage)-next")
+    }
+
+    private func checkHoles() {
+        tab("Holes")
+        let hole = app.buttons.matching(identifier: "hole").firstMatch
+        XCTAssertTrue(hole.waitForExistence(timeout: 600), "no holes found")
+        snap("4-holes")
+        hole.tap()
+        waitForTurn()
+        snap("4-hole")
     }
 
     private func checkGames() {
@@ -123,7 +130,7 @@ final class WalkthroughTests: XCTestCase {
         snap("11-profile-walnut")
         app.buttons["Done"].tap()
         sleep(1)
-        snap("12-board-walnut")
+        snap("12-fix-walnut")
         tab("Lines")
         snap("13-lines-walnut")
     }
@@ -143,8 +150,9 @@ final class WalkthroughTests: XCTestCase {
         tab("My games")
         app.buttons["Mistakes"].firstMatch.tap()
         XCTAssertTrue(app.buttons.matching(identifier: "game").firstMatch.waitForExistence(timeout: 900), "no mistakes in the latest games")
-        tab("Board")
-        app.buttons["Next game"].tap()
+        tab("Fix")
+        app.buttons["Next"].tap()
+        checkHoles()
         checkBoard("3")
         checkGames()
         checkLines()
