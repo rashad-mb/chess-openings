@@ -71,10 +71,11 @@ struct BoardTab: View {
         } else if isStill, model.helper == .plan {
             arrows = (round.plan ?? []).flatMap(\.moves).map { Arrow(move: $0, color: theme.accent) }
         }
+        let marked: Square? = round.hintStep == 1 && round.phase == .asking ? round.hint?.from : nil
+        let play: ((Move) -> Void)? = round.phase == .asking ? { round.play($0) } : nil
         return BoardView(
-            position: round.shown.position, side: round.side, lastMove: round.shown.last, arrows: arrows,
-            hint: round.hintStep == 1 && round.phase == .asking ? round.hint?.from : nil, good: round.good, bad: round.bad,
-            onTouch: round.touch, onMove: round.phase == .asking ? round.play : nil)
+            position: round.shown.position, side: round.side, lastMove: round.shown.last, arrows: arrows, hint: marked,
+            good: round.good, bad: round.bad, onTouch: { round.touch() }, onMove: play)
     }
 
     private func toggle(_ text: String, isOn: Bool, action: @escaping () -> Void) -> some View {

@@ -61,12 +61,13 @@ struct Burst: View {
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
+        let isShown = !reducesMotion, color = Palette.theme.good, size = size
         // Runs from 0 to 1 once for each change, and shows nothing in between.
         Color.clear
             .keyframeAnimator(initialValue: 1.0, trigger: trigger) { view, t in
                 view.overlay {
-                    if t < 1, !reducesMotion {
-                        Circle().stroke(Palette.theme.good.opacity(0.6 * (1 - t)), lineWidth: size * 0.05).padding(size * (0.04 - 0.14 * t))
+                    if t < 1, isShown {
+                        Circle().stroke(color.opacity(0.6 * (1 - t)), lineWidth: size * 0.05).padding(size * (0.04 - 0.14 * t))
                     }
                 }
             } keyframes: { _ in
@@ -86,8 +87,9 @@ struct Shake: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     func body(content: Content) -> some View {
-        content.keyframeAnimator(initialValue: 0.0, trigger: trigger) { view, x in
-            view.offset(x: reducesMotion ? 0 : x)
+        let isStill = reducesMotion
+        return content.keyframeAnimator(initialValue: 0.0, trigger: trigger) { view, x in
+            view.offset(x: isStill ? 0 : x)
         } keyframes: { _ in
             KeyframeTrack {
                 CubicKeyframe(-7, duration: 0.06)

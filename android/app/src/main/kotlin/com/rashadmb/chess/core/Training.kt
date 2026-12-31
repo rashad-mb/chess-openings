@@ -61,13 +61,14 @@ data class Moment(
         /** Without this many moves on the board, there is nothing to find out yet. */
         const val FIRST_PLY = 3
 
-        /** In a position that is decided anyway, a mistake teaches nothing about the opening. */
+        /** Where a position was lost before the move, or is still won after it, there is little to learn. */
         private const val DECIDED = 350
 
         /** Mistakes, costliest first: how often the player makes them, times what they cost. */
         fun mistakes(habits: List<Habit>, verdicts: Map<String, Verdict>): List<Moment> = habits.mapNotNull { habit ->
             val verdict = verdicts[habit.id] ?: return@mapNotNull null
-            if (verdict.best == habit.move || verdict.cost < COST || habit.path.size < FIRST_PLY || kotlin.math.abs(verdict.bestScore) > DECIDED) return@mapNotNull null
+            if (verdict.best == habit.move || verdict.cost < COST || habit.path.size < FIRST_PLY || verdict.bestScore < -DECIDED ||
+                verdict.playedScore > DECIDED) return@mapNotNull null
             Moment(
                 habit.side, habit.path, Reason.MISTAKE, habit.move, habit.tally.total, 0.0, habit.latest.date, habit.latest.outcome,
                 habit.tally.total * verdict.cost)

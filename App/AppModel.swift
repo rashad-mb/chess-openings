@@ -253,6 +253,8 @@ final class AppModel {
             await judge(waiting[start..<min(start + 10, waiting.count)].map { ($0.move, $0.position) })
             if Task.isCancelled { return }
             updateMistakes()
+            // These moves are in the latest games too.
+            updateReviews()
         }
     }
 

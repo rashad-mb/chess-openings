@@ -83,14 +83,14 @@ struct Moment: Codable, Hashable, Identifiable, Sendable {
     static let cost = 15.0
     /// Without this many moves on the board, there is nothing to find out yet.
     static let firstPly = 3
-    /// In a position that is decided anyway, a mistake teaches nothing about the opening.
+    /// Where a position was lost before the move, or is still won after it, there is little to learn.
     private static let decided = 350
 
     /// Mistakes, costliest first: how often the player makes them, times what they cost.
     static func mistakes(_ habits: [Habit], _ verdicts: [String: Verdict]) -> [Moment] {
         let found = habits.compactMap { habit -> Moment? in
             guard let verdict = verdicts[habit.id], verdict.best != habit.move, verdict.cost >= cost,
-                  habit.path.count >= firstPly, abs(verdict.bestScore) <= decided else { return nil }
+                  habit.path.count >= firstPly, verdict.bestScore >= -decided, verdict.playedScore <= decided else { return nil }
             return Moment(
                 side: habit.side, path: habit.path, reason: .mistake, move: habit.move, games: habit.tally.total,
                 date: habit.date, outcome: habit.outcome, weight: Double(habit.tally.total) * verdict.cost, id: habit.position.epd)

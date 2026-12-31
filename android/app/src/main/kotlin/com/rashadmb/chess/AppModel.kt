@@ -346,6 +346,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 store.save("verdicts", verdictMap, verdicts)
             }
             updateMistakes()
+            // These moves are in the latest games too.
+            updateReviews()
         }
     }
 
