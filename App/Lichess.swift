@@ -16,11 +16,6 @@ actor Lichess {
     /// No requests until then, because Lichess asked for a break or can't be reached.
     private var pausedUntil = Date.distantPast
     private var breaks = 0
-    /// Positions asked for since the app started, and how many of them Lichess had.
-    var usage: (asked: Int, found: Int) { (known.count, known.values.filter { $0 != nil }.count) }
-    /// Why no more positions are asked for at the moment.
-    var problem: String? { pausedUntil > .now ? reason : nil }
-    private var reason = ""
 
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -48,7 +43,6 @@ actor Lichess {
         url.queryItems = [URLQueryItem(name: "fen", value: position.fen), URLQueryItem(name: "multiPv", value: "\(request.count)")]
         guard let (data, response) = try? await Lichess.session.data(from: url.url!) else {
             pausedUntil = .now + 60
-            reason = "Lichess can't be reached at the moment."
             return
         }
         switch (response as? HTTPURLResponse)?.statusCode {
@@ -64,7 +58,6 @@ actor Lichess {
             // Too many requests, or trouble on their side: a minute, then longer and longer.
             breaks += 1
             pausedUntil = .now + 60 * pow(2, Double(min(breaks, 6) - 1))
-            reason = "Lichess has asked for a break (\((response as? HTTPURLResponse)?.statusCode ?? 0))."
         }
     }
 }

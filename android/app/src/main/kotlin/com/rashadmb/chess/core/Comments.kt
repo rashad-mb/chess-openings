@@ -17,7 +17,7 @@ fun Position.pretty(move: Move) = (if (turn == Side.BLACK) "…" else "") + san(
 /** A move that would win something if its side could move now. */
 data class Threat(val move: Move, val san: String)
 
-/** What is said above the board: always one label and one short value, such as "Costs" and "The queen". */
+/** What is said above the board: always one label and one short value, such as "Costs" and "the queen". */
 data class Fact(val label: String, val value: String)
 
 /**
@@ -62,19 +62,19 @@ object Comments {
         val only = won.entries.singleOrNull()
         val isPiece = Kind.KNIGHT in won || Kind.BISHOP in won
         return when {
-            only != null && abs(only.value) == 1 -> if (only.key == Kind.QUEEN) "The queen" else "A ${only.key.label}"
-            Kind.ROOK in won && isPiece && won.size == 2 && size == 2 -> "The exchange"
-            only?.key == Kind.PAWN -> if (size == 2) "Two pawns" else "Pawns"
-            has(Kind.QUEEN) -> "The queen"
-            has(Kind.ROOK) && !isPiece -> "A rook"
-            Kind.ROOK in won && size > 4 -> "A lot of material"
+            only != null && abs(only.value) == 1 -> if (only.key == Kind.QUEEN) "the queen" else "a ${only.key.label}"
+            Kind.ROOK in won && isPiece && won.size == 2 && size == 2 -> "the exchange"
+            only?.key == Kind.PAWN -> if (size == 2) "two pawns" else "pawns"
+            has(Kind.QUEEN) -> "the queen"
+            has(Kind.ROOK) && !isPiece -> "a rook"
+            Kind.ROOK in won && size > 4 -> "a lot of material"
             won.size < 4 && won.values.any { it.sign != value.sign } && value != 0 ->
-                "${list(won, value.sign)} for ${list(won, -value.sign)}".replaceFirstChar(Char::uppercase)
-            Kind.ROOK in won || Kind.QUEEN in won -> "Material"
-            size == 1 -> "A pawn"
-            size < 3 -> "Material"
-            size < 5 -> "A piece"
-            else -> "A lot of material"
+                "${list(won, value.sign)} for ${list(won, -value.sign)}"
+            Kind.ROOK in won || Kind.QUEEN in won -> "material"
+            size == 1 -> "a pawn"
+            size < 3 -> "material"
+            size < 5 -> "a piece"
+            else -> "a lot of material"
         }
     }
 
@@ -108,8 +108,8 @@ object Comments {
     /** After a costly move: what the [reply] to it wins. */
     fun wrong(position: Position, move: Move, reply: ScoredMove?): Fact {
         if (reply == null) return Fact("Position", "A draw")
-        if (position.after(move).san(reply.move).endsWith('#')) return Fact("Costs", "The game")
-        if (reply.score > 9000) return Fact("Leads to", "Mate")
+        if (position.after(move).san(reply.move).endsWith('#')) return Fact("Costs", "the game")
+        if (reply.score > 9000) return Fact("Leads to", "mate")
         val trade = trade(position, listOf(move) + reply.line, position.turn)
         if (trade != null && !trade.isMate && trade.value <= -1) return Fact("Costs", trade.what)
         // Nothing falls at once: the opponent's next move shows what the answer was for.

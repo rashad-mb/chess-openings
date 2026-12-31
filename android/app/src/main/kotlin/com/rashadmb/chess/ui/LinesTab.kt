@@ -135,7 +135,14 @@ fun LinesTab(model: AppModel, state: LinesState, toBoard: () -> Unit) = Column(M
                 Field("Games", grouped(tally?.total ?: 0), Modifier.width(62.dp))
                 Field("Won", tally?.percent ?: "", Modifier.width(52.dp))
             }
-            Branches(model, state, Modifier.weight(1f).fillMaxWidth().padding(18.dp, 6.dp, 14.dp, 8.dp))
+            Branches(model, state, Modifier.weight(1f).fillMaxWidth().padding(18.dp, 6.dp, 14.dp, 0.dp))
+            Row(Modifier.height(26.dp).padding(start = 18.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+                // Keeps its place when there is nothing to explain.
+                if (model.holes.any { !it.isClosed && it.side == side }) {
+                    Box(Modifier.size(7.dp).background(Palette.theme.bad, CircleShape))
+                    Text("Leads to an open hole", fontSize = 13.sp, lineHeight = 17.sp, color = Palette.theme.dim, maxLines = 1)
+                }
+            }
         }
     }
 }
@@ -210,7 +217,7 @@ private fun Strip(path: List<Move>, modifier: Modifier, onGo: (List<Move>) -> Un
 
 private val GLIDE = CubicBezierEasing(0.2f, 0.7f, 0.25f, 1f)
 
-/** What was played next, two moves deep. Thicker branches are played more often, and a red dot is where the player goes wrong. */
+/** What was played next, two moves deep. Thicker branches are played more often, and a red dot leads to an open hole. */
 @Composable
 private fun Branches(model: AppModel, state: LinesState, modifier: Modifier) = BoxWithConstraints(modifier) {
     val theme = Palette.theme
@@ -293,9 +300,9 @@ private fun Branches(model: AppModel, state: LinesState, modifier: Modifier) = B
             } else {
                 Box(Modifier.offset(left.dp, center.dp - height / 2).alpha(appeared.value)) {
                     Chip(label.text, label.mover, node.depth == 0, Modifier.width(label.width), height) { if (node.depth > 0) state.go(node.path) }
-                    if (node.depth > 0 && model.mistakes(side, node.path).isNotEmpty()) Box(
+                    if (node.depth > 0 && model.hasHole(side, node.path)) Box(
                         Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp).size(11.dp).background(theme.background, CircleShape).padding(2.dp)
-                            .background(theme.bad, CircleShape).semantics { contentDescription = "You go wrong in here" })
+                            .background(theme.bad, CircleShape).semantics { contentDescription = "Leads to an open hole" })
                 }
             }
         }

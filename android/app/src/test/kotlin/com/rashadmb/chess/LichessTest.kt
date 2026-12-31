@@ -62,12 +62,10 @@ class LichessTest {
             val unknown = position("1. a3 e5 2. h3 a6")
             repeat(2) { assertNull(Lichess.evaluate(unknown, 1)) }
             assertEquals(3, server.requests.size)
-            assertEquals(1, Lichess.usage().found)
 
             status = 429
             assertNull(Lichess.evaluate(position("1. a3 e5 2. h3 b6"), 1))
             assertNull(Lichess.evaluate(position("1. a3 e5 2. h3 c6"), 1))
-            assertEquals("Lichess has asked for a break (429).", Lichess.usage().problem)
             assertEquals("no request during the break", 4, server.requests.size)
         }
     }

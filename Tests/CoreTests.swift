@@ -154,16 +154,28 @@ final class HoleTests: XCTestCase {
 
     /// The holes when the engine calls 5. Re1 a mistake that costs `cost` and allows `answers`.
     private func holes(_ games: [Game], cost: Int = 300, answers: [String] = ["c5f2"]) -> [Hole] {
-        let all = OwnMove.of(games), best = Move(uci: "d2d3")!, answers = answers.map { Move(uci: $0)! }
-        let wrong = all.filter { $0.move.uci == "f1e1" }
+        let all = OwnMove.of(games), glances = glances(all, cost: cost, answers: answers)
+        let answers = answers.map { Look.Answer(move: Move(uci: $0)!, score: cost) }
+        let look = Look(best: Move(uci: "d2d3")!, bestScore: 0, playedScore: -cost, answers: answers)
+        let looks = Dictionary(all.filter { $0.move.uci == "f1e1" }.map { ($0.id, look) }) { $1 }
+        return Holes.find(all, suspects: Holes.suspects(all, glances), looks: looks) { _ in "Italian Game" }
+    }
+
+    private func glances(_ all: [OwnMove], cost: Int, answers: [String] = ["c5f2"]) -> [UInt64: Glance] {
         var glances: [UInt64: Glance] = [:]
         for item in all {
-            glances[item.key] = Glance(score: 0, best: best)
+            glances[item.key] = Glance(score: 0, best: Move(uci: "d2d3")!)
             if glances[item.afterKey] == nil { glances[item.afterKey] = Glance(score: 0, best: Move(uci: "a7a6")!) }
         }
-        for item in wrong { glances[item.afterKey] = Glance(score: cost, best: answers[0]) }
-        let look = Look(best: best, bestScore: 0, playedScore: -cost, answers: answers.map { Look.Answer(move: $0, score: cost) })
-        return Holes.find(all, suspects: Holes.suspects(all, glances), looks: Dictionary(wrong.map { ($0.id, look) }) { $1 }) { _ in "Italian Game" }
+        for item in all where item.move.uci == "f1e1" { glances[item.afterKey] = Glance(score: cost, best: Move(uci: answers[0])!) }
+        return glances
+    }
+
+    func testTheCostliestSingleMistakeIsFoundWithoutAHole() {
+        let games = [GameTests.game("\(fallen) Bxf2+", .loss, day: 0), GameTests.game("\(safe) d6", .win, day: 1)], all = OwnMove.of(games)
+        XCTAssertEqual(Holes.costliest(all, glances(all, cost: 300), limit: 8).map(\.move.uci), ["f1e1"])
+        XCTAssertEqual(Holes.costliest(all, glances(all, cost: 100), limit: 8).count, 0, "a style")
+        XCTAssertEqual(holes(games), [])
     }
 
     func testMistakesThatComeBack() throws {
@@ -178,7 +190,9 @@ final class HoleTests: XCTestCase {
         XCTAssertEqual([hole.spots[0].move?.uci, hole.spots[0].answer?.uci], ["f1e1", "c5f2"])
         XCTAssertTrue(hole.needed == 3 && hole.isClosed, "three times in a row can't be luck after three in three")
         XCTAssertEqual(holes(fell + out.prefix(2)).map(\.isClosed), [false])
-        XCTAssertEqual(holes(fell.prefix(2) + out), [], "twice is not a habit")
+        XCTAssertTrue(hole.isConfirmed)
+        XCTAssertEqual(holes(Array(fell.prefix(2) + out.prefix(1))).map { [$0.isConfirmed, $0.isClosed] }, [[false, false]], "twice is not a habit")
+        XCTAssertEqual(holes(Array(fell.prefix(1)) + out), [], "once is a slip")
         XCTAssertEqual(holes(fell + out, cost: 100), [], "a style")
         XCTAssertEqual(holes(fell + [GameTests.game("1. d4 d5 2. c4 e6", .win, day: 200)]), [], "what isn't met any more is no hole")
     }
@@ -233,16 +247,16 @@ final class CommentTests: XCTestCase {
         func wrong(_ before: String, _ played: String, _ line: String, _ score: Int) -> String {
             text(Comments.wrong(moves(before).position, moves("\(before) \(played)").last!, reply: best("\(before) \(played)", line, score)))
         }
-        XCTAssertEqual(wrong("1. e4 e5 2. Qh5", "2... a6", "3. Qxe5+ Be7", 100), "Costs: A pawn")
-        XCTAssertEqual(wrong("1. e4 e5 2. Bc4 Nc6 3. Qh5", "3... Nf6", "4. Qxf7#", 9999), "Costs: The game")
+        XCTAssertEqual(wrong("1. e4 e5 2. Qh5", "2... a6", "3. Qxe5+ Be7", 100), "Costs: a pawn")
+        XCTAssertEqual(wrong("1. e4 e5 2. Bc4 Nc6 3. Qh5", "3... Nf6", "4. Qxf7#", 9999), "Costs: the game")
         XCTAssertEqual(wrong("1. e4", "1... f6", "2. Nf3 d6", 90), "Position: Slightly worse")
         XCTAssertEqual(wrong("1. e4", "1... f6", "2. Nf3 d6 3. d4", 190), "Then comes: d4")
         XCTAssertEqual(
             wrong("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O Nf6 5. d3 O-O", "6. Ng5", "6... h6 7. Nxf7 Rxf7 8. Nc3", 200),
-            "Costs: Knight for pawn")
+            "Costs: knight for pawn")
         XCTAssertEqual(wrong("1. e4", "1... f6", "2. Nf3 d6", 190), "Position: Clearly worse")
         XCTAssertEqual(wrong("1. e4 e5 2. Nf3 a6", "3. h4", "3... d6 4. Nc3", 0), "Position: Advantage gone")
-        XCTAssertEqual(wrong("1. e4", "1... f6", "2. Nf3 d6", 9995), "Leads to: Mate")
+        XCTAssertEqual(wrong("1. e4", "1... f6", "2. Nf3 d6", 9995), "Leads to: mate")
     }
 
     func testGoodMoves() {
@@ -250,7 +264,7 @@ final class CommentTests: XCTestCase {
             text(Comments.right(moves(before).position, best(before, line, 50), previous: moves(before).last, threat: threat, reply: reply, own: own))
         }
         XCTAssertEqual(right("1. e4 f6 2. d4 g5", "3. Qh5#"), "Position: Checkmate")
-        XCTAssertEqual(right("1. e4 e5 2. Nf3 a6", "3. Nxe5 d6 4. Nf3"), "Wins: A pawn")
+        XCTAssertEqual(right("1. e4 e5 2. Nf3 a6", "3. Nxe5 d6 4. Nf3"), "Wins: a pawn")
         XCTAssertEqual(right("1. e4 d5 2. exd5", "2... Qxd5 3. Nc3 Qa5"), "Position: Slightly better", "taking back explains itself")
         let blocked = Threat(move: Move(uci: "h5e8")!, san: "Qxe5+")
         XCTAssertEqual(right("1. e4 e5 2. Qh5", "2... Qe7 3. Nc3 Nf6 4. Qh4", threat: blocked), "Stops: Qxe5+")
@@ -362,6 +376,8 @@ final class StrategyTests: XCTestCase {
         XCTAssertTrue(book.ideas(in: position, for: .white, without: hidden).allSatisfy { !hidden.contains($0.moves[0]) })
         let line = ["c2c3", "h7h6", "e4d5", "e6d5"].map { Move(uci: $0)! }
         XCTAssertEqual(StrategyBook.fill(own, in: position, for: .white, with: line), own + [Idea(kind: .pawn, route: [10, 18])], "without the capture")
+        let onward = ["a2a3", "a7a6", "a3a4", "a6a5", "h2h3", "h7h6", "c2c3"].map { Move(uci: $0)! }
+        XCTAssertEqual(StrategyBook.fill([], in: .start, for: .white, with: onward).map { $0.route[0] }, [8, 15, 10], "one arrow for each piece")
         XCTAssertEqual(StrategyBook.fill([], in: position, for: .white, with: line).count, 2, "captures are better than nothing")
     }
 }

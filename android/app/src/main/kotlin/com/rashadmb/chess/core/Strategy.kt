@@ -73,11 +73,12 @@ class StrategyBook(text: String) {
             var chosen = ideas
             for ((idea, isCapture) in own) {
                 if (chosen.size >= ENOUGH) break
-                if (isCapture || chosen.any { it.route.first() == idea.route.first() || idea.route.last() in it.route }) continue
+                // No arrow goes on from the end of another, because nothing says which one comes first.
+                if (isCapture || chosen.any { idea.route.first() in it.route || idea.route.last() in it.route }) continue
                 val next = chosen + idea
                 if (canPlay(next.flatMap { it.moves }, position, side)) chosen = next
             }
-            return if (chosen.size >= MINIMUM) chosen else own.take(3).map { it.first }
+            return if (chosen.size >= MINIMUM) chosen else own.map { it.first }.filter { idea -> own.none { it.first.route.last() == idea.route.first() } }.take(3)
         }
 
         /** Whether the moves are legal one after the other, without the opponent moving and without taking anything. */

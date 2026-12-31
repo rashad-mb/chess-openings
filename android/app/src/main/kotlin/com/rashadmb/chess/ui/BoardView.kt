@@ -57,7 +57,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -121,7 +120,7 @@ private fun corner(s: Square, side: Side): Offset {
 }
 
 /**
- * [plan] is drawn as numbered arrows, one after the other. Without [onMove], the board is read-only, and
+ * [plan] is drawn as arrows, one after the other. Without [onMove], the board is read-only, and
  * [onTouch] tells of taps. One more [good] move gets a soft ring, and one more [bad] move a shake.
  */
 @Composable
@@ -265,7 +264,7 @@ fun BoardView(
         for (arrow in arrows) drawArrow(arrow, side, square)
         plan.forEachIndexed { i, idea ->
             val part = ((drawn.value - i) * 1.6f).coerceIn(0f, 1f)
-            if (part > 0) drawRoute(idea.route, "${i + 1}", part, side, square, measurer)
+            if (part > 0) drawRoute(idea.route, part, side, square)
         }
         if (burst.value < 1f) drawBurst((corner(burstAt, side) + Offset(0.5f, 0.5f)) * square, square, burst.value)
         val point = dragged
@@ -318,8 +317,8 @@ private fun DrawScope.drawGuard(guard: Move, side: Side, square: Float) {
     drawLine(Palette.theme.good, from + step * 0.3f, to - step * 0.12f, square * 0.1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(square * 0.16f, square * 0.12f)))
 }
 
-/** An arrow along the squares of [route], as far as [part] of it, with a number in its head. */
-private fun DrawScope.drawRoute(route: List<Square>, number: String, part: Float, side: Side, square: Float, measurer: TextMeasurer) {
+/** An arrow along the squares of [route], as far as [part] of it. */
+private fun DrawScope.drawRoute(route: List<Square>, part: Float, side: Side, square: Float) {
     val theme = Palette.theme
     val points = route.map { (corner(it, side) + Offset(0.5f, 0.5f)) * square }.toMutableList()
     fun direction(a: Offset, b: Offset) = (b - a) / (b - a).getDistance()
@@ -348,8 +347,6 @@ private fun DrawScope.drawRoute(route: List<Square>, number: String, part: Float
         close()
     }
     drawPath(shape, theme.accent, head)
-    val text = measurer.measure(number, TextStyle(theme.ink, (square * 0.27f).toSp(), FontWeight.Bold))
-    drawText(text, topLeft = base + along * square * 0.21f - Offset(text.size.width / 2f, text.size.height / 2f), alpha = head)
 }
 
 /** Matches the new position with the pieces on screen: first those that stayed, then those that moved. */

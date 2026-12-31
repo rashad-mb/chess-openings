@@ -22,7 +22,7 @@ struct Threat: Hashable, Sendable {
     let san: String
 }
 
-/// What is said above the board: always one label and one short value, such as "Costs" and "The queen".
+/// What is said above the board: always one label and one short value, such as "Costs" and "the queen".
 struct Fact: Hashable, Sendable {
     let label: String
     let value: String
@@ -77,22 +77,21 @@ enum Comments {
         let size = abs(value)
         let only = won.count == 1 ? won.first : nil
         let isPiece = won[.knight] != nil || won[.bishop] != nil
-        if let only, abs(only.value) == 1 { return only.key == .queen ? "The queen" : "A \(only.key.name)" }
-        if won[.rook] != nil, isPiece, won.count == 2, size == 2 { return "The exchange" }
-        if only?.key == .pawn { return size == 2 ? "Two pawns" : "Pawns" }
-        if has(.queen) { return "The queen" }
-        if has(.rook), !isPiece { return "A rook" }
-        if won[.rook] != nil, size > 4 { return "A lot of material" }
+        if let only, abs(only.value) == 1 { return only.key == .queen ? "the queen" : "a \(only.key.name)" }
+        if won[.rook] != nil, isPiece, won.count == 2, size == 2 { return "the exchange" }
+        if only?.key == .pawn { return size == 2 ? "two pawns" : "pawns" }
+        if has(.queen) { return "the queen" }
+        if has(.rook), !isPiece { return "a rook" }
+        if won[.rook] != nil, size > 4 { return "a lot of material" }
         if won.count < 4, size > 0, won.values.contains(where: { $0.signum() != value.signum() }) {
-            let text = "\(list(won, value.signum())) for \(list(won, -value.signum()))"
-            return text.prefix(1).uppercased() + text.dropFirst()
+            return "\(list(won, value.signum())) for \(list(won, -value.signum()))"
         }
-        if won[.rook] != nil || won[.queen] != nil { return "Material" }
+        if won[.rook] != nil || won[.queen] != nil { return "material" }
         switch size {
-        case 1: return "A pawn"
-        case ..<3: return "Material"
-        case ..<5: return "A piece"
-        default: return "A lot of material"
+        case 1: return "a pawn"
+        case ..<3: return "material"
+        case ..<5: return "a piece"
+        default: return "a lot of material"
         }
     }
 
@@ -128,8 +127,8 @@ enum Comments {
     static func wrong(_ position: Position, _ move: Move, reply: ScoredMove?) -> Fact {
         let after = position.after(move)
         guard let reply else { return Fact(label: "Position", value: "A draw") }
-        if after.san(reply.move).hasSuffix("#") { return Fact(label: "Costs", value: "The game") }
-        if reply.score > 9000 { return Fact(label: "Leads to", value: "Mate") }
+        if after.san(reply.move).hasSuffix("#") { return Fact(label: "Costs", value: "the game") }
+        if reply.score > 9000 { return Fact(label: "Leads to", value: "mate") }
         if let trade = trade(position, [move] + reply.line, for: position.turn), !trade.isMate, trade.value <= -1 {
             return Fact(label: "Costs", value: trade.what)
         }

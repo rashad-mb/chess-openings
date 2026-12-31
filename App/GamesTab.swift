@@ -86,7 +86,7 @@ private struct GameRow: View {
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(slip == nil ? theme.good : theme.bad)
                     if repeats > 1 {
-                        Text("Played \(times(repeats))")
+                        Text("Same mistake \(times(repeats))")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(theme.bad)
                             .padding(.horizontal, 9)
@@ -95,7 +95,7 @@ private struct GameRow: View {
                     }
                 }
                 Text(review.opening)
-                Text("\(result), \(day)").foregroundStyle(theme.dim)
+                Text("\(result), \(day(review.date))").foregroundStyle(theme.dim)
             }
             .font(.system(size: 15))
             .lineLimit(1)
@@ -107,13 +107,19 @@ private struct GameRow: View {
     }
 
     private var result: String { review.outcome == .win ? "Won" : review.outcome == .loss ? "Lost" : "Drew" }
+}
 
-    /// "30 December", with the year when it's another one.
-    private var day: String {
-        let isThisYear = Calendar.current.isDate(review.date, equalTo: .now, toGranularity: .year)
-        let style = Date.FormatStyle(locale: Locale(identifier: "en_GB")).day().month(.wide)
-        return review.date.formatted(isThisYear ? style : style.year())
-    }
+/// "30 December", with the year when it's another one.
+private func day(_ date: Date) -> String {
+    let isThisYear = Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
+    let style = Date.FormatStyle(locale: Locale(identifier: "en_GB")).day().month(.wide)
+    return date.formatted(isThisYear ? style : style.year())
+}
+
+/// "Today, 20:13", or the day.
+func moment(_ date: Date) -> String {
+    if !Calendar.current.isDateInToday(date) { return day(date) }
+    return "Today, " + date.formatted(Date.FormatStyle(locale: Locale(identifier: "en_GB")).hour(.twoDigits(amPM: .omitted)).minute())
 }
 
 /// Sets what counts as a mistake. The list behind it follows at once.
@@ -126,20 +132,24 @@ private struct StrictnessView: View {
             if let new = Strictness(rawValue: Int(value.rounded())), new != model.strictness { model.strictness = new }
         }
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Strictness").font(.title2.bold())
-                Spacer()
-                Text(model.strictness.name).font(.headline).foregroundStyle(Palette.theme.accent)
-            }
+            Text("Strictness").font(.title2.bold())
             Slider(value: level, in: 0...Double(Strictness.allCases.count - 1), step: 1) { Text("Strictness") }
                 .accessibilityValue(model.strictness.name)
+            HStack {
+                ForEach([Strictness.allCases.first!, Strictness.allCases.last!], id: \.self) { end in
+                    if end != Strictness.allCases.first { Spacer() }
+                    Text(end.name).foregroundStyle(end == model.strictness ? Palette.theme.accent : Palette.theme.text)
+                }
+            }
+            .font(.system(size: 15, weight: .semibold))
+            .accessibilityHidden(true)
             Text(model.strictness.explanation).foregroundStyle(Palette.theme.dim).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(24)
         .foregroundStyle(Palette.theme.text)
         .tint(Palette.theme.accent)
-        .presentationDetents([.height(220)])
+        .presentationDetents([.height(250)])
         .presentationBackground(Palette.theme.panel)
         .presentationDragIndicator(.visible)
     }

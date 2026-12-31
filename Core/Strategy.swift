@@ -87,10 +87,11 @@ struct StrategyBook: Sendable {
         }
         var chosen = ideas
         for (idea, isCapture) in own where chosen.count < enough {
-            if isCapture || chosen.contains(where: { $0.route[0] == idea.route[0] || $0.route.contains(idea.route[1]) }) { continue }
+            // No arrow goes on from the end of another, because nothing says which one comes first.
+            if isCapture || chosen.contains(where: { $0.route.contains(idea.route[0]) || $0.route.contains(idea.route[1]) }) { continue }
             if canPlay((chosen + [idea]).flatMap(\.moves), in: position, side) { chosen.append(idea) }
         }
-        return chosen.count >= minimum ? chosen : own.prefix(3).map(\.idea)
+        return chosen.count >= minimum ? chosen : Array(own.map(\.idea).filter { idea in !own.contains { $0.idea.route[1] == idea.route[0] } }.prefix(3))
     }
 
     /// Whether the moves are legal one after the other, without the opponent moving and without taking anything.

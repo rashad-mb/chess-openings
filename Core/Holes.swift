@@ -137,6 +137,8 @@ struct Hole: Codable, Hashable, Identifiable, Sendable {
     var fell: Int { games.count { $0 } }
     var streak: Int { games.count - 1 - (games.lastIndex(of: true) ?? -1) }
     var isClosed: Bool { streak >= needed }
+    /// What happened only twice is no habit yet.
+    var isConfirmed: Bool { fell >= Holes.games }
 }
 
 extension Sequence {
@@ -161,11 +163,11 @@ extension Sequence {
 ///
 /// 1. Look at the player's own moves in the first 12 moves of their games.
 /// 2. A quick look at each. Whatever seems to cost something in a game that was still open is a suspect.
-/// 3. A longer look at the suspects whose answer turned up in three games. Only a move that costs 15 points of winning
+/// 3. A longer look at the suspects whose answer turned up in two games. Only a move that costs 15 points of winning
 ///    chance or more is a mistake.
 /// 4. Mistakes that allow the same answer (same piece to the same square, taking the same thing) are one hole. A quiet answer
 ///    says less, so there the player's own move has to be the same too.
-/// 5. A hole needs three games. The costliest comes first: recent games count more, unpunished ones half.
+/// 5. A hole needs three games. What happened twice is kept apart from them. The costliest comes first: recent games count more, unpunished ones half.
 /// 6. Every game that comes within one move of the hole is an occasion: the player fell in, or stayed out. Where that would be
 ///    mostly games that went elsewhere, only its exact positions count.
 ///    What the player no longer meets isn't a hole any more.
@@ -174,7 +176,8 @@ enum Holes {
     /// Winning chance a move must give away. Below that the engine often only dislikes a style, such as a slow setup.
     static let mistake = 15.0
     private static let open = 300
-    private static let games = 3
+    static let games = 3
+    private static let twice = 2
     private static let near = 4.0
     private static let seldom = 0.1
     private static let luck = 0.1
@@ -192,16 +195,27 @@ enum Holes {
         return "\(move.after.turn.rawValue) \(number(answer.from))\(squareName(answer.to)) \(rest)"
     }
 
+    /// What a move seems to cost, or nil where that isn't enough or `glances` don't know.
+    private static func suspicion(_ move: OwnMove, _ glances: [UInt64: Glance]) -> Double? {
+        guard let before = glances[move.key], abs(before.score) < open, let after = glances[move.afterKey], after.best.raw != 0 else { return nil }
+        let cost = Verdict.winChance(before.score) - Verdict.winChance(-after.score)
+        return cost >= mistake ? cost : nil
+    }
+
+    /// The moves that seem to cost most, all games taken together, whether they come back or not.
+    static func costliest(_ moves: [OwnMove], _ glances: [UInt64: Glance], limit: Int) -> [OwnMove] {
+        let found = moves.grouped { $0.id }.compactMap { id, all in suspicion(all[0], glances).map { (id: id, move: all[0], weight: $0 * Double(all.count)) } }
+        return found.sorted { ($0.weight, $1.id) > ($1.weight, $0.id) }.prefix(limit).map(\.move)
+    }
+
     /// The moves worth a longer look. Moves without `glances` are left out.
     static func suspects(_ moves: [OwnMove], _ glances: [UInt64: Glance]) -> [OwnMove] {
         let found = moves.compactMap { move -> (move: OwnMove, key: String)? in
-            guard let before = glances[move.key], abs(before.score) < open, let after = glances[move.afterKey], after.best.raw != 0,
-                  Verdict.winChance(before.score) - Verdict.winChance(-after.score) >= mistake else { return nil }
-            return (move, key(move, after.best))
+            suspicion(move, glances) == nil ? nil : (move, key(move, glances[move.afterKey]!.best))
         }
         var count: [String: Set<String>] = [:]
         for item in found { count[item.key, default: []].insert(item.move.game.url) }
-        return found.filter { count[$0.key]!.count >= games }.map(\.move)
+        return found.filter { count[$0.key]!.count >= twice }.map(\.move)
     }
 
     private struct Mistake {
@@ -210,7 +224,7 @@ enum Holes {
         let answers: [String: Move]
     }
 
-    /// All holes in `moves`, costliest first. `name` gives the opening of a line.
+    /// All holes in `moves`, also those that happened only twice, costliest first. `name` gives the opening of a line.
     static func find(_ moves: [OwnMove], suspects: [OwnMove], looks: [String: Look], name: ([Move]) -> String) -> [Hole] {
         var left = suspects.compactMap { move -> Mistake? in
             guard let look = looks[move.id], abs(look.bestScore) < open, look.cost >= mistake, let first = look.answers.first else { return nil }
@@ -227,7 +241,7 @@ enum Holes {
         while true {
             var found: [String: Set<String>] = [:]
             for item in left { for key in item.answers.keys { found[key, default: []].insert(item.move.game.url) } }
-            guard let key = found.filter({ $0.value.count >= games }).max(by: { ($0.value.count, $0.key) < ($1.value.count, $1.key) })?.key else { break }
+            guard let key = found.filter({ $0.value.count >= twice }).max(by: { ($0.value.count, $0.key) < ($1.value.count, $1.key) })?.key else { break }
             if let hole = hole(key, left.filter { $0.answers[key] != nil }, byGame, now, name) { holes.append(hole) }
             left.removeAll { $0.answers[key] != nil }
         }

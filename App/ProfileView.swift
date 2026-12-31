@@ -4,8 +4,6 @@ struct ProfileView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
-    @State private var lichess: (asked: Int, found: Int)?
-    @State private var lichessProblem: String?
 
     var body: some View {
         @Bindable var model = model
@@ -34,7 +32,7 @@ struct ProfileView: View {
                                 if model.isSyncing {
                                     Text("Syncing")
                                 } else if let date = model.archive.synced {
-                                    Text(date, format: .relative(presentation: .named))
+                                    Text(moment(date))
                                 } else {
                                     Text("Never")
                                 }
@@ -45,12 +43,9 @@ struct ProfileView: View {
                     }
                     Section("Theme") { themes }
                     Section {
-                        if let lichess, lichess.asked > 0 || lichessProblem != nil {
-                            LabeledContent("Positions from Lichess", value: "\(lichess.found) of \(lichess.asked)")
-                        }
                         Link("Source code and licence", destination: URL(string: "https://github.com/rashad-mb/chess-openings")!)
                     } footer: {
-                        Text("\(lichessProblem.map { $0 + " " } ?? "")Uses Stockfish 11 (GPL v3), and opening names and evaluations from lichess.org.")
+                        Text("Uses Stockfish 11 (GPL v3), and opening names and evaluations from lichess.org.")
                     }
                 }
                 .listRowBackground(theme.raised)
@@ -66,10 +61,6 @@ struct ProfileView: View {
         .foregroundStyle(theme.text)
         .tint(theme.accent)
         .onAppear { name = model.username }
-        .task {
-            lichess = await Lichess.shared.usage
-            lichessProblem = await Lichess.shared.problem
-        }
     }
 
     private func close() {

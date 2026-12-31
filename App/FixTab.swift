@@ -55,7 +55,20 @@ struct FixTab: View {
             .frame(height: board)
             Color.clear
                 .overlay(alignment: .top) {
-                    if let hole = model.hole(spot) { Track(hole: hole, isSmall: isSmall).padding(EdgeInsets(top: isSmall ? 5 : 10, leading: 18, bottom: 0, trailing: 18)) }
+                    Group {
+                        if let hole = model.hole(spot) {
+                            Track(hole: hole, isSmall: isSmall)
+                        } else if let text = model.standIn {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(text.state).font(.system(size: isSmall ? 15 : 17, weight: .semibold))
+                                Text(text.position).font(.system(size: 15)).foregroundStyle(Palette.theme.dim)
+                            }
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(EdgeInsets(top: isSmall ? 5 : 10, leading: 18, bottom: 0, trailing: 18))
                 }
             HStack(spacing: 8) {
                 step("chevron.left", "Back a move", round.canGoBack) { round.step(-1) }

@@ -121,15 +121,26 @@ class CoreTest {
     /** The holes when the engine calls 5. Re1 a mistake that costs [cost] and allows [answers]. */
     private fun holes(games: List<Game>, cost: Int = 300, answers: List<String> = listOf("c5f2")): List<Hole> {
         val all = OwnMove.of(games)
+        val glances = glances(all, cost, answers)
+        val look = Look(move("d2d3"), 0, -cost, answers.map { Look.Answer(move(it), cost) })
+        return Holes.find(all, Holes.suspects(all, glances), all.filter { it.move.uci == "f1e1" }.associate { it.id to look }) { "Italian Game" }
+    }
+
+    private fun glances(all: List<OwnMove>, cost: Int, answers: List<String> = listOf("c5f2")): Map<Long, Glance> {
         val glances = HashMap<Long, Glance>()
         for (item in all) {
             glances[item.position.key] = Glance(0, move("d2d3"))
             glances.putIfAbsent(item.after.key, Glance(0, move("a7a6")))
         }
-        val wrong = all.filter { it.move.uci == "f1e1" }
-        for (item in wrong) glances[item.after.key] = Glance(cost, move(answers[0]))
-        val look = Look(move("d2d3"), 0, -cost, answers.map { Look.Answer(move(it), cost) })
-        return Holes.find(all, Holes.suspects(all, glances), wrong.associate { it.id to look }) { "Italian Game" }
+        for (item in all) if (item.move.uci == "f1e1") glances[item.after.key] = Glance(cost, move(answers[0]))
+        return glances
+    }
+
+    @Test fun theCostliestSingleMistakeIsFoundWithoutAHole() {
+        val all = OwnMove.of(listOf(game("$fallen Bxf2+", Outcome.LOSS, 0), game("$safe d6", Outcome.WIN, 1)))
+        assertEquals(listOf("f1e1"), Holes.costliest(all, glances(all, 300), 8).map { it.move.uci })
+        assertEquals("a style", 0, Holes.costliest(all, glances(all, 100), 8).size)
+        assertEquals(0, holes(all.map { it.game }.distinct()).size)
     }
 
     @Test fun holesAreMistakesThatComeBack() {
@@ -142,7 +153,10 @@ class CoreTest {
         assertEquals("f1e1" to "c5f2", hole.spots[0].move!!.uci to hole.spots[0].answer!!.uci)
         assertTrue("three times in a row can't be luck after three in three", hole.needed == 3 && hole.isClosed)
         assertFalse(holes(fell + out.take(2)).single().isClosed)
-        assertEquals("twice is not a habit", 0, holes(fell.take(2) + out).size)
+        assertTrue(hole.isConfirmed)
+        val twice = holes(fell.take(2) + out.take(1)).single()
+        assertFalse("twice is not a habit", twice.isConfirmed || twice.isClosed)
+        assertEquals("once is a slip", 0, holes(fell.take(1) + out).size)
         assertEquals("a style", 0, holes(fell + out, cost = 100).size)
         val later = game("1. d4 d5 2. c4 e6", Outcome.WIN, 200)
         assertEquals("what isn't met any more is no hole", 0, holes(fell + later).size)
@@ -212,23 +226,23 @@ class CoreTest {
     @Test fun commentsOnCostlyMoves() {
         fun wrong(before: String, played: String, reply: String, score: Int) = text(Comments.wrong(
             moves(before).position, moves("$before $played").last(), best("$before $played", reply, score)))
-        assertEquals("Costs: A pawn", wrong("1. e4 e5 2. Qh5", "2... a6", "3. Qxe5+ Be7", 100))
-        assertEquals("Costs: The game", wrong("1. e4 e5 2. Bc4 Nc6 3. Qh5", "3... Nf6", "4. Qxf7#", 9999))
+        assertEquals("Costs: a pawn", wrong("1. e4 e5 2. Qh5", "2... a6", "3. Qxe5+ Be7", 100))
+        assertEquals("Costs: the game", wrong("1. e4 e5 2. Bc4 Nc6 3. Qh5", "3... Nf6", "4. Qxf7#", 9999))
         assertEquals("Position: Slightly worse", wrong("1. e4", "1... f6", "2. Nf3 d6", 90))
         assertEquals(
-            "Costs: Knight for pawn",
+            "Costs: knight for pawn",
             wrong("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O Nf6 5. d3 O-O", "6. Ng5", "6... h6 7. Nxf7 Rxf7 8. Nc3", 200))
         assertEquals("Then comes: d4", wrong("1. e4", "1... f6", "2. Nf3 d6 3. d4", 190))
         assertEquals("Position: Clearly worse", wrong("1. e4", "1... f6", "2. Nf3 d6", 190))
         assertEquals("Position: Advantage gone", wrong("1. e4 e5 2. Nf3 a6", "3. h4", "3... d6 4. Nc3", 0))
-        assertEquals("Leads to: Mate", wrong("1. e4", "1... f6", "2. Nf3 d6", 9995))
+        assertEquals("Leads to: mate", wrong("1. e4", "1... f6", "2. Nf3 d6", 9995))
     }
 
     @Test fun commentsOnGoodMoves() {
         fun right(before: String, line: String, threat: Threat? = null, reply: ScoredMove? = null, own: Threat? = null) =
             text(Comments.right(moves(before).position, best(before, line, 50), moves(before).lastOrNull(), threat, reply, own))
         assertEquals("Position: Checkmate", right("1. e4 f6 2. d4 g5", "3. Qh5#"))
-        assertEquals("Wins: A pawn", right("1. e4 e5 2. Nf3 a6", "3. Nxe5 d6 4. Nf3"))
+        assertEquals("Wins: a pawn", right("1. e4 e5 2. Nf3 a6", "3. Nxe5 d6 4. Nf3"))
         assertEquals("taking back explains itself", "Position: Slightly better", right("1. e4 d5 2. exd5", "2... Qxd5 3. Nc3 Qa5"))
         val threat = Threat(move("h5e5"), "Qxe5+")
         assertEquals("Stops: Qxe5+", right("1. e4 e5 2. Qh5", "2... Qe7 3. Nc3 Nf6 4. Qh4", threat = Threat(move("h5e8"), "Qxe5+")))
@@ -319,6 +333,8 @@ class CoreTest {
         assertTrue(strategies.ideas(position, Side.WHITE, hidden).none { it.moves.first() in hidden })
         val line = listOf("c2c3", "h7h6", "e4d5", "e6d5").map(::move)
         assertEquals("without the capture", own + Idea(Kind.PAWN, listOf(10, 18)), StrategyBook.fill(own, position, Side.WHITE, line))
+        val onward = parseMoves("1. a3 a6 2. a4 a5 3. h3 h6 4. c3", 7)
+        assertEquals("one arrow for each piece", listOf(8, 15, 10), StrategyBook.fill(emptyList(), Position.START, Side.WHITE, onward).map { it.route[0] })
         assertEquals("captures are better than nothing", 2, StrategyBook.fill(emptyList(), position, Side.WHITE, line).size)
     }
 

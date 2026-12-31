@@ -129,13 +129,12 @@ snap("11-branch")
 
 # Lichess has to know some of the positions, or its evaluations don't arrive.
 tap("^Profile$")
-wait("^Positions from Lichess$")
-found = next(text for text, _ in nodes() if re.search(r"^[\d,.]+ of [\d,.]+$", text))
+wait("^Last sync$")
 snap("12-profile")
-if found.startswith("0 "):
-    sys.exit(f"Nothing came from Lichess: {found}")
-print(f"Positions from Lichess: {found}")
-print(adb("logcat", "-d", "-v", "time", "-s", "Lichess").decode())
+log = adb("logcat", "-d", "-v", "time", "-s", "Lichess").decode()
+print(log)
+if "Knows" not in log:
+    sys.exit("Nothing came from Lichess")
 tap("^Walnut$")
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
 time.sleep(1)

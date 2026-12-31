@@ -115,6 +115,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var holes by mutableStateOf(emptyList<Hole>())
         private set
 
+    /** Mistakes that happened only twice so far, costliest first. */
+    var twice by mutableStateOf(emptyList<Hole>())
+        private set
+
+    /** How many games the search for holes has looked through, and how many there are. */
+    var searched by mutableIntStateOf(0)
+        private set
+    var searchable by mutableIntStateOf(0)
+        private set
+
     /** Whether the engine still looks for holes. */
     var isSearching by mutableStateOf(true)
         private set
@@ -243,7 +253,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             // A hole says more than a single mistake, so it gets some time to show up.
             while (syncError == null) {
                 val time = SystemClock.elapsedRealtime() - began
-                val isDone = holes.any { !it.isClosed } || time > PATIENCE && gameCount > 0 || isReady && !isSyncing && gameCount == 0
+                val isOver = isReady && !isSyncing && (gameCount == 0 || !isSearching)
+                // The costliest single mistake comes next, and positions without any only if that takes too long as well.
+                val isDone = holes.any { !it.isClosed } || isOver || time > PATIENCE && mistakes.isNotEmpty() || time > PATIENCE * 2 && gameCount > 0
                 if (isDone && time > 3_000) break
                 delay(100)
             }
@@ -360,6 +372,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             trees = found.trees
             names = found.names
             ownMoves = found.moves
+            searchable = found.moves.distinctBy { it.game.url }.size
+            searched = 0
             frequent = found.frequent
             isReady = true
             findHoles()
@@ -387,9 +401,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         return withContext(Dispatchers.Default) {
             val suspects = Holes.suspects(moves, glances)
             val holes = Holes.find(moves, suspects, looks) { book.name(it)?.family ?: "Opening" }
-            Triple(suspects, holes, mistakes(moves, verdicts, holes))
+            Triple(suspects, holes, mistakes(moves, verdicts, holes.filter { it.isConfirmed }))
         }.let { (suspects, holes, mistakes) ->
-            this.holes = holes
+            this.holes = holes.filter { it.isConfirmed }
+            this.twice = holes.filter { !it.isConfirmed && !it.isClosed }
             this.mistakes = mistakes
             suspects
         }
@@ -408,17 +423,31 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             if (++count % 200 == 0) keep(known)
             found
         }
+        val seen = HashSet<String>()
         try {
             for (move in moves) {
+                // A game counts once the next one begins.
+                if (move.game.url !in seen) {
+                    searched = maxOf(searched, seen.size)
+                    seen.add(move.game.url)
+                }
                 val before = glance(move.position) ?: continue
                 // The best move can't be a mistake.
                 if (before.best != move.move) glance(move.after)
             }
+            searched = maxOf(searched, seen.size)
         } finally {
             // Also when newer games interrupt this.
             if (count > 0) keep(known)
         }
-        val waiting = findHoles().filter { it.id !in looks }.groupBy { it.id }.values.sortedByDescending { it.size }.map { it[0] }
+        look(findHoles().filter { it.id !in looks }.groupBy { it.id }.values.sortedByDescending { it.size }.map { it[0] })
+        // Without a hole, the costliest single mistakes are what there is to train.
+        if (holes.none { !it.isClosed }) look(Holes.costliest(moves, glances, SINGLES).filter { it.id !in looks })
+        updateReviews()
+    }
+
+    /** A longer look at each of these moves. */
+    private suspend fun look(waiting: List<OwnMove>) {
         // In groups, because every change redraws the screens.
         for (group in waiting.chunked(6)) {
             val found = HashMap<String, Look>()
@@ -435,12 +464,31 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
             findHoles()
         }
-        updateReviews()
     }
 
     private fun keep(found: Map<Long, Glance>) {
         glances = HashMap(found)
         store.save("glances", glanceMap, glances)
+    }
+
+    /** What to say about a position that isn't part of a hole. Null where nothing has to be said. */
+    val standIn: Pair<String, String>? get() {
+        val spot = round.spot ?: return null
+        if (twice.any { hole -> hole.side == spot.side && hole.spots.any { it.id == spot.id && it.move == spot.move } }) {
+            return "Happened twice so far" to "Once more, and it counts as a hole."
+        }
+        if (branch != null || isVisit || holes.any { !it.isClosed }) return null
+        val state = when {
+            isSearching -> "Still looking for a mistake that repeats"
+            holes.isNotEmpty() -> "No open hole"
+            twice.isNotEmpty() -> "No mistake has happened three times yet"
+            else -> "No mistake repeats yet"
+        }
+        return state to when {
+            spot.move == null -> "This is a position you often get."
+            spot.id == mistakes.firstOrNull()?.id -> "This is your costliest single mistake."
+            else -> "This is one of your costliest single mistakes."
+        }
     }
 
     /** The hole a position belongs to. */
@@ -515,6 +563,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private fun spots(branch: Branch?): List<Spot> {
         val open = holes.filter { !it.isClosed }.flatMap { it.spots.take(Queue.SPOTS) }
         if (branch == null) return (open + mistakes.take(20) + frequent.take(20)).distinctBy { it.id }
+            // What was just trained doesn't come up again at once.
+            .sortedBy { trained[it.id] ?: 0 }
             .ifEmpty { latestGames(1).map { Spot(it.side, it.moves.take(4)) } }
         return ((open + mistakes).filter { it in branch } + tree(branch.side).frequent(branch.path)).distinctBy { it.id }
             .ifEmpty { listOf(Spot(branch.side, branch.path)) }
@@ -590,6 +640,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** The mistakes after some moves, those in open holes first. */
     fun mistakes(side: Side, path: List<Move>) =
         (holes.filter { !it.isClosed }.flatMap { it.spots } + mistakes).filter { it.side == side && it.path.startsWith(path) }
+
+    /** Whether an open hole lies after some moves. */
+    fun hasHole(side: Side, path: List<Move>) = holes.any { hole -> !hole.isClosed && hole.side == side && hole.spots.any { it.path.startsWith(path) } }
 
     /** How often the player has made the mistake of this game, in this and all other games. */
     fun repeats(review: GameReview): Int {
@@ -688,7 +741,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         private const val REVIEWED_GAMES = 40
 
         /** The search for holes starts with so many of the latest games, to show the first ones early. */
-        private val STAGES = listOf(100, 400, Int.MAX_VALUE)
+        private val STAGES = listOf(30, 100, 400, Int.MAX_VALUE)
+
+        /** So many single mistakes get a longer look when there is no hole. */
+        private const val SINGLES = 8
 
         /** So long the first launch waits for a hole, in milliseconds. */
         private const val PATIENCE = 45_000

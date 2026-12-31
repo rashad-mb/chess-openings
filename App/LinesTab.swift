@@ -67,7 +67,17 @@ struct LinesTab: View {
             .frame(height: 64, alignment: .top)
             .transaction { $0.animation = nil }
             GeometryReader { Branches(state: state, space: $0.size) }
-                .padding(EdgeInsets(top: 6, leading: 18, bottom: 8, trailing: 14))
+                .padding(EdgeInsets(top: 6, leading: 18, bottom: 0, trailing: 14))
+            HStack(spacing: 7) {
+                // Keeps its place when there is nothing to explain.
+                if model.hasHole(side, after: []) {
+                    Circle().fill(Palette.theme.bad).frame(width: 7, height: 7)
+                    Text("Leads to an open hole").font(.system(size: 13)).foregroundStyle(Palette.theme.dim)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 26)
+            .padding(.leading, 18)
         }
         // Another filter can leave no games here.
         .onChange(of: tally == nil, initial: true) { if tally == nil, !path.isEmpty { state.go([]) } }
@@ -181,7 +191,7 @@ private struct Strip: View {
     }
 }
 
-/// What was played next, two moves deep. Thicker branches are played more often, and a red dot is where the player goes wrong.
+/// What was played next, two moves deep. Thicker branches are played more often, and a red dot leads to an open hole.
 private struct Branches: View {
     @Environment(AppModel.self) private var model
     let state: LinesState
@@ -240,9 +250,9 @@ private struct Branches: View {
                             Chip(text: item.text, mover: item.mover, isSelected: item.node.depth == 0, height: Branches.height)
                         }
                         .overlay(alignment: .topTrailing) {
-                            if item.node.depth > 0, !model.mistakes(side, after: item.node.path).isEmpty {
+                            if item.node.depth > 0, model.hasHole(side, after: item.node.path) {
                                 Circle().fill(theme.bad).frame(width: 7, height: 7).padding(2).background(theme.background, in: .circle).offset(x: 4, y: -4)
-                                    .accessibilityLabel("You go wrong in here")
+                                    .accessibilityLabel("Leads to an open hole")
                             }
                         }
                         .offset(x: item.x, y: item.y - Branches.height / 2)

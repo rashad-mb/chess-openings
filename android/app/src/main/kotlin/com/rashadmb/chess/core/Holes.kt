@@ -81,6 +81,9 @@ data class Hole(
     val fell get() = games.count { it }
     val streak get() = games.size - 1 - games.lastIndexOf(true)
     val isClosed get() = streak >= needed
+
+    /** What happened only twice is no habit yet. */
+    val isConfirmed get() = fell >= Holes.GAMES
 }
 
 /**
@@ -88,11 +91,11 @@ data class Hole(
  *
  * 1. Look at the player's own moves in the first 12 moves of their games.
  * 2. A quick look at each. Whatever seems to cost something in a game that was still open is a suspect.
- * 3. A longer look at the suspects whose answer turned up in three games. Only a move that costs 15 points of winning
+ * 3. A longer look at the suspects whose answer turned up in two games. Only a move that costs 15 points of winning
  *    chance or more is a mistake.
  * 4. Mistakes that allow the same answer (same piece to the same square, taking the same thing) are one hole. A quiet answer
  *    says less, so there the player's own move has to be the same too.
- * 5. A hole needs three games. The costliest comes first: recent games count more, unpunished ones half.
+ * 5. A hole needs three games. What happened twice is kept apart from them. The costliest comes first: recent games count more, unpunished ones half.
  * 6. Every game that comes within one move of the hole is an occasion: the player fell in, or stayed out. Where that would be
  *    mostly games that went elsewhere, only its exact positions count.
  *    What the player no longer meets isn't a hole any more.
@@ -102,7 +105,8 @@ object Holes {
     /** Winning chance a move must give away. Below that the engine often only dislikes a style, such as a slow setup. */
     const val MISTAKE = 15.0
     private const val OPEN = 300
-    private const val GAMES = 3
+    const val GAMES = 3
+    private const val TWICE = 2
     private const val NEAR = 4.0
     private const val SELDOM = 0.1
     private const val LUCK = 0.1
@@ -121,20 +125,31 @@ object Holes {
             (target.kind?.let { "x${it.number}" } ?: name(move.move.to))
     }
 
+    /** What a move seems to cost, or null where that isn't enough or [glances] don't know. */
+    private fun suspicion(move: OwnMove, glances: Map<Long, Glance>): Double? {
+        val before = glances[move.position.key]?.takeIf { abs(it.score) < OPEN } ?: return null
+        val after = glances[move.after.key]?.takeIf { it.best.raw != 0 } ?: return null
+        return (Verdict.winChance(before.score) - Verdict.winChance(-after.score)).takeIf { it >= MISTAKE }
+    }
+
+    /** The moves that seem to cost most, all games taken together, whether they come back or not. */
+    fun costliest(moves: List<OwnMove>, glances: Map<Long, Glance>, limit: Int): List<OwnMove> = moves
+        .groupBy { it.id }.values
+        .mapNotNull { all -> suspicion(all[0], glances)?.let { all[0] to it * all.size } }
+        .sortedWith(compareByDescending<Pair<OwnMove, Double>> { it.second }.thenBy { it.first.id }).take(limit).map { it.first }
+
     /** The moves worth a longer look. Moves without [glances] are left out. */
     fun suspects(moves: List<OwnMove>, glances: Map<Long, Glance>): List<OwnMove> {
         val found = moves.mapNotNull { move ->
-            val before = glances[move.position.key]?.takeIf { abs(it.score) < OPEN } ?: return@mapNotNull null
-            val after = glances[move.after.key]?.takeIf { it.best.raw != 0 } ?: return@mapNotNull null
-            if (Verdict.winChance(before.score) - Verdict.winChance(-after.score) < MISTAKE) null else move to key(move, after.best)
+            if (suspicion(move, glances) == null) null else move to key(move, glances.getValue(move.after.key).best)
         }
         val games = found.groupBy({ it.second }, { it.first.game.url }).mapValues { it.value.toSet().size }
-        return found.filter { games.getValue(it.second) >= GAMES }.map { it.first }
+        return found.filter { games.getValue(it.second) >= TWICE }.map { it.first }
     }
 
     private class Mistake(val move: OwnMove, val cost: Double, val answers: Map<String, Move>)
 
-    /** All holes in [moves], costliest first. [name] gives the opening of a line. */
+    /** All holes in [moves], also those that happened only twice, costliest first. [name] gives the opening of a line. */
     fun find(moves: List<OwnMove>, suspects: List<OwnMove>, looks: Map<String, Look>, name: (List<Move>) -> String): List<Hole> {
         var left = suspects.mapNotNull { move ->
             val look = looks[move.id]?.takeIf { abs(it.bestScore) < OPEN && it.cost >= MISTAKE && it.answers.isNotEmpty() } ?: return@mapNotNull null
@@ -148,7 +163,7 @@ object Holes {
         while (true) {
             val games = HashMap<String, HashSet<String>>()
             for (item in left) for (key in item.answers.keys) games.getOrPut(key) { HashSet() }.add(item.move.game.url)
-            val (key, _) = games.entries.filter { it.value.size >= GAMES }.maxWithOrNull(compareBy({ it.value.size }, { it.key })) ?: break
+            val (key, _) = games.entries.filter { it.value.size >= TWICE }.maxWithOrNull(compareBy({ it.value.size }, { it.key })) ?: break
             val (own, other) = left.partition { key in it.answers }
             hole(key, own, byGame, now, name)?.let(holes::add)
             left = other
