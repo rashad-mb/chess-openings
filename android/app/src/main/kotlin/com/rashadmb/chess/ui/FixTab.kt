@@ -147,7 +147,10 @@ private fun Board(model: AppModel, modifier: Modifier) {
         // Only one kind of arrow at a time, and the hint comes first.
         if (round.hintStep == 2 && hint != null) listOf(Arrow(hint, theme.accent)) else emptyList(),
         hint = hint?.from?.takeIf { round.hintStep == 1 },
-        warning = warning?.let { Warning(it.answer, it.guard) },
+        warning = warning?.let {
+            // Before the player takes something protected, there is no answer to it yet.
+            Warning(it.grab?.move?.takeIf { move -> round.shown.lastOrNull() != move } ?: it.answer, it.guard)
+        },
         plan = if (round.phase == Round.Phase.ENDED && !round.isBack) round.plan else emptyList(),
         hasNotation = true, good = round.good, bad = round.bad, onTouch = round::touch,
         onMove = if (round.phase == Round.Phase.ASKING && !round.isBack) round::play else null)

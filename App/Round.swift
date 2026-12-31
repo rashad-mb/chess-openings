@@ -36,6 +36,8 @@ final class Round {
         let guardian: Move?
         let isThreat: Bool
         let punishment: ScoredMove
+        /// The mistake itself, where it takes something protected. Its answer isn't on the board before, so there is nothing to stop.
+        let grab: (move: Move, san: String)?
     }
 
     /// The engine's best moves in the position after `path`. Old ones belong to the position before.
@@ -185,7 +187,11 @@ final class Round {
     }
 
     /// What the player has to do, always on the same line.
-    private var task: Note { aim.map { Note($0.isThreat ? "Stop" : "Don’t allow", $0.san) } ?? Note("Your move") }
+    private var task: Note {
+        guard let aim else { return Note("Your move") }
+        if let grab = aim.grab { return Note("Better than", grab.san) }
+        return Note(aim.isThreat ? "Stop" : "Don’t allow", aim.san)
+    }
 
     // MARK: The mistake
 
@@ -193,9 +199,10 @@ final class Round {
         let after = position.after(move)
         let replies = await model.suggest(for: after)
         guard let hit = replies.first(where: { $0.move == answer }) ?? replies.first else { return nil }
+        let isGrab = position.board[move.to].kind != nil && hit.move.to == move.to
         return Aim(
-            answer: hit.move, san: after.san(hit.move), guardian: Comments.lostGuard(position, move, hit.move.to),
-            isThreat: await model.isThreat(hit.move, in: position), punishment: hit)
+            answer: hit.move, san: after.san(hit.move), guardian: isGrab ? nil : Comments.lostGuard(position, move, hit.move.to),
+            isThreat: await model.isThreat(hit.move, in: position), punishment: hit, grab: isGrab ? (move, position.san(move)) : nil)
     }
 
     /// What goes wrong, before the player moves: their usual move, what it allows, and what that costs.
@@ -304,7 +311,7 @@ final class Round {
         good += 1
         show(reply?.score ?? -played.score, in: after)
         if isFirst, let aim {
-            note = Note("Avoids", aim.san, isGood: true)
+            note = aim.grab.map { Note("Better than", $0.san, isGood: true) } ?? Note("Avoids", aim.san, isGood: true)
         } else {
             let own = try await wait { await self.model.threat(in: after) }
             note = Note(Comments.right(before.position, played, previous: before.last, threat: danger, reply: reply, own: own), isGood: true)
@@ -362,7 +369,7 @@ final class Round {
         if path.position.legalMoves().isEmpty { return }
         updateLines()
         try await rest(900)
-        if let aim, good > 0 {
+        if let aim, good > 0, aim.grab == nil {
             note = Note(aim.san, "no longer works", isGood: true)
             try await rest(1700)
         }

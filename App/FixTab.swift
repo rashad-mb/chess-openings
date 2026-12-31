@@ -86,13 +86,15 @@ struct FixTab: View {
         let round = model.round, theme = Palette.theme
         let hint = round.phase == .asking && !round.isBack ? round.hint : nil
         let warning = round.isBack || round.hintStep == 2 ? nil : round.warning
+        // Before the player takes something protected, there is no answer to it yet.
+        let isGrabNext = warning?.grab.map { $0.move != round.shown.last } ?? false
         let play: ((Move) -> Void)? = round.phase == .asking && !round.isBack ? { round.play($0) } : nil
         return BoardView(
             position: round.shown.position, side: round.side, lastMove: round.shown.last,
             // Only one kind of arrow at a time, and the hint comes first.
             arrows: round.hintStep == 2 ? hint.map { [Arrow(move: $0, color: theme.accent)] } ?? [] : [],
             hint: round.hintStep == 1 ? hint?.from : nil,
-            warning: warning.map { Warning(answer: $0.answer, guardian: $0.guardian) },
+            warning: warning.map { Warning(answer: isGrabNext ? $0.grab!.move : $0.answer, guardian: $0.guardian) },
             plan: round.phase == .ended && !round.isBack ? round.plan : [],
             hasNotation: true, good: round.good, bad: round.bad, onTouch: { round.touch() }, onMove: play)
     }

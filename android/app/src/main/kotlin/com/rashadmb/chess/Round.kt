@@ -46,7 +46,13 @@ class Round(private val model: AppModel, private val scope: CoroutineScope) {
     }
 
     /** What the player's mistake allows, and the piece that would have prevented it. */
-    class Aim(val answer: Move, val san: String, val guard: Move?, val isThreat: Boolean, val punishment: ScoredMove)
+    class Aim(
+        val answer: Move, val san: String, val guard: Move?, val isThreat: Boolean, val punishment: ScoredMove,
+        /** The mistake itself, where it takes something protected. Its answer isn't on the board before, so there is nothing to stop. */
+        val grab: NamedMove? = null)
+
+    /** A move with its name. */
+    class NamedMove(val move: Move, val san: String)
 
     /** The engine's best moves in the position after [path]. Old ones belong to the position before. */
     data class Lines(val path: List<Move>, val moves: List<ScoredMove>, val isOld: Boolean = false)
@@ -198,7 +204,9 @@ class Round(private val model: AppModel, private val scope: CoroutineScope) {
     }
 
     /** What the player has to do, always on the same line. */
-    private val task get() = aim?.let { Note(if (it.isThreat) "Stop" else "Don’t allow", it.san) } ?: Note("Your move")
+    private val task get() = aim?.let {
+        if (it.grab != null) Note("Better than", it.grab.san) else Note(if (it.isThreat) "Stop" else "Don’t allow", it.san)
+    } ?: Note("Your move")
 
     // The mistake
 
@@ -206,8 +214,9 @@ class Round(private val model: AppModel, private val scope: CoroutineScope) {
         val after = position.after(move)
         val replies = model.suggest(after)
         val hit = replies.firstOrNull { it.move == answer } ?: replies.firstOrNull() ?: return null
-        return Aim(
-            hit.move, after.san(hit.move), Comments.lostGuard(position, move, hit.move.to), model.isThreat(hit.move, position), hit)
+        val grab = if (position[move.to].kind != null && hit.move.to == move.to) NamedMove(move, position.san(move)) else null
+        val guard = if (grab == null) Comments.lostGuard(position, move, hit.move.to) else null
+        return Aim(hit.move, after.san(hit.move), guard, model.isThreat(hit.move, position), hit, grab)
     }
 
     /** What goes wrong, before the player moves: their usual move, what it allows, and what that costs. */
@@ -316,7 +325,7 @@ class Round(private val model: AppModel, private val scope: CoroutineScope) {
         good++
         show(reply?.score ?: -played.score, after)
         val aim = aim
-        note = if (isFirst && aim != null) Note("Avoids", aim.san, true)
+        note = if (isFirst && aim != null) (if (aim.grab != null) Note("Better than", aim.grab.san, true) else Note("Avoids", aim.san, true))
         else Note(Comments.right(before.position, played, before.lastOrNull(), danger, reply, model.threat(after)), true)
         if (reply == null || good == GOAL) return end()
         showing { delay(1300) }
@@ -366,7 +375,7 @@ class Round(private val model: AppModel, private val scope: CoroutineScope) {
         forgetHint()
         if (path.position.legalMoves().isEmpty()) return
         delay(900)
-        aim?.takeIf { good > 0 }?.let {
+        aim?.takeIf { good > 0 && it.grab == null }?.let {
             note = Note(it.san, "no longer works", true)
             delay(1700)
         }
