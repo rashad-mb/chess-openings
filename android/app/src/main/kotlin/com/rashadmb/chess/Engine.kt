@@ -2,8 +2,6 @@ package com.rashadmb.chess
 
 import android.os.Process
 import android.util.Log
-import com.rashadmb.chess.core.Continuation
-import com.rashadmb.chess.core.Mistake
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.Position
 import com.rashadmb.chess.core.ScoredMove
@@ -73,48 +71,18 @@ object Engine {
             }
         }
 
-    suspend fun best(position: Position, count: Int, carefully: Boolean = false): List<ScoredMove> =
-        Lichess.evaluate(position, count) ?: search(position.fen, depth = if (carefully) CAREFUL else QUICK, count = count)
-
-    /** The next few moves after [move], with best play from both sides. */
-    suspend fun follow(move: Move, position: Position): Continuation {
-        val reply = Lichess.evaluate(position.after(move), 1)?.first()
-        val moves = if (reply != null) listOf(move) + reply.line
-        else search(position.fen, only = move, depth = CAREFUL).firstOrNull()?.line ?: listOf(move)
-        var line = Continuation(position, moves)
-        // The engine sometimes cuts its line short, so ask again from where it stopped, until things have settled.
-        while (line.moves.size < 16 && line.settled(8).moves.size == line.moves.size) {
-            val more = best(line.position(line.moves.size), 1).firstOrNull() ?: break
-            line = Continuation(position, line.moves + more.line)
-        }
-        return line.settled(8)
-    }
-
-    /**
-     * The best moves in a position, and what follows a certain [move]. All of them are searched carefully and on the
-     * same scale, so their scores can be compared.
-     */
-    suspend fun lines(move: Move, position: Position, count: Int): Pair<List<ScoredMove>, ScoredMove>? {
-        val known = Lichess.evaluate(position, count)
-        if (known != null) {
-            known.firstOrNull { it.move == move }?.let { return known to it }
-            val reply = Lichess.evaluate(position.after(move), 1)?.firstOrNull()
-            if (reply != null) return known to ScoredMove(move, -reply.score, listOf(move) + reply.line)
-        }
-        val best = search(position.fen, depth = CAREFUL, count = count)
-        val played = best.firstOrNull { it.move == move }
-            ?: search(position.fen, only = move, depth = CAREFUL).firstOrNull() ?: return null
-        return best to played
-    }
+    /** The best [count] moves in a position. */
+    suspend fun best(position: Position, count: Int): List<ScoredMove> =
+        Lichess.evaluate(position, count) ?: search(position.fen, count = count)
 
     /**
      * Compares a move with the best one. A quick search overrates space and center control, so moves that
-     * look bad, giving away [doubt] or more, are searched again more carefully before they count as mistakes.
+     * look bad are searched again more carefully before they count as mistakes.
      */
-    suspend fun judge(move: Move, position: Position, doubt: Double = Mistake.THRESHOLD): Verdict? {
+    suspend fun judge(move: Move, position: Position): Verdict? {
         judgeInCloud(move, position)?.let { return it }
         val verdict = compare(move, position, QUICK) ?: return null
-        return if (verdict.cost < doubt) verdict else compare(move, position, CAREFUL)
+        return if (verdict.cost < Verdict.DOUBT) verdict else compare(move, position, CAREFUL)
     }
 
     /**
@@ -123,16 +91,15 @@ object Engine {
      */
     private suspend fun judgeInCloud(move: Move, position: Position): Verdict? {
         val best = Lichess.evaluate(position, 1)?.first() ?: return null
-        if (best.move == move) return Verdict(move, best.score, best.score, isCareful = true)
+        if (best.move == move) return Verdict(move, best.score, best.score)
         val reply = Lichess.evaluate(position.after(move), 1)?.first() ?: return null
-        return Verdict(best.move, best.score, -reply.score, isCareful = true)
+        return Verdict(best.move, best.score, -reply.score)
     }
 
     private suspend fun compare(move: Move, position: Position, depth: Int): Verdict? {
-        val isCareful = depth == CAREFUL
         val best = search(position.fen, depth = depth).firstOrNull() ?: return null
-        if (best.move == move) return Verdict(move, best.score, best.score, isCareful)
+        if (best.move == move) return Verdict(move, best.score, best.score)
         val played = search(position.fen, only = move, depth = depth).firstOrNull() ?: return null
-        return Verdict(best.move, best.score, played.score, isCareful)
+        return Verdict(best.move, best.score, played.score)
     }
 }

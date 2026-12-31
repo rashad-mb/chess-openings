@@ -5,85 +5,26 @@ import kotlin.math.abs
 /** One idea of a plan: a piece on its way, square by square. */
 data class Idea(val kind: Kind, val route: List<Square>) {
     val moves get() = route.zipWithNext { from, to -> Move(from, to) }
-    private val castles get() = kind == Kind.KING
-
-    /** "e5", "Nf1", "O-O" */
-    val name get() = if (castles) (if (route.last() > route.first()) "O-O" else "O-O-O") else kind.letter + squareName(route.last())
-
     /** "push e5", "bring your knight to g3 via f1" */
-    fun text(owner: String): String {
+    val text: String get() {
         val goal = squareName(route.last())
         return when {
-            castles -> if (route.last() > route.first()) "castle short" else "castle long"
+            kind == Kind.KING && abs((route.last() and 7) - (route.first() and 7)) > 1 -> if (route.last() > route.first()) "castle short" else "castle long"
             kind == Kind.PAWN -> if (route.size == 2) "push $goal" else "push the ${goal[0]}-pawn to $goal"
-            else -> "bring $owner ${kind.label} to $goal" +
+            else -> "bring your ${kind.label} to $goal" +
                 if (route.size == 2) "" else " via " + route.subList(1, route.size - 1).joinToString(" and ") { squareName(it) }
         }
     }
-
-    /** How far the piece has come after some moves, and what is left. */
-    fun after(moves: List<Move>): Progress {
-        var square = route.first()
-        var reached = 0
-        for (move in moves) {
-            if (move.from == square) {
-                square = move.to
-                if (reached + 1 < route.size && square == route[reached + 1]) reached++
-                else if (square == route.last()) reached = route.size - 1
-            } else if (move.to == square) {
-                return Progress(reached == route.size - 1, null) // taken
-            }
-        }
-        val isDone = reached == route.size - 1
-        return Progress(isDone, if (!isDone && square == route[reached]) Idea(kind, route.drop(reached)) else null)
-    }
-
-    data class Progress(val isDone: Boolean, val rest: Idea?)
 }
 
-/** What one side wants to do in the next moves. */
-data class Strategy(val side: Side, val ideas: List<Idea>) {
-    /** What the ideas have in common. [opponent] is the square of the other king. */
-    fun title(opponent: Square): String {
-        fun pushes(files: IntRange) = ideas.any { it.kind == Kind.PAWN && it.route.last() and 7 in files }
-        /** Moving a pawn by one square is usually not an attack. */
-        fun storms(files: IntRange) = ideas.any {
-            val rank = it.route.last() shr 3
-            it.kind == Kind.PAWN && it.route.last() and 7 in files && (if (side == Side.WHITE) rank else 7 - rank) >= 3
-        }
-        return when {
-            storms(6..7) && opponent and 7 >= 5 || storms(0..1) && opponent and 7 <= 2 -> "Attack the king"
-            storms(0..1) -> "Pawns on the queenside"
-            storms(6..7) -> "Space on the kingside"
-            pushes(2..5) -> "Pawns in the center"
-            ideas.any { it.kind == Kind.KING } -> "Get the king safe"
-            else -> "Better squares for the pieces"
-        }
+/** What to do next, in one sentence: "Push h3, bring your knight to g3 via f1 and castle short." */
+val List<Idea>.sentence: String
+    get() {
+        fun isPush(idea: Idea) = idea.kind == Kind.PAWN && idea.route.size == 2
+        val parts = mapIndexed { i, idea -> if (i > 0 && isPush(idea) && isPush(this[i - 1])) idea.text.removePrefix("push ") else idea.text }
+        val text = if (parts.size < 2) parts.joinToString() else parts.dropLast(1).joinToString(", ") + " and " + parts.last()
+        return text.replaceFirstChar(Char::uppercase) + "."
     }
-
-    /** The ideas in a sentence, for the player [reader]. [position] is where they start. */
-    fun text(position: Position, reader: Side): String {
-        val isOwn = side == reader
-        val own = position.withTurn(side)
-        val parts = ideas.mapIndexed { i, idea ->
-            // The first move is on the board, so what it attacks can be said.
-            val attack = idea.moves.first().takeIf { i == 0 && idea.route.size == 2 && own.isLegal(it) }
-                ?.let { own.ideas(it, reader).firstOrNull { text -> text.startsWith("attacks") } }
-            idea.text(if (isOwn) "your" else "their") + (attack?.let { ", which $it" } ?: "")
-        }
-        // A list with a clause in it reads better as two sentences.
-        val first = parts.first()
-        val rest = parts.drop(1)
-        val then = if (rest.isEmpty()) "" else listOf(rest.dropLast(1).joinToString(", "), rest.last()).filter { it.isNotEmpty() }.joinToString(" and ")
-        val sentence = when {
-            rest.isEmpty() -> first
-            first.contains(", which") -> "$first. Then $then"
-            rest.size == 1 -> "$first and $then"
-            else -> "$first, ${rest.dropLast(1).joinToString(", ")} and ${rest.last()}"
-        }
-        return if (isOwn) sentence.replaceFirstChar(Char::uppercase) + "." else "They want to $sentence."
-    }
-}
 
 /**
  * What strong players do next, by pawn structure. tools/make_plans.py makes the table and explains it; its function

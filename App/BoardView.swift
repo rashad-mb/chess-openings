@@ -5,11 +5,45 @@ struct Arrow: Hashable {
     let color: Color
 }
 
-/// A piece's way over several squares, with a number at its start.
-struct RouteArrow: Hashable {
-    let route: [Square]
-    let number: Int
-    let color: Color
+/// The pieces in the colors of a theme, each drawn once.
+@MainActor
+private enum Pieces {
+    private static let shapes: [Substring: [Path]] = {
+        let url = Bundle.main.url(forResource: "pieces", withExtension: "txt")
+        let text = url.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+        let lines = text.split(separator: "\n").map { $0.split(separator: "\t") }
+        return Dictionary(uniqueKeysWithValues: lines.map { ($0[0], $0.dropFirst().map { Path(drawing: $0) }) })
+    }()
+    private static var images: [String: UIImage] = [:]
+
+    static func image(_ piece: Piece) -> UIImage {
+        let theme = Palette.theme, key = "\(theme.name) \(piece.raw)"
+        if let known = images[key] { return known }
+        let letter = ["P", "N", "B", "R", "Q", "K"][Int(piece.kind!.rawValue) - 1]
+        let outline = (shapes[Substring(letter)] ?? []).map(\.cgPath), isWhite = piece.side == .white
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 90, height: 90)).image { renderer in
+            let context = renderer.cgContext
+            context.scaleBy(x: 2, y: 2)
+            context.setLineJoin(.round)
+            context.setLineWidth(1.2)
+            for shape in outline {
+                context.setFillColor(UIColor(isWhite ? theme.whitePiece : theme.blackPiece).cgColor)
+                context.addPath(shape)
+                context.fillPath()
+                context.setStrokeColor(UIColor(isWhite ? theme.whiteLine : theme.blackLine).withAlphaComponent(isWhite ? 0.6 : 0.5).cgColor)
+                context.addPath(shape)
+                context.strokePath()
+            }
+            guard let shade = shapes["shade"]?.first, let first = outline.first else { return }
+            context.addPath(outline.dropFirst().reduce(first) { $0.union($1) })
+            context.clip()
+            context.setFillColor(UIColor(isWhite ? theme.whiteShade : theme.blackShade).withAlphaComponent(0.75).cgColor)
+            context.addPath(shade.cgPath)
+            context.fillPath()
+        }
+        images[key] = image
+        return image
+    }
 }
 
 struct BoardView: View {
@@ -17,11 +51,14 @@ struct BoardView: View {
     let side: Side
     var lastMove: Move?
     var arrows: [Arrow] = []
-    var routes: [RouteArrow] = []
+    /// A square to mark.
     var hint: Square?
+    var corners: CGFloat = 6
     /// How many good and bad moves there were. One more of them gets a soft ring or a shake.
     var good = 0
     var bad = 0
+    /// Tells of touches while the board is read-only.
+    var onTouch: (() -> Void)?
     /// Nil makes the board read-only.
     var onMove: ((Move) -> Void)?
 
@@ -48,7 +85,7 @@ struct BoardView: View {
             ZStack(alignment: .topLeading) {
                 squares(size)
                 ForEach(pieces) { item in
-                    Image(item.piece.imageName)
+                    Image(uiImage: Pieces.image(item.piece))
                         .resizable()
                         .frame(width: size, height: size)
                         .scaleEffect(dragged?.square == item.square ? 1.5 : 1)
@@ -58,29 +95,17 @@ struct BoardView: View {
                 }
                 ForEach(arrows, id: \.self) { arrow in
                     ArrowShape(from: center(arrow.move.from, size), to: center(arrow.move.to, size), width: size * 0.2)
-                        .fill(arrow.color.opacity(0.8))
+                        .fill(arrow.color.opacity(0.9))
                         .zIndex(2)
-                }
-                ForEach(routes, id: \.self) { arrow in
-                    let stops = arrow.route.map { center($0, size) }
-                    RouteShape(stops: stops, square: size).fill(arrow.color.opacity(0.9)).zIndex(2)
-                    Text("\(arrow.number)")
-                        .font(.system(size: size * 0.26, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: size * 0.37, height: size * 0.37)
-                        .background(arrow.color, in: .circle)
-                        .padding(size * 0.035)
-                        .background(.white, in: .circle)
-                        .position(x: stops[0].x - size * 0.29, y: stops[0].y + size * 0.28)
-                        .zIndex(3)
                 }
                 Burst(trigger: burst.count, size: size).position(center(burst.square, size)).zIndex(4)
             }
             .contentShape(.rect)
             .gesture(touch(size), isEnabled: onMove != nil)
+            .simultaneousGesture(TapGesture().onEnded { onTouch?() }, isEnabled: onMove == nil && onTouch != nil)
         }
         .aspectRatio(1, contentMode: .fit)
-        .clipShape(.rect(cornerRadius: 6))
+        .clipShape(.rect(cornerRadius: corners))
         .onChange(of: position, initial: true) { old, _ in
             selected = nil
             dragged = nil
@@ -101,11 +126,14 @@ struct BoardView: View {
 
     private func squares(_ size: CGFloat) -> some View {
         let targets = selected.map(position.legalTargets) ?? []
+        let theme = Palette.theme
         return ForEach(0..<64, id: \.self) { s in
+            let isDark = (s & 7 + s >> 3).isMultiple(of: 2), isMarked = s == lastMove?.from || s == lastMove?.to || s == selected
             ZStack {
-                (s & 7 + s >> 3).isMultiple(of: 2) ? Color.darkSquare : Color.lightSquare
-                if s == lastMove?.from || s == lastMove?.to || s == selected { Color(rgba: 0xFFC9_4AFF).opacity(0.45) }
-                if s == hint { Color.hint.opacity(0.75) }
+                isDark ? (isMarked ? theme.darkMark : theme.darkSquare) : isMarked ? theme.lightMark : theme.lightSquare
+                if s == hint {
+                    RoundedRectangle(cornerRadius: size * 0.14).stroke(theme.accent, lineWidth: size * 0.1).padding(size * 0.05)
+                }
                 if targets.contains(s) {
                     if position.board[s].isEmpty {
                         Circle().fill(.black.opacity(0.2)).padding(size * 0.34)
@@ -186,32 +214,6 @@ struct BoardView: View {
             }
         }
         pieces = kept.sorted { $0.id < $1.id }
-    }
-}
-
-/// Starts beside the piece, bends on the squares in between and ends with a head on the last one.
-private struct RouteShape: Shape {
-    let stops: [CGPoint]
-    let square: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        func direction(_ a: CGPoint, _ b: CGPoint) -> CGVector {
-            let length = max(hypot(b.x - a.x, b.y - a.y), 1)
-            return CGVector(dx: (b.x - a.x) / length, dy: (b.y - a.y) / length)
-        }
-        func shift(_ p: CGPoint, _ d: CGVector, _ by: CGFloat) -> CGPoint { CGPoint(x: p.x + d.dx * by * square, y: p.y + d.dy * by * square) }
-        let end = stops[stops.count - 1]
-        let start = shift(stops[0], direction(stops[0], stops[1]), 0.36)
-        let way = direction(stops[stops.count - 2], end), across = CGVector(dx: -way.dy, dy: way.dx)
-        let neck = shift(end, way, -0.26)
-        var line = Path()
-        line.addLines([start] + stops.dropFirst().dropLast() + [neck])
-        var path = line.strokedPath(StrokeStyle(lineWidth: square * 0.17, lineCap: .round, lineJoin: .round))
-        var head = Path()
-        head.addLines([shift(end, way, 0.14), shift(neck, across, 0.27), shift(neck, across, -0.27)])
-        head.closeSubpath()
-        path = path.union(head)
-        return path
     }
 }
 

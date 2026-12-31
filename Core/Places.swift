@@ -4,7 +4,7 @@ import Foundation
 final class PlaceDrawing {
     indirect enum Item {
         case shape(Shape)
-        /// Windows light up in the order of their numbers.
+        /// Every fourth window is dark.
         case window(number: Int, path: String)
         /// What a lit window throws on the water.
         case shine(number: Int, opacity: Double, path: String)
@@ -63,13 +63,11 @@ final class PlaceDrawing {
     /// The part that shows the place best: x, y, width and height.
     let crop: [Double]
     let items: [Item]
-    let windows: Int
 
     fileprivate init(crop: [Double], lines: ArraySlice<Substring>) {
         self.crop = crop
         var rest = lines
         items = PlaceDrawing.items(&rest)
-        windows = items.reduce(0) { if case .window = $1 { $0 + 1 } else { $0 } }
     }
 
     fileprivate static func numbers(_ text: Substring) -> [Double] { text.split(separator: " ").map { Double($0) ?? 0 } }
@@ -143,12 +141,17 @@ final class Places {
         }
     }
 
-    func of(_ opening: String) -> PlaceDrawing? {
+    /// The place for a way into an opening. `names` are the names on it, the last one first: the latest with a drawing counts.
+    func of(_ names: [String]) -> PlaceDrawing? {
         let id: String, entry: Entry
-        if let i = drawn.firstIndex(where: { $0.openings.contains { opening.hasPrefix($0) } }) {
-            (id, entry) = ("\(i)", drawn[i])
+        func drawing(of name: String) -> Int? { drawn.firstIndex { place in place.openings.contains { name.hasPrefix($0) } } }
+        let own = names.lazy.compactMap(drawing).first
+        if let own {
+            (id, entry) = ("\(own)", drawn[own])
         } else if !villages.isEmpty {
-            let i = opening.utf8.reduce(7) { ($0 * 31 + Int($1)) % 99_991 } % villages.count
+            var sum = 7
+            for byte in (names.first ?? "").prefix(while: { $0 != ":" }).utf8 { sum = (sum * 31 + Int(byte)) % 99_991 }
+            let i = sum % villages.count
             (id, entry) = ("village \(i)", villages[i])
         } else {
             return nil
@@ -158,54 +161,4 @@ final class Places {
         read[id] = drawing
         return drawing
     }
-}
-
-/// The openings screen: the places the player is at most often.
-struct OpeningMap: Hashable {
-    /// One opening, with either color.
-    struct Stop: Hashable {
-        let name: String
-        /// The color it is played with more often.
-        let side: Side
-        let games: Int
-        /// Points per game, from 0 to 1.
-        let score: Double
-        /// How much of its lines the player knows, from 0 to 1.
-        let known: Double
-
-        /// A place needs some games before its lights go on.
-        var isLit: Bool { games >= OpeningMap.lit }
-    }
-
-    static let stops = 5
-    static let lit = 10
-
-    let stops: [Stop]
-    let others: Int
-
-    init(plans: [Side: [OpeningPlan]], lines: (Side, String) -> [OpeningLine]) {
-        let all = Dictionary(grouping: Side.allCases.flatMap { plans[$0] ?? [] }, by: \.name).compactMap { name, both -> (stop: Stop, recent: Int)? in
-            let games = both.reduce(0) { $0 + $1.tally.total }, own = both.flatMap { lines($0.side, name) }
-            if games == 0 && own.isEmpty { return nil }
-            let points = both.reduce(0) { $0 + $1.tally.score * Double($1.tally.total) }
-            let side = both.max { $0.tally.total < $1.tally.total }!.side
-            let stop = Stop(
-                name: name, side: side, games: games, score: games == 0 ? 0 : points / Double(games),
-                known: own.isEmpty ? 0 : Double(own.filter { $0.status == .known }.count) / Double(own.count))
-            return (stop, both.reduce(0) { $0 + $1.recent })
-        }
-        .sorted { ($0.recent, $0.stop.games, $1.stop.name) > ($1.recent, $1.stop.games, $0.stop.name) }
-        // What was only played years ago, or once in a while, isn't one of the player's openings. With few games, it is all there is.
-        let often = [OpeningMap.lit, 2].map { least in all.filter { $0.recent >= least } }.first { !$0.isEmpty }
-        stops = (often ?? all).prefix(OpeningMap.stops).map(\.stop)
-        others = all.count - stops.count
-    }
-}
-
-/// The name on a sign: "Sicilian" for "Sicilian Defense".
-func signName(_ opening: String) -> String {
-    guard let ending = [" Defense", " Opening", " Game", " System"].first(where: opening.hasSuffix) else { return opening }
-    let short = String(opening.dropLast(ending.count))
-    if short == "Petrov's" { return "Petrov" }
-    return short.hasSuffix("'s") || ["Center", "Indian", "Modern", "Old Indian"].contains(short) ? opening : short
 }

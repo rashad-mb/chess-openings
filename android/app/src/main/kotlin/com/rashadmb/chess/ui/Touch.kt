@@ -1,7 +1,6 @@
 package com.rashadmb.chess.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -70,30 +69,19 @@ fun KeyButton(text: String, face: Color, edge: Color, ink: Color, modifier: Modi
     val touch = remember { MutableInteractionSource() }
     val depth = pressed(touch)
     Box(
-        modifier.heightIn(min = 52.dp).drawBehind {
+        modifier.heightIn(min = 50.dp).drawBehind {
             val height = EDGE.toPx()
             val corner = CornerRadius(16.dp.toPx())
             val area = Size(size.width, size.height - height)
             val down = if (enabled) height * depth.value else height
             if (enabled) drawRoundRect(edge, Offset(0f, height), area, corner)
-            drawRoundRect(if (enabled) face else Palette.card, Offset(0f, down), area, corner)
-        }.clickable(touch, null, enabled, role = Role.Button, onClick = onClick).padding(20.dp, 10.dp, 20.dp, 10.dp + EDGE)
+            drawRoundRect(if (enabled) face else Palette.theme.panel, Offset(0f, down), area, corner)
+        }.clickable(touch, null, enabled, role = Role.Button, onClick = onClick).padding(18.dp, 8.dp, 18.dp, 8.dp + EDGE)
             .offset { IntOffset(0, (EDGE.toPx() * if (enabled) depth.value else 1f).toInt()) },
         Alignment.Center,
     ) {
-        Text(text, style = MaterialTheme.typography.titleMedium, color = if (enabled) ink else Palette.faint, maxLines = 1)
+        Text(text, style = MaterialTheme.typography.titleMedium, color = if (enabled) ink else Palette.theme.faint, maxLines = 1)
     }
 }
 
-private val EDGE = 5.dp
-
-/** What a new screen does when it opens: it comes up a little and settles. */
-@Composable
-fun Modifier.settling(key: Any?): Modifier {
-    val shown = remember(key) { Animatable(if (key == null) 1f else 0f) }
-    LaunchedEffect(key) { shown.animateTo(1f, tween(280, easing = FastOutSlowInEasing)) }
-    return graphicsLayer {
-        alpha = shown.value
-        translationY = (1 - shown.value) * 28.dp.toPx()
-    }
-}
+private val EDGE = 3.dp

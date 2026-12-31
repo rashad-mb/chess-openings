@@ -33,9 +33,6 @@ value class Piece(val raw: Int) {
 
     fun belongsTo(side: Side) = raw != 0 && this.side == side
 
-    /** Such as "wN". */
-    val imageName get() = (if (side == Side.WHITE) "w" else "b") + " PNBRQK"[raw and 7]
-
     companion object {
         val NONE = Piece(0)
     }

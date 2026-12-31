@@ -6,6 +6,8 @@ struct Tally: Hashable, Sendable {
     var total: Int { win + draw + loss }
     /// Points per game, from 0 to 1.
     var score: Double { total == 0 ? 0 : (Double(win) + Double(draw) / 2) / Double(total) }
+    /// Share of games won, from 0 to 1.
+    var won: Double { total == 0 ? 0 : Double(win) / Double(total) }
 
     mutating func add(_ outcome: Outcome) {
         switch outcome {

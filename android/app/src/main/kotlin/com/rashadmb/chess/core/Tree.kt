@@ -6,6 +6,9 @@ data class Tally(val win: Int = 0, val draw: Int = 0, val loss: Int = 0) {
     /** Points per game, from 0 to 1. */
     val score get() = if (total == 0) 0.0 else (win + draw / 2.0) / total
 
+    /** Share of games won, from 0 to 1. */
+    val won get() = if (total == 0) 0.0 else win.toDouble() / total
+
     operator fun plus(outcome: Outcome) = when (outcome) {
         Outcome.WIN -> copy(win = win + 1)
         Outcome.DRAW -> copy(draw = draw + 1)

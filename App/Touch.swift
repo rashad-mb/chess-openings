@@ -24,25 +24,23 @@ private struct Pressed<Content: View>: View {
     }
 }
 
-/// A button like a key: it stands on a darker edge, and goes down onto it.
+/// A button like a key: it stands on a darker edge, and goes down onto it. Quiet until there is a reason to press it.
 struct KeyStyle: ButtonStyle {
-    var face = Color.brand
-    var edge = Color(rgba: 0xC484_2BFF)
-    var ink = Color.ink
+    var isQuiet = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let height: CGFloat = 5, shape = RoundedRectangle(cornerRadius: 16)
+        let height: CGFloat = 4, shape = RoundedRectangle(cornerRadius: 14), theme = Palette.theme
         return Pressed(isPressed: configuration.isPressed) { isDown in
             configuration.label
-                .fontWeight(.semibold)
-                .foregroundStyle(isEnabled ? ink : Color.secondary)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 8)
-                .frame(minHeight: 42)
-                .background(isEnabled ? face : Color.card, in: shape)
+                .font(.system(size: 16, weight: .semibold))
+                .lineLimit(1)
+                .foregroundStyle(!isEnabled ? theme.faint : isQuiet ? theme.text : theme.ink)
+                .padding(.horizontal, 16)
+                .frame(height: 42)
+                .background(!isEnabled ? theme.panel : isQuiet ? theme.raised : theme.accent, in: shape)
                 .offset(y: isDown || !isEnabled ? height : 0)
-                .background { if isEnabled { shape.fill(edge).offset(y: height) } }
+                .background { if isEnabled { shape.fill(isQuiet ? theme.shadow : theme.accentEdge).offset(y: height) } }
                 .padding(.bottom, height)
                 .contentShape(.rect)
         }
@@ -53,34 +51,6 @@ struct KeyStyle: ButtonStyle {
 struct PressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         Pressed(isPressed: configuration.isPressed) { isDown in configuration.label.scaleEffect(isDown ? 0.95 : 1) }
-    }
-}
-
-extension View {
-    /// The main action of a screen.
-    func prominent() -> some View { buttonStyle(KeyStyle()) }
-
-    /// Any other button beside it.
-    func quiet() -> some View { buttonStyle(KeyStyle(face: .raised, edge: Color(rgba: 0x2438_66FF), ink: .white)) }
-}
-
-/// How much of something is done. It fills up with a little swing.
-struct ProgressTrack: View {
-    let done: Int
-    let total: Int
-
-    var body: some View {
-        GeometryReader { space in
-            let width = space.size.width * CGFloat(done) / CGFloat(max(1, total))
-            Capsule().fill(Color.raised)
-            Capsule().fill(Color.brand)
-                .overlay(alignment: .top) { Capsule().fill(.white.opacity(0.35)).frame(height: 3).padding(.horizontal, 7).padding(.top, 2.5) }
-                .frame(width: max(width, done == 0 ? 0 : space.size.height))
-                .animation(.spring(response: 0.45, dampingFraction: 0.65), value: done)
-        }
-        .frame(height: 12)
-        .accessibilityElement()
-        .accessibilityLabel("\(done) of \(total)")
     }
 }
 
@@ -96,7 +66,7 @@ struct Burst: View {
             .keyframeAnimator(initialValue: 1.0, trigger: trigger) { view, t in
                 view.overlay {
                     if t < 1, !reducesMotion {
-                        Circle().stroke(Color.brand.opacity(0.6 * (1 - t)), lineWidth: size * 0.05).padding(size * (0.04 - 0.14 * t))
+                        Circle().stroke(Palette.theme.good.opacity(0.6 * (1 - t)), lineWidth: size * 0.05).padding(size * (0.04 - 0.14 * t))
                     }
                 }
             } keyframes: { _ in
