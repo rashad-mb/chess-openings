@@ -62,22 +62,25 @@ adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
 adb("install", "-r", apk)
 adb("logcat", "-c")
 adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
-wait("What's your chess.com username")
-snap("1-sign-in")
-tap("^Username$")
+wait("^You fix it on the board$")
+snap("1-start")
+tap("^Your chess.com name$")
 adb("shell", "input", "text", username)
 adb("shell", "input", "keyevent", "KEYCODE_ENTER")
+started = time.time()
 
 # The connection of an emulator that has just started isn't always there yet.
-HOME = "^Next game$"
+HOME = "^Next$"
 for _ in range(5):
-    wait(f"{HOME}|^Try again$", 600)
-    if not any(text == "Try again" for text, _ in nodes()):
+    wait(f"{HOME}|^Playing since$|^chess.com (?:has|is)|^Couldn.t reach", 120)
+    if any(re.search(f"{HOME}|^Playing since$", text) for text, _ in nodes()):
         break
     print(adb("logcat", "-d", "-s", "ChessCom").decode())
     time.sleep(15)
-    tap("^Try again$")
-wait(HOME, 600)
+    tap("^Find my mistakes$")
+snap("2-searching")
+wait(HOME, 900)
+print(f"The first position came after {time.time() - started:.0f} seconds.")
 # Checking the games must run at low priority, or it heats up the phone.
 for _ in range(30):
     threads = adb("shell", f"ps -T -p $(pidof {APP}) -o TID,NI,CMD").decode()
@@ -87,40 +90,48 @@ for _ in range(30):
 else:
     sys.exit(f"The engine doesn't run at low priority:\n{threads}")
 
-# The game runs to the position, and then it is the player's turn.
-wait("^You played .* What.s better|^You.ve had this|^(White|Black) plays ", 120)
-time.sleep(3)
-snap("2-board")
+# The mistake plays itself, and then it is the player's turn.
+time.sleep(6)
+snap("3-mistake")
+TASK = "^Stop |^Don.t allow |^Your move$"
+wait(TASK, 120)
+time.sleep(2)
+snap("4-task")
 tap("^Hint$", 60)
 time.sleep(2)
 tap("^Hint$", 60)
 time.sleep(2)
-snap("3-hint")
-tap("^Plan$")
-time.sleep(3)
-snap("4-plan")
+snap("5-hint")
+tap("^Engine$")
+time.sleep(4)
+snap("6-engine")
+tap("^Engine$")
+
+tap("^Holes$")
+time.sleep(1)
+snap("7-holes")
 
 tap("^My games$")
 tap("^Mistakes$")
 time.sleep(1)
-snap("5-games")
+snap("8-games")
 
 tap("^Lines$")
 wait("^All openings$")
-snap("6-lines")
+snap("9-lines")
 tap("^Black$")
 time.sleep(1)
-snap("7-lines-black")
+snap("10-lines-black")
 tap("^Train$")
 wait(HOME, 60)
 time.sleep(5)
-snap("8-branch")
+snap("11-branch")
 
 # Lichess has to know some of the positions, or its evaluations don't arrive.
 tap("^Profile$")
 wait("^Positions from Lichess$")
 found = next(text for text, _ in nodes() if re.search(r"^[\d,.]+ of [\d,.]+$", text))
-snap("9-profile")
+snap("12-profile")
 if found.startswith("0 "):
     sys.exit(f"Nothing came from Lichess: {found}")
 print(f"Positions from Lichess: {found}")
@@ -128,11 +139,11 @@ print(adb("logcat", "-d", "-v", "time", "-s", "Lichess").decode())
 tap("^Walnut$")
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
 time.sleep(1)
-snap("10-walnut")
+snap("13-walnut")
 
 # Saved games and the theme survive a restart.
 adb("shell", "am", "force-stop", APP)
 adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
 wait(HOME, 60)
-snap("11-restarted")
+snap("14-restarted")
 print("The walkthrough went well.")
