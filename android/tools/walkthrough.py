@@ -53,23 +53,6 @@ def tap(pattern, seconds=30):
     time.sleep(1)
 
 
-def tap_square(name):
-    """On a board with White at the bottom."""
-    a, b, c, d = wait("^Board, ")
-    size = (c - a) / 8
-    x, y = a + (ord(name[0]) - 96.5) * size, b + (8.5 - int(name[1])) * size
-    adb("shell", "input", "tap", str(int(x)), str(int(y)))
-    time.sleep(1)
-
-
-def scroll_to(pattern):
-    for _ in range(20):
-        if any(re.search(pattern, text) for text, _ in nodes()):
-            break
-        adb("shell", "input", "swipe", "500", "1500", "500", "700", "300")
-    wait(pattern, 5)
-
-
 def snap(name):
     (folder / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
 
@@ -86,8 +69,7 @@ adb("shell", "input", "text", username)
 adb("shell", "input", "keyevent", "KEYCODE_ENTER")
 
 # The connection of an emulator that has just started isn't always there yet.
-# A place on the map.
-HOME = "^[A-Z].*, [0-9]+ games$"
+HOME = "^Next game$"
 for _ in range(5):
     wait(f"{HOME}|^Try again$", 600)
     if not any(text == "Try again" for text, _ in nodes()):
@@ -96,9 +78,7 @@ for _ in range(5):
     time.sleep(15)
     tap("^Try again$")
 wait(HOME, 600)
-tap("^Filter$")
-tap("^All games$")
-# Checking the other moves must run at low priority, or it heats up the phone.
+# Checking the games must run at low priority, or it heats up the phone.
 for _ in range(30):
     threads = adb("shell", f"ps -T -p $(pidof {APP}) -o TID,NI,CMD").decode()
     if len(re.findall(r"\s10 engine", threads)) > 1:
@@ -106,91 +86,53 @@ for _ in range(30):
     time.sleep(1)
 else:
     sys.exit(f"The engine doesn't run at low priority:\n{threads}")
-snap("2-openings")
 
-# The latest games.
-tap("^Games$")
-tap("^(Won|Lost|Drew) against ", 600)
-wait("^chess.com$")
-time.sleep(5)
-snap("3-game")
-tap("^Back$")
-snap("3a-games")
-tap("^Clean$")
-time.sleep(1)
-snap("3b-clean")
-
-# Lines need every move to be checked.
-tap("^Openings$")
-for _ in range(180):
-    if not any("Checking" in text for text, _ in nodes()):
-        break
-    time.sleep(10)
-tap(HOME)
-snap("3c-no-lines")
-tap("^Build my lines$")
-for _ in range(120):
-    if not any("Extending" in text for text, _ in nodes()):
-        break
-    time.sleep(5)
-tap("^Back$")
-snap("4-openings")
-tap(HOME)
-wait("^[0-9]+ of [0-9]+ lines? known$")
-snap("5-opening")
-tap("^Practice")
+# The game runs to the position, and then it is the player's turn.
+wait("^You played .* What.s better|^You.ve had this|^(White|Black) plays ", 120)
+time.sleep(3)
+snap("2-board")
 tap("^Hint$", 60)
-snap("6-line")
-tap("^Close$")
+time.sleep(2)
+tap("^Hint$", 60)
+time.sleep(2)
+snap("3-hint")
+tap("^Plan$")
+time.sleep(3)
+snap("4-plan")
 
-# Building the lines carries them on to move 12, so nothing is left to extend.
-tap("^More$")
-tap("^Edit .*lines$")
-wait("^Your lines$")
-for _ in range(60):
-    if not any("Extending" in text for text, _ in nodes()):
-        break
-    time.sleep(5)
-if any(re.search("^Extend .* to move 12", text) for text, _ in nodes()):
-    snap("failed")
-    sys.exit("Some lines still stop early.")
-snap("7-lines")
-tap("^Back$")
-tap("^Back$")
+tap("^My games$")
+tap("^Mistakes$")
+time.sleep(1)
+snap("5-games")
 
-tap("^Puzzles$")
-wait("^Answer the move$")
-snap("9-puzzles")
-tap("^Start$")
-wait("^(White|Black) played |^Your first move$")
-snap("9a-answer")
-tap("^Close$")
+tap("^Lines$")
+wait("^All openings$")
+snap("6-lines")
+tap("^Black$")
+time.sleep(1)
+snap("7-lines-black")
+tap("^Train$")
+wait(HOME, 60)
+time.sleep(5)
+snap("8-branch")
 
 # Lichess has to know some of the positions, or its evaluations don't arrive.
-tap("^Openings$")
-tap("^Account$")
-wait("^Found on Lichess$")
-found = next(text for text, _ in nodes() if re.search(r"^\d+ of [\d,.]+ positions?$", text))
-snap("9b-account")
+tap("^Profile$")
+wait("^Positions from Lichess$")
+found = next(text for text, _ in nodes() if re.search(r"^[\d,.]+ of [\d,.]+$", text))
+snap("9-profile")
 if found.startswith("0 "):
     sys.exit(f"Nothing came from Lichess: {found}")
-print(f"Found on Lichess: {found}")
+print(f"Positions from Lichess: {found}")
 print(adb("logcat", "-d", "-v", "time", "-s", "Lichess").decode())
+tap("^Walnut$")
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
+time.sleep(1)
+snap("10-walnut")
 
-tap("^Tree$")
-tap_square("e2")
-tap_square("e4")
-wait("^1. e4$")
-time.sleep(5)
-snap("10-tree")
-
-# Saved games and lines survive a restart.
+# Saved games and the theme survive a restart.
 adb("shell", "am", "force-stop", APP)
 adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
 wait(HOME, 60)
-tap(HOME)
-tap("^More$")
-tap("^Edit .*lines$")
-wait("^Your lines$")
+snap("11-restarted")
 print("The walkthrough went well.")

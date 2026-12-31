@@ -133,7 +133,7 @@ fun BoardView(
         pieces = next
         for (item in next) {
             val target = corner(item.square, side)
-            if (item.place.targetValue != target) launch { item.place.animateTo(target, spring(0.7f, 500f)) }
+            if (item.place.value != target) launch { item.place.animateTo(target, spring(0.7f, 500f)) }
         }
     }
 

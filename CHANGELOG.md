@@ -4,20 +4,28 @@ The section of a version becomes the notes of its release on GitHub.
 
 ## 1.3.0
 
-**Openings: a map instead of a list**
-- The openings you play most are places along a path. The Sicilian has its volcano and the Dutch its windmill. Openings that aren't named after a place live in an old story or in a village.
-- The gold ring shows how much of your lines you know. The lit windows show how well your games go. A place stays dark until you have played it 10 times.
-- Only openings you still play are on the map. What you last played years ago is under "Others".
-- "Others" leads to all the rest.
-- Tap a place for its lines, with White and Black on one page. Lines have the names of their variations.
-- Practice and the plans work as before, and what you have learned stays as it is.
+The app is rebuilt around one kind of training, made from your own games.
+
+**Board**
+- The app opens on a position where your opening went wrong. The game runs up to it, and you find a better move.
+- A good move gets its reason and the opponent's reply. A move that costs you gets punished on the board and is then taken back.
+- After eight good moves you see how you came out. Then comes the next game: the mistake that costs you most, counting how often you make it. What you miss comes back two games later.
+- Plan shows where your pieces belong, Engine compares the move you just played, and Hint shows first the piece, then the move.
+
+**My games**
+- Your latest games with the move where the opening went wrong. Tap one to play that position again.
+
+**Lines**
+- Everything you play and meet, as one tree of moves with the names of the variations. Thicker branches come up more often, and a red dot means you go wrong in there.
+- Every position shows its opening, your games and how many of them you won, next to a picture of the place.
+- Train stays in the branch you are looking at.
 
 **A new look**
-- The app has a new icon, a tower with one lit window. You also see it while the app starts.
-- Games, Puzzles and Tree have the colors of the map, and so do the boards.
-- Games and Puzzles fit on one screen. Games has buttons for newer and older ones, and no page scrolls unless it has to.
-- Buttons go down like keys when you press them, and places and cards give way under your finger.
-- A good move gets a soft ring on its square, and a wrong one shakes the board. Pieces settle softly and the progress bar fills with a swing.
+- The standard theme is Graphite. Five more are in your profile: Walnut, Night, Forest, Lagoon and Plum.
+- New pieces, buttons that go down like keys, and a new icon: a tower with one lit window.
+
+**Gone**
+- The old Openings, Puzzles and Tree tabs, and with them the repertoire and its export and import. Your games stay.
 
 ## 1.2.2
 
