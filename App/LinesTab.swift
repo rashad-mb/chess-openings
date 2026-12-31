@@ -218,6 +218,7 @@ private struct Branches: View {
                             Text(name.variation)
                                 .font(.system(size: 11.5))
                                 .lineLimit(1)
+                                .background(theme.background)
                                 .frame(width: item.node.depth == 1 ? space.width * 0.32 : space.width * 0.34 + 12, alignment: .leading)
                                 .offset(x: item.x, y: item.y + 14)
                         }

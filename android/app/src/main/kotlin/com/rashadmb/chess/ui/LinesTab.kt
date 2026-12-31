@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -300,7 +301,8 @@ private fun Branches(model: AppModel, state: LinesState, modifier: Modifier) = B
             val fading = Modifier.graphicsLayer { alpha = if (isNew) 0f else shown.value }
             Text(label.count, Modifier.offset(x + label.width + 7.dp, y - 9.dp).then(fading), style = COUNT, color = theme.dim, maxLines = 1, softWrap = false)
             if (node.name != null) Text(
-                node.name.variation, Modifier.offset(x, y + 15.dp).width(if (node.depth == 1) maxWidth * 0.32f else maxWidth * 0.34f + 12.dp).then(fading),
+                node.name.variation, Modifier.offset(x, y + 15.dp).widthIn(max = if (node.depth == 1) maxWidth * 0.32f else maxWidth * 0.34f + 12.dp).then(fading)
+                    .background(theme.background),
                 fontSize = 11.5.sp, lineHeight = 13.sp, color = theme.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
