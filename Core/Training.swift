@@ -83,6 +83,8 @@ struct Moment: Codable, Hashable, Identifiable, Sendable {
     static let cost = 15.0
     /// Without this many moves on the board, there is nothing to find out yet.
     static let firstPly = 3
+    /// Whoever gets a position often knows the moves before this one, so earlier positions come last.
+    private static let familiarPly = 8
     /// Where a position was lost before the move, or is still won after it, there is little to learn.
     private static let decided = 350
 
@@ -103,7 +105,7 @@ struct Moment: Codable, Hashable, Identifiable, Sendable {
     static func frequent(in tree: GameTree, after branch: [Move] = [], limit: Int = 30) -> [Moment] {
         let nodes = tree.nodes.values
             .filter { $0.ply % 2 == tree.side.rawValue && $0.ply >= firstPly && $0.ply < openingPlies && $0.tally.total >= 3 }
-            .map { ($0, Double($0.tally.total) * (1.05 - $0.tally.score)) }
+            .map { ($0, Double($0.tally.total) * (1.05 - $0.tally.score) * ($0.ply < familiarPly ? 0.001 : 1)) }
             .sorted { ($0.1, $1.0.game, $1.0.ply) > ($1.1, $0.0.game, $0.0.ply) }
         var found: [Moment] = []
         for (node, weight) in nodes where found.count < limit {

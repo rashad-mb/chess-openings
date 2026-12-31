@@ -61,6 +61,9 @@ data class Moment(
         /** Without this many moves on the board, there is nothing to find out yet. */
         const val FIRST_PLY = 3
 
+        /** Whoever gets a position often knows the moves before this one, so earlier positions come last. */
+        private const val FAMILIAR_PLY = 8
+
         /** Where a position was lost before the move, or is still won after it, there is little to learn. */
         private const val DECIDED = 350
 
@@ -80,7 +83,7 @@ data class Moment(
         /** Positions the player gets often and doesn't do well in, within a branch. */
         fun frequent(tree: GameTree, branch: List<Move> = emptyList(), limit: Int = 30): List<Moment> = tree.nodes
             .filter { it.ply % 2 == tree.side.ordinal && it.ply in FIRST_PLY until OPENING && it.tally.total >= 3 }
-            .map { it to it.tally.total * (1.05 - it.tally.score) }
+            .map { it to it.tally.total * (1.05 - it.tally.score) * if (it.ply < FAMILIAR_PLY) 0.001 else 1.0 }
             .sortedWith(compareByDescending<Pair<GameTree.Node, Double>> { it.second }.thenBy { it.first.game }.thenBy { it.first.ply })
             .asSequence()
             .map { (node, weight) -> Moment(tree.side, tree.path(node), Reason.FREQUENT, null, node.tally.total, node.tally.won, weight = weight) }

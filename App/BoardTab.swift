@@ -43,9 +43,12 @@ struct BoardTab: View {
                 self.board
             }
             .frame(height: max(board, 100))
-            HelperView(isSmall: isSmall, row: row)
-                .padding(EdgeInsets(top: 6, leading: 14, bottom: 0, trailing: 14))
-                .frame(height: row * 3 + 6, alignment: .top)
+            // Keeps its height when it is empty, so the board never moves.
+            Color.clear
+                .frame(height: row * 3 + 6)
+                .overlay(alignment: .top) {
+                    HelperView(isSmall: isSmall, row: row).padding(EdgeInsets(top: 6, leading: 14, bottom: 0, trailing: 14))
+                }
             HStack(spacing: space.width < 380 ? 5 : 8) {
                 ForEach(Helper.allCases, id: \.self) { helper in
                     toggle(helper.rawValue, isOn: model.helper == helper) { round.toggle(helper) }

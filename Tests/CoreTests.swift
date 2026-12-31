@@ -143,6 +143,10 @@ final class TrainingTests: XCTestCase {
         XCTAssertEqual(found[0].won, 0)
         XCTAssertEqual(found[0].games, 4)
         XCTAssertEqual(Moment.frequent(in: tree, after: moves("1. e4 e5")).map(\.path.count), [4, 6])
+
+        let long = (0..<3).map { GameTests.game("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O", .win, day: $0) }
+        let deep = Moment.frequent(in: GameTree(side: .white, games: bad + long))
+        XCTAssertEqual(deep.map(\.path.count).first, 8, "the first moves are known, so they come last")
     }
 
     private func review(_ game: Game, _ verdicts: [String: Verdict], _ strictness: Strictness = .normal, all: [Game]? = nil) -> GameReview? {

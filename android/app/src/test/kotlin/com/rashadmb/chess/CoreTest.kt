@@ -143,6 +143,10 @@ class CoreTest {
         assertEquals(0.0, found[0].won, 0.0)
         assertEquals(4, found[0].games)
         assertEquals(listOf(4, 6), Moment.frequent(tree, moves("1. e4 e5")).map { it.path.size })
+
+        val long = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O"
+        val deep = Moment.frequent(GameTree(Side.WHITE, (0..3).map { game(bad, Outcome.LOSS, it) } + (0..2).map { game(long, Outcome.WIN, it) }))
+        assertEquals("the first moves are known, so they come last", 8, deep.first().path.size)
     }
 
     private fun review(game: Game, verdicts: Map<String, Verdict>, strictness: Strictness = Strictness.NORMAL, all: List<Game> = listOf(game)) =
