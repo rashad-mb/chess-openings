@@ -93,7 +93,8 @@ else:
 # The mistake plays itself, and then it is the player's turn.
 time.sleep(6)
 snap("3-mistake")
-TASK = "^Stop |^Don.t allow |^Your move$"
+# The move behind the first two is a text of its own.
+TASK = r"^(?:Stop|Don.t allow)\b|^Your move$"
 wait(TASK, 120)
 time.sleep(2)
 snap("4-task")
