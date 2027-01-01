@@ -33,6 +33,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlin.random.Random
 
 enum class GameRange(val title: String) {
     QUARTER("Last 3 months"), YEAR("Last 12 months"), ALL("All games");
@@ -59,6 +60,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     var username by mutableStateOf(settings.getString("username", "")!!)
         private set
+
+    /** Learns openings without an account. */
+    var isGuest by mutableStateOf(settings.getBoolean("guest", false))
+        private set
     var range by mutableStateOf(GameRange.entries.firstOrNull { it.name == settings.getString("range", null) } ?: GameRange.YEAR)
         private set
 
@@ -82,6 +87,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Set from the moment the player gives their name until there is something to play. */
     var isStarting by mutableStateOf(false)
         private set
+    /** The first search ends at a mistake. Otherwise the app opens with the openings. */
+    var hasJustStarted = false
     var startError by mutableStateOf<String?>(null)
         private set
 
@@ -149,6 +156,23 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** The game on the board. */
     val round = Round(this, viewModelScope)
 
+    /** The lesson on the board of Openings. */
+    val lessonRound = Round(this, viewModelScope)
+
+    /** All openings to learn. Null until they are loaded. */
+    var courses by mutableStateOf<Courses?>(null)
+        private set
+    var learning by mutableStateOf(Learning())
+        private set
+
+    /** The opening the player is in. Null for the list. */
+    var course by mutableStateOf<Course?>(null)
+        private set
+
+    /** Positions the player has no steady answer to, by their color, the costliest first. */
+    var gaps by mutableStateOf(emptyMap<Side, List<Courses.Gap>>())
+        private set
+
     /** The drawings of the places. Null until they are loaded. */
     var places by mutableStateOf<Places?>(null)
         private set
@@ -182,6 +206,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 val looks = store.load("looks", lookMap)
                 val player = store.load("player", Player.serializer())
                 val places = Places(app.assets.open("places.txt").bufferedReader().use { it.readText() })
+                val courses = Courses(app.assets.open("lessons.tsv").bufferedReader().use { it.readText() })
+                val learning = store.load("learning", Learning.serializer())
                 val book = OpeningBook(app.assets.open("openings.tsv").bufferedReader().use { it.readText() })
             }
         }
@@ -192,6 +218,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         player = saved.player
         book = saved.book
         places = saved.places
+        learning = saved.learning ?: learning
+        courses = saved.courses
+        course = saved.courses[settings.getString("course", null)]
         refresh()
     }
 
@@ -229,6 +258,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         showsLines = !showsLines
         settings.edit().putBoolean("lines", showsLines).apply()
         round.updateLines()
+        if (lessonRound.lesson != null) lessonRound.updateLines()
+    }
+
+    /** The first launch of somebody who wants to learn openings first. */
+    fun startAsGuest() {
+        isGuest = true
+        settings.edit().putBoolean("guest", true).apply()
     }
 
     fun show(theme: Theme) {
@@ -264,6 +300,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 delay(100)
             }
             if (round.spot == null || round.good == 0) startNext(isFresh = true)
+            hasJustStarted = true
             isStarting = false
         }
     }
@@ -387,6 +424,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val waiting = findHoles()
             isSearching = searched < searchable || waiting.any { it.id !in looks }
             isReady = true
+            findGaps()
             updateReviews()
             if (round.spot == null) startNext()
             // The search takes a while, so a few games come before it.
@@ -506,12 +544,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val standIn: Pair<String, String>? get() {
         val spot = round.spot ?: return null
         if (twice.any { hole -> hole.side == spot.side && hole.spots.any { it.id == spot.id && it.move == spot.move } }) {
-            return "Happened twice so far" to "Once more, and it counts as a hole."
+            return "Happened twice so far" to "Once more, and it counts as repeated."
         }
         if (branch != null || isVisit || holes.any { !it.isClosed }) return null
         val state = when {
             isSearching -> "Still looking for a mistake that repeats"
-            holes.isNotEmpty() -> "No open hole"
+            holes.isNotEmpty() -> "No repeated mistake left to fix"
             twice.isNotEmpty() -> "No mistake has happened three times yet"
             else -> "No mistake repeats yet"
         }
@@ -524,6 +562,86 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** The hole a position belongs to. */
     fun hole(spot: Spot?) = holes.firstOrNull { hole -> hole.side == spot?.side && hole.spots.any { it.id == spot.id && it.move == spot.move } }
+
+    // Lessons
+
+    fun open(course: Course?) {
+        this.course = course
+        settings.edit().apply { if (course != null) putString("course", course.name).putString("lastCourse", course.name) else remove("course") }.apply()
+    }
+
+    fun learn(lesson: Lesson) {
+        val courses = courses ?: return
+        lessonRound.start(lesson, courses.games(lesson, learning, Random.nextDouble() to Random.nextDouble()))
+    }
+
+    /** One game without help, in which any answer may come. */
+    fun playFull(course: Course) {
+        val lesson = course.drawn(Random.nextDouble())
+        lessonRound.start(lesson, listOf(LessonGame(lesson, false)), isFull = true)
+    }
+
+    fun learn(path: List<Move>) = update(learning.learn(path))
+    fun reach(state: Learning.State, lesson: Lesson) {
+        update(learning.reach(state, lesson))
+        findGaps()
+    }
+
+    private fun update(new: Learning) {
+        if (new == learning) return
+        learning = new
+        store.save("learning", Learning.serializer(), new)
+    }
+
+    private fun findGaps() {
+        gaps = courses?.let { courses -> trees.mapValues { courses.gaps(it.value, learning) } }.orEmpty()
+    }
+
+    /** The open mistake that belongs in a lesson. */
+    fun hole(lesson: Lesson, course: Course) = holes.firstOrNull { hole -> !hole.isClosed && hole.side == lesson.side && hole.spots.any { course.lesson(it) === lesson } }
+
+    fun isSuggested(course: Course) = gaps[course.side].orEmpty().any { it.course === course }
+
+    /** The lines the player has learned with one color. */
+    fun learned(side: Side): List<List<Move>> = courses?.learned(side, learning).orEmpty().map { it.line }
+
+    /**
+     * What the tree shows as the next thing to learn: the costliest gap and the opening the player was in last. Without games, all
+     * openings are there to choose from.
+     */
+    fun planned(side: Side): List<List<Move>> {
+        val courses = courses ?: return emptyList()
+        if (tree(side).games.isEmpty()) return courses.all.filter { it.side == side }.map { it.start }
+        val last = courses[settings.getString("lastCourse", null)]?.takeIf { it.side == side }
+        return listOfNotNull(gaps[side]?.firstOrNull()?.lesson?.line, last?.next(learning)?.line)
+    }
+
+    /** What the tree says about the position after some moves, and where it leads. */
+    sealed interface Sign {
+        class Mistake(val hole: Hole) : Sign
+        class NoAnswer(val gap: Courses.Gap) : Sign
+        /** The player left what they had learned in [lesson]. */
+        class Left(val lesson: Lesson, val course: Course, val san: String) : Sign
+        class Learn(val course: Course) : Sign
+    }
+
+    fun sign(side: Side, path: List<Move>): Sign? {
+        val courses = courses ?: return null
+        val learned = courses.learned(side, learning)
+        val before = path.dropLast(1)
+        if (path.size % 2 != side.ordinal && learned.none { it.line.startsWith(path) }) {
+            val lesson = learned.firstOrNull { it.line.size > before.size && it.line.startsWith(before) }
+            if (lesson != null) return Sign.Left(lesson, courses.of(lesson)!!, before.position.san(lesson.line[before.size]))
+        }
+        val gaps = gaps[side].orEmpty().filter { it.path.startsWith(path) }
+        gaps.firstOrNull { it.path.size == path.size }?.let { return Sign.NoAnswer(it) }
+        holes.firstOrNull { hole -> !hole.isClosed && hole.side == side && hole.spots.any { it.path.startsWith(path) } }?.let { return Sign.Mistake(it) }
+        gaps.firstOrNull()?.let { return Sign.NoAnswer(it) }
+        if (path.isEmpty()) return null
+        val fits = courses.all.filter { course -> course.side == side && (course.start.startsWith(path) || course.lessons.any { it.line.startsWith(path) }) }
+        // At the start there are many, and none of them is meant.
+        return (fits.firstOrNull { it.name == settings.getString("lastCourse", null) } ?: fits.singleOrNull() ?: fits.firstOrNull { path.startsWith(it.start) })?.let(Sign::Learn)
+    }
 
     // Latest games
 

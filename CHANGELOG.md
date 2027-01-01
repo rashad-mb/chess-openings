@@ -2,6 +2,27 @@
 
 The section of a version becomes the notes of its release on GitHub.
 
+## 1.4.0
+
+Patzer now also teaches you openings. Three tabs: **Openings, Mistakes and Tree**.
+
+**Openings (new)**
+- Ten openings to learn: Italian, Scotch, Vienna, Queen's Gambit and Open Sicilian with White, Caro-Kann, Scandinavian, French, Dutch and King's Indian with Black.
+- You learn in short games from the first move. You get a goal, never the move. A costly move is punished on the board and taken back. Then you play it again without help.
+- Every lesson ends with the plan as arrows, and you can play on against the engine: go back and continue from any move.
+- Hint, the engine's lines and the evaluation bar are there in every lesson.
+- The windows in an opening's picture light up as you learn it. "For you" marks an opening that answers something you have no steady answer to.
+- Without a chess.com account: tap "I'm new to openings" on the first screen.
+
+**Mistakes (was Fix)**
+- Works as before. "All holes" is now called "All mistakes".
+- A mistake that belongs to a lesson also shows in its opening, as a red dot.
+
+**Tree (was Lines)**
+- Shows what you learned in blue, and what you could learn next as a dashed line.
+- A red dot also marks moves you have no steady answer to, with an opening that would fill the gap.
+- My games opens from the clock at the top.
+
 ## 1.3.3
 
 **Three tabs: Fix, My games and Lines**

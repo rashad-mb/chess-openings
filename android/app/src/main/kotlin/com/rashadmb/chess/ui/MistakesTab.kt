@@ -9,14 +9,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,7 +33,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -55,21 +62,58 @@ import com.rashadmb.chess.core.ScoredMove
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.position
 
-/** One position after the other: what goes wrong, the way out, and the plan. Nothing on this screen ever moves. */
+/** One position after the other: what goes wrong, the way out, and the plan. */
 @Composable
-fun FixTab(model: AppModel, onHoles: () -> Unit) = Column(Modifier.fillMaxSize()) {
+fun MistakesTab(model: AppModel, onAll: () -> Unit) = Column(Modifier.fillMaxSize()) {
     val round = model.round
-    // Nothing goes on by itself while nobody is looking.
-    DisposableEffect(Unit) { onDispose { round.touch() } }
     TopRow(model) {
         Box(Modifier.weight(1f)) { Scope(model) }
-        Switch("Engine", model.showsLines, onClick = model::toggleLines)
+        if (round.spot != null) EngineSwitch(model)
     }
     val spot = round.spot
+    if (model.username.isEmpty()) {
+        AskForName(model)
+        return
+    }
     if (spot == null || model.gameCount == 0) {
         NoGames(model)
         return
     }
+    BoardScreen(model, round, { isSmall ->
+        Track(model, model.hole(spot), Modifier.fillMaxWidth().padding(18.dp, if (isSmall) 5.dp else 10.dp, 18.dp, 0.dp), isSmall)
+        // Beside the dots, and at the same place without them.
+        Row(
+            Modifier.align(Alignment.TopEnd).padding(top = if (isSmall) 30.dp else 43.dp).pressable(onClick = onAll).height(40.dp).padding(start = 18.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("All mistakes", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Palette.theme.accent)
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp), Palette.theme.accent)
+        }
+    }) {
+        HintButton(round)
+        Spacer(Modifier.weight(1f))
+        MainButton("Next", isQuiet = round.phase != Round.Phase.ENDED, onClick = model::next)
+    }
+}
+
+/** Without an account there are no mistakes to show yet. */
+@Composable
+private fun AskForName(model: AppModel) = Column(Modifier.fillMaxSize().imePadding().padding(24.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
+    var name by rememberSaveable { mutableStateOf("") }
+    Text("Find the mistakes you keep making", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+    NameField(name, { name = it }) { model.start(name) }
+    model.startError?.let { Text(it, color = Palette.theme.bad, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+    MainButton("Find my mistakes", Modifier.fillMaxWidth(), name.isNotBlank()) { model.start(name) }
+}
+
+/**
+ * The board with the engine's lines, one line of words and the evaluation above and beside it. Mistakes and lessons differ only in what
+ * stands [below] it, and in the [buttons]. Nothing on this screen ever moves.
+ */
+@Composable
+fun BoardScreen(model: AppModel, round: Round, below: @Composable BoxScope.(isSmall: Boolean) -> Unit, buttons: @Composable RowScope.() -> Unit) {
+    // Nothing goes on by itself while nobody is looking.
+    DisposableEffect(round) { onDispose { round.touch() } }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val isSmall = maxHeight < 600.dp
         val row = if (isSmall) 30.dp else 34.dp
@@ -86,32 +130,26 @@ fun FixTab(model: AppModel, onHoles: () -> Unit) = Column(Modifier.fillMaxSize()
             NoteLine(round.note)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 EvaluationBar(round.whiteChance, round.side, Modifier.width(10.dp).height(board))
-                Board(model, Modifier.size(board))
+                Board(round, Modifier.size(board))
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                Track(model, model.hole(spot), Modifier.fillMaxWidth().padding(18.dp, if (isSmall) 5.dp else 10.dp, 18.dp, 0.dp), isSmall)
-                // Beside the dots, and at the same place without them.
-                Row(
-                    Modifier.align(Alignment.TopEnd).padding(top = if (isSmall) 30.dp else 43.dp).pressable(onClick = onHoles).height(40.dp).padding(start = 18.dp, end = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("All holes", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Palette.theme.accent)
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp), Palette.theme.accent)
-                }
-            }
+            Box(Modifier.weight(1f).fillMaxWidth()) { below(isSmall) }
             Row(
                 Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 14.dp),
                 Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
             ) {
                 Step(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Back a move", round.canGoBack) { round.step(-1) }
                 Step(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Forward a move", round.isBack) { round.step(1) }
-                Switch("Hint", false, round.canHint, round::help)
-                Spacer(Modifier.weight(1f))
-                MainButton("Next", isQuiet = round.phase != Round.Phase.ENDED, onClick = model::next)
+                buttons()
             }
         }
     }
 }
+
+@Composable
+fun EngineSwitch(model: AppModel) = Switch("Engine", model.showsLines, onClick = model::toggleLines)
+
+@Composable
+fun HintButton(round: Round) = Switch("Hint", false, round.canHint, round::help)
 
 /** Says where the game comes from when it isn't the mix of all openings, and leads back to it. */
 @Composable
@@ -127,27 +165,27 @@ private fun Scope(model: AppModel) {
     }
 }
 
-/** One label and one short value, always on the same line. */
+/** One label and one short value, or a whole sentence, always at the same place. */
 @Composable
 private fun NoteLine(note: Round.Note) = AnimatedContent(
     note, Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 18.dp).semantics { liveRegion = LiveRegionMode.Polite },
     transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(0)) }, contentAlignment = Alignment.CenterStart, label = "note",
 ) {
     val theme = Palette.theme
+    val isLong = it.label.length + it.value.length > 36
     Row(Modifier.fillMaxHeight(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        Text(it.label, color = theme.dim, fontSize = 18.sp, maxLines = 1)
+        if (it.label.isNotEmpty()) Text(it.label, color = theme.dim, fontSize = 18.sp, maxLines = 1)
         Text(
             it.value, color = when (it.isGood) {
                 true -> theme.good
                 false -> theme.bad
                 null -> theme.text
-            }, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }, fontSize = if (isLong) 16.sp else 18.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-private fun Board(model: AppModel, modifier: Modifier) {
-    val round = model.round
+private fun Board(round: Round, modifier: Modifier) {
     val theme = Palette.theme
     val hint = round.hint?.takeIf { round.phase == Round.Phase.ASKING && !round.isBack }
     val warning = round.warning?.takeIf { !round.isBack && round.hintStep < 2 }
@@ -155,7 +193,7 @@ private fun Board(model: AppModel, modifier: Modifier) {
     BoardView(
         position, round.side, modifier, round.shown.lastOrNull(),
         // Only one kind of arrow at a time, and the hint comes first.
-        if (round.hintStep == 2 && hint != null) listOf(Arrow(hint, theme.accent)) else emptyList(),
+        if (round.hintStep == 2 && hint != null) listOf(Arrow(hint, theme.accent)) else if (round.isBack) emptyList() else round.arrows.map { Arrow(it, theme.accent) },
         hint = hint?.from?.takeIf { round.hintStep == 1 },
         warning = warning?.let {
             // Before the player takes something protected, there is no answer to it yet.
@@ -163,7 +201,7 @@ private fun Board(model: AppModel, modifier: Modifier) {
         },
         plan = if (round.phase == Round.Phase.ENDED && !round.isBack) round.plan else emptyList(),
         hasNotation = true, good = round.good, bad = round.bad, onTouch = round::touch,
-        onMove = if (round.phase == Round.Phase.ASKING && !round.isBack) round::play else null)
+        onMove = if (round.canMove) round::play else null)
 }
 
 /** What the player's real games say about the hole. Without a hole, it says so. */

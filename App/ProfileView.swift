@@ -64,7 +64,8 @@ struct ProfileView: View {
     }
 
     private func close() {
-        model.signIn(name)
+        // The first name leads through the first search.
+        if model.username.isEmpty { model.start(name) } else { model.signIn(name) }
         dismiss()
     }
 

@@ -20,16 +20,20 @@ enum GameRange: String, CaseIterable, Identifiable {
     }
 }
 
-enum AppTab { case fix, games, lines }
+enum AppTab { case openings, mistakes, tree }
 
 /// Everything the screens show, and the only place that changes it.
 @MainActor @Observable
 final class AppModel {
     // MARK: State
 
-    var tab = AppTab.fix
-    /// The list of all holes, in the place of the board.
-    var showsHoles = false
+    var tab = AppTab.openings
+    /// The list of all mistakes, in the place of the board.
+    var showsAll = false
+    /// The latest games, in the place of the tree.
+    var showsGames = false
+    /// Learns openings without an account.
+    private(set) var isGuest: Bool
     private(set) var username: String
     var range: GameRange {
         didSet {
@@ -92,6 +96,20 @@ final class AppModel {
     /// The game on the board.
     @ObservationIgnored private(set) lazy var round = Round(model: self)
 
+    /// The lesson on the board of Openings.
+    @ObservationIgnored private(set) lazy var lessonRound = Round(model: self)
+    /// All openings to learn.
+    let courses: Courses
+    private(set) var learning: Learning
+    /// The opening the player is in. Nil for the list.
+    private(set) var course: Course?
+    /// What the player has picked in it. Nil for what comes next.
+    var lesson: Lesson?
+    /// A whole game instead of a lesson.
+    var isFull = false
+    /// Positions the player has no steady answer to, by their color, the costliest first.
+    private(set) var gaps: [Side: [Courses.Gap]] = [:]
+
     let places: Places
     private let book: OpeningBook
     private var names: [Side: OpeningNames] = [:]
@@ -120,6 +138,7 @@ final class AppModel {
         timeClass = defaults.string(forKey: "timeClass")
         strictness = (defaults.object(forKey: "strictness") as? Int).flatMap(Strictness.init(rawValue:)) ?? .normal
         showsLines = defaults.bool(forKey: "lines")
+        isGuest = defaults.bool(forKey: "guest")
         player = Store.load("player")
         archive = Store.load("games") ?? GameArchive()
         verdicts = Store.load("verdicts") ?? [:]
@@ -127,6 +146,9 @@ final class AppModel {
         looks = Store.load("looks") ?? [:]
         book = OpeningBook(tsv: AppModel.resource("openings", "tsv"))
         places = Places(AppModel.resource("places", "txt"))
+        courses = Courses(tsv: AppModel.resource("lessons", "tsv"))
+        learning = Store.load("learning") ?? Learning()
+        course = defaults.string(forKey: "course").flatMap { courses[$0] }
         refresh()
     }
 
@@ -167,6 +189,8 @@ final class AppModel {
                 try? await Task.sleep(for: .milliseconds(100))
             }
             startNext(isFresh: true)
+            // The first search ends at the mistake it has found. Otherwise the app opens with the openings.
+            tab = .mistakes
         }
     }
 
@@ -194,6 +218,13 @@ final class AppModel {
         showsLines.toggle()
         UserDefaults.standard.set(showsLines, forKey: "lines")
         round.updateLines()
+        if lessonRound.lesson != nil { lessonRound.updateLines() }
+    }
+
+    /// The first launch of somebody who wants to learn openings first.
+    func startAsGuest() {
+        isGuest = true
+        UserDefaults.standard.set(true, forKey: "guest")
     }
 
     func syncIfStale() {
@@ -286,6 +317,7 @@ final class AppModel {
             // Everything found earlier still holds. Most of the time, only a few new games are left, or nothing at all.
             isSearching = searched < searchable || waiting.contains { looks[$0.id] == nil }
             isReady = true
+            findGaps()
             updateReviews()
             if round.spot == nil { startNext() }
             // The search takes a while, so a few games come before it.
@@ -423,10 +455,10 @@ final class AppModel {
     var standIn: (state: String, position: String)? {
         guard let spot = round.spot else { return nil }
         if twice.contains(where: { hole in hole.side == spot.side && hole.spots.contains { $0.id == spot.id && $0.move == spot.move } }) {
-            return ("Happened twice so far", "Once more, and it counts as a hole.")
+            return ("Happened twice so far", "Once more, and it counts as repeated.")
         }
         if branch != nil || isVisit || holes.contains(where: { !$0.isClosed }) { return nil }
-        let state = isSearching ? "Still looking for a mistake that repeats" : !holes.isEmpty ? "No open hole"
+        let state = isSearching ? "Still looking for a mistake that repeats" : !holes.isEmpty ? "No repeated mistake left to fix"
             : !twice.isEmpty ? "No mistake has happened three times yet" : "No mistake repeats yet"
         let position = spot.move == nil ? "This is a position you often get."
             : spot.id == mistakes.first?.id ? "This is your costliest single mistake." : "This is one of your costliest single mistakes."
@@ -436,6 +468,91 @@ final class AppModel {
     /// The hole a position belongs to.
     func hole(_ spot: Spot) -> Hole? {
         holes.first { hole in hole.side == spot.side && hole.spots.contains { $0.id == spot.id && $0.move == spot.move } }
+    }
+
+    // MARK: Lessons
+
+    func open(_ course: Course?, _ lesson: Lesson? = nil) {
+        lessonRound.clear()
+        self.course = course
+        self.lesson = lesson
+        isFull = false
+        UserDefaults.standard.set(course?.name, forKey: "course")
+        if let course { UserDefaults.standard.set(course.name, forKey: "lastCourse") }
+        tab = .openings
+    }
+
+    func learn(_ lesson: Lesson) {
+        self.lesson = nil
+        lessonRound.start(lesson, courses.games(lesson, learning, random: (.random(in: 0..<1), .random(in: 0..<1))))
+    }
+
+    /// One game without help, in which any answer may come.
+    func playFull(_ course: Course) {
+        let lesson = course.drawn(.random(in: 0..<1))
+        lessonRound.start(lesson, [LessonGame(lesson: lesson, isGuided: false)], isFull: true)
+    }
+
+    func learn(_ path: [Move]) { update { $0.learn(path) } }
+    func reach(_ state: Learning.State, in lesson: Lesson) {
+        update { $0.reach(state, in: lesson) }
+        findGaps()
+    }
+
+    private func update(_ change: (inout Learning) -> Void) {
+        var new = learning
+        change(&new)
+        if new == learning { return }
+        learning = new
+        Store.save(new, "learning")
+    }
+
+    private func findGaps() { gaps = trees.mapValues { courses.gaps($0, learning) } }
+
+    /// The open mistake that belongs in a lesson.
+    func hole(_ lesson: Lesson, of course: Course) -> Hole? {
+        holes.first { hole in !hole.isClosed && hole.side == lesson.side && hole.spots.contains { course.lesson(for: $0) == lesson } }
+    }
+
+    func isSuggested(_ course: Course) -> Bool { gaps[course.side]?.contains { $0.course == course } == true }
+
+    /// The lines the player has learned with one color.
+    func learned(_ side: Side) -> [[Move]] { courses.learned(side, learning).map(\.line) }
+
+    private var lastCourse: Course? { UserDefaults.standard.string(forKey: "lastCourse").flatMap { courses[$0] } }
+
+    /// What the tree shows as the next thing to learn: the costliest gap and the opening the player was in last. Without games, all
+    /// openings are there to choose from.
+    func planned(_ side: Side) -> [[Move]] {
+        if tree(side).games.isEmpty { return courses.all.filter { $0.side == side }.map(\.start) }
+        let last = lastCourse.flatMap { $0.side == side ? $0 : nil }
+        return [gaps[side]?.first?.lesson.line, last?.next(learning)?.line].compactMap(\.self)
+    }
+
+    /// What the tree says about the position after some moves, and where it leads.
+    enum Sign {
+        case mistake
+        case noAnswer(Courses.Gap)
+        /// The player left what they had learned in a lesson.
+        case left(Lesson, Course, san: String)
+        case learn(Course)
+    }
+
+    func sign(_ side: Side, _ path: [Move]) -> Sign? {
+        let learned = courses.learned(side, learning), before = Array(path.dropLast())
+        if !path.isEmpty, before.count % 2 == side.rawValue, !learned.contains(where: { $0.line.starts(with: path) }),
+           let lesson = learned.first(where: { $0.line.count > before.count && $0.line.starts(with: before) }), let course = courses.course(of: lesson) {
+            return .left(lesson, course, san: before.position.san(lesson.line[before.count]))
+        }
+        let gaps = (gaps[side] ?? []).filter { $0.path.starts(with: path) }
+        if let gap = gaps.first(where: { $0.path.count == path.count }) { return .noAnswer(gap) }
+        if hasHole(side, after: path) { return .mistake }
+        if let gap = gaps.first { return .noAnswer(gap) }
+        if path.isEmpty { return nil }
+        // At the start there are many, and none of them is meant.
+        let fits = courses.all.filter { course in course.side == side && (course.start.starts(with: path) || course.lessons.contains { $0.line.starts(with: path) }) }
+        let last = lastCourse
+        return (fits.first { $0 == last } ?? (fits.count == 1 ? fits[0] : nil) ?? fits.first { path.starts(with: $0.start) }).map(Sign.learn)
     }
 
     // MARK: Latest games
@@ -565,8 +682,8 @@ final class AppModel {
         branch = nil
         isVisit = false
         take(Queue(hole))
-        tab = .fix
-        showsHoles = false
+        tab = .mistakes
+        showsAll = false
     }
 
     /// From now on, only positions of a branch come up.
@@ -574,16 +691,16 @@ final class AppModel {
         self.branch = branch
         isVisit = false
         take(Queue(spots(branch)))
-        tab = .fix
-        showsHoles = false
+        tab = .mistakes
+        showsAll = false
     }
 
     /// Trains what happened in a game.
     func visit(_ review: GameReview) {
         isVisit = true
         round.start(review.spot(repeats: repeats(review)))
-        tab = .fix
-        showsHoles = false
+        tab = .mistakes
+        showsAll = false
     }
 
     /// Back from a single game, or from a branch, to the mix of all openings.

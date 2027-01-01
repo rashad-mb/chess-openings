@@ -60,17 +60,17 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private enum class GamesFilter(val label: String) { ALL("All"), MISTAKES("Mistakes"), CLEAN("Clean") }
+private enum class GamesFilter(val label: String) { ALL("All"), MISTAKES("Went wrong"), CLEAN("Clean") }
 
 /** The latest games and how their openings went. A tap takes the game to the board. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GamesTab(model: AppModel, toBoard: () -> Unit) {
+fun GamesTab(model: AppModel, onBack: () -> Unit, toBoard: () -> Unit) {
     var filter by rememberSaveable { mutableStateOf(GamesFilter.ALL) }
     var showsStrictness by rememberSaveable { mutableStateOf(false) }
     if (showsStrictness) StrictnessSheet(model) { showsStrictness = false }
     Column(Modifier.fillMaxSize()) {
-        TopRow(model) {
+        TopRow(model, onBack) {
             Segments(GamesFilter.entries.map { it to it.label }, filter, Modifier.weight(1f)) { filter = it }
             IconButton({ showsStrictness = true }) { Icon(Icons.Outlined.Tune, "Strictness", tint = Palette.theme.accent) }
         }

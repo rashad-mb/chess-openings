@@ -78,7 +78,7 @@ fun StartScreen(model: AppModel) = BoxWithConstraints(Modifier.fillMaxSize().saf
     val replay = remember { Replay() }
     LaunchedEffect(isLoading) { if (isLoading) replay.run(model) else demo.run() }
     // The keyboard takes most of the board's place.
-    val board = minOf(maxWidth, maxHeight - 309.dp)
+    val board = minOf(maxWidth, maxHeight - 365.dp)
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.height(38.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Image(painterResource(R.drawable.ic_app), null, Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)))
@@ -101,20 +101,22 @@ fun StartScreen(model: AppModel) = BoxWithConstraints(Modifier.fillMaxSize().saf
             }
         }
         Spacer(Modifier.weight(1f))
-        Box(Modifier.fillMaxWidth().height(160.dp).padding(top = 20.dp)) {
+        Box(Modifier.fillMaxWidth().height(216.dp).padding(top = 20.dp)) {
             if (isLoading) Facts(model) else Column {
                 NameField(name, { name = it }, ::go)
                 Text(
                     model.startError.orEmpty(), Modifier.height(32.dp).padding(4.dp, 6.dp, 4.dp, 0.dp).semantics { liveRegion = LiveRegionMode.Polite },
                     color = Palette.theme.bad, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 MainButton("Find my mistakes", Modifier.fillMaxWidth(), name.isNotBlank() && !model.isStarting, onClick = ::go)
+                Spacer(Modifier.height(10.dp))
+                MainButton("I’m new to openings", Modifier.fillMaxWidth(), !model.isStarting, isQuiet = true, onClick = model::startAsGuest)
             }
         }
     }
 }
 
 @Composable
-private fun NameField(name: String, onChange: (String) -> Unit, onDone: () -> Unit) {
+internal fun NameField(name: String, onChange: (String) -> Unit, onDone: () -> Unit) {
     val theme = Palette.theme
     BasicTextField(
         name, onChange, Modifier.fillMaxWidth().semantics { contentDescription = "Your chess.com name" }, singleLine = true,

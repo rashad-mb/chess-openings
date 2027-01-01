@@ -73,7 +73,7 @@ final class WalkthroughTests: XCTestCase {
     }
 
     private func checkHoles() {
-        app.buttons["All holes"].tap()
+        app.buttons["All mistakes"].tap()
         let hole = app.buttons.matching(identifier: "hole").firstMatch
         XCTAssertTrue(hole.waitForExistence(timeout: 600), "no holes found")
         snap("4-holes")
@@ -83,7 +83,8 @@ final class WalkthroughTests: XCTestCase {
     }
 
     private func checkGames() {
-        tab("My games")
+        tab("Tree")
+        app.buttons["My games"].tap()
         let game = app.buttons.matching(identifier: "game").firstMatch
         XCTAssertTrue(game.waitForExistence(timeout: 300), "no games reviewed")
         snap("4-games")
@@ -101,7 +102,7 @@ final class WalkthroughTests: XCTestCase {
     }
 
     private func checkLines() {
-        tab("Lines")
+        tab("Tree")
         let next = app.buttons.matching(identifier: "depth 1").firstMatch
         XCTAssertTrue(next.waitForExistence(timeout: 10), "no lines")
         snap("7-lines")
@@ -120,6 +121,31 @@ final class WalkthroughTests: XCTestCase {
         snap("9-branch")
     }
 
+    /// The start of a lesson, and the way back.
+    private func checkLesson() {
+        tab("Openings")
+        snap("14-openings")
+        app.buttons.matching(identifier: "opening").firstMatch.tap()
+        sleep(1)
+        snap("15-opening")
+        app.buttons["begin"].tap()
+        waitForTurn()
+        XCTAssertFalse(comment.label.isEmpty, "no goal")
+        snap("16-goal")
+        hint.tap()
+        sleep(2)
+        hint.tap()
+        sleep(2)
+        snap("17-lesson-hint")
+        app.buttons["Engine"].tap()
+        sleep(3)
+        snap("18-lesson-engine")
+        app.buttons["Engine"].tap()
+        app.buttons["Back"].tap()
+        tab("Openings")
+        XCTAssertTrue(app.buttons.matching(identifier: "opening").firstMatch.waitForExistence(timeout: 5), "a second tap leads to the list")
+    }
+
     private func checkProfile() {
         app.buttons["Profile"].firstMatch.tap()
         sleep(1)
@@ -131,7 +157,7 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["Done"].tap()
         sleep(1)
         snap("12-fix-walnut")
-        tab("Lines")
+        tab("Tree")
         snap("13-lines-walnut")
     }
 
@@ -141,21 +167,24 @@ final class WalkthroughTests: XCTestCase {
         checkBoard("2")
         checkGames()
         checkLines()
+        checkLesson()
         checkProfile()
     }
 
     /// With the mistakes, which take a while to find.
     func testWalkthrough() throws {
         try signIn()
-        tab("My games")
-        app.buttons["Mistakes"].firstMatch.tap()
+        tab("Tree")
+        app.buttons["My games"].tap()
+        app.buttons["Went wrong"].tap()
         XCTAssertTrue(app.buttons.matching(identifier: "game").firstMatch.waitForExistence(timeout: 900), "no mistakes in the latest games")
-        tab("Fix")
+        tab("Mistakes")
         app.buttons["Next"].tap()
         checkHoles()
         checkBoard("3")
         checkGames()
         checkLines()
+        checkLesson()
         checkProfile()
     }
 }

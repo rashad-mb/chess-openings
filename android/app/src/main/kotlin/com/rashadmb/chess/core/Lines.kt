@@ -1,6 +1,6 @@
 package com.rashadmb.chess.core
 
-/** The moves that followed a position in the player's games, laid out as branches from left to right. */
+/** The moves that followed a position in the player's games and in what they learned, laid out as branches from left to right. */
 class LineMap(val nodes: List<Node>, val rows: Int) {
     /** [depth] is 0 for the position itself. [row] is where it stands, and can lie between two rows. */
     class Node(
@@ -15,10 +15,20 @@ class LineMap(val nodes: List<Node>, val rows: Int) {
         val name: String?,
         /** For the entry that stands for moves not shown: how many there are. 0 when only the way back to the first ones is left. */
         val more: Int? = null,
+        /** Whether the player learned it, or would learn it next. */
+        val isLearned: Boolean = false,
+        val isNext: Boolean = false,
     )
 
+    /** A move from a position. What the player learned counts as if it had been played a few times more. */
+    private class Choice(val move: Move, val tally: Tally = Tally()) {
+        var isLearned = false
+        var isNext = false
+        val weight get() = tally.total + (if (isLearned) 6 else 0) + if (isNext) 2 else 0
+    }
+
     /** A move on the way to its place. [next] are the moves that can still be shown after it. */
-    private class Item(val path: List<Move>, val tally: Tally, val move: Move?, val depth: Int, val next: List<GameTree.Branch>) {
+    private class Item(val path: List<Move>, val tally: Tally, val move: Move?, val depth: Int, val next: List<Choice>, val choice: Choice? = null) {
         val shown = ArrayList<Item>()
     }
 
@@ -28,11 +38,14 @@ class LineMap(val nodes: List<Node>, val rows: Int) {
 
         /**
          * As many branches as fit into [room] rows, two moves deep, the most played first. The first [skipped] moves are
-         * left out, to page through the rarer ones.
+         * left out, to page through the rarer ones. [learned] and [next] are lines the player has learned, and those to
+         * learn next.
          */
-        fun of(tree: GameTree, names: OpeningNames, path: List<Move>, room: Int, skipped: Int = 0): LineMap {
-            val start = tree[path.position.key]
-            val root = Item(path, start?.tally ?: Tally(), null, 0, start?.branches.orEmpty().drop(skipped))
+        fun of(
+            tree: GameTree, names: OpeningNames, path: List<Move>, room: Int, skipped: Int = 0,
+            learned: List<List<Move>> = emptyList(), next: List<List<Move>> = emptyList(),
+        ): LineMap {
+            val root = Item(path, tree[path.position.key]?.tally ?: Tally(), null, 0, choices(path, tree, learned, next).drop(skipped))
             fun hasMore() = skipped > 0 || root.shown.size < root.next.size
             fun leaves(item: Item): Int =
                 if (item.shown.isEmpty()) 1 else item.shown.sumOf(::leaves) + if (item === root && hasMore()) 1 else 0
@@ -40,14 +53,14 @@ class LineMap(val nodes: List<Node>, val rows: Int) {
             while (open.isNotEmpty()) {
                 // Three of the next moves come first, so that there is always a choice.
                 val item = if (root in open && root.shown.size < 3 && root.shown.size < root.next.size) root
-                else open.filter { it.shown.size < it.next.size }.maxByOrNull { it.next[it.shown.size].tally.total } ?: break
+                else open.filter { it.shown.size < it.next.size }.maxByOrNull { it.next[it.shown.size].weight } ?: break
                 val branch = item.next[item.shown.size]
-                if (item !== root && (branch.tally.total < 2 || branch.tally.total < root.tally.total * RARE)) {
+                if (item !== root && !branch.isLearned && !branch.isNext && (branch.tally.total < 2 || branch.tally.total < root.tally.total * RARE)) {
                     open.remove(item)
                     continue
                 }
                 val moves = item.path + branch.move
-                val child = Item(moves, branch.tally, branch.move, item.depth + 1, tree[moves.position.key]?.branches.orEmpty())
+                val child = Item(moves, branch.tally, branch.move, item.depth + 1, choices(moves, tree, learned, next), branch)
                 item.shown.add(child)
                 if (leaves(root) > room) {
                     item.shown.removeAt(item.shown.lastIndex)
@@ -68,11 +81,24 @@ class LineMap(val nodes: List<Node>, val rows: Int) {
                     rows.add(row++.toDouble())
                 }
                 val middle = if (rows.isEmpty()) row++.toDouble() else (rows.first() + rows.last()) / 2
-                nodes[at] = Node(item.path, item.move, item.tally, item.depth, middle, parent, own.takeIf { it != name && item !== root })
+                nodes[at] = Node(
+                    item.path, item.move, item.tally, item.depth, middle, parent, own.takeIf { it != name && item !== root },
+                    isLearned = item.choice?.isLearned == true, isNext = item.choice?.isNext == true)
                 return middle
             }
             add(root, null, null)
             return LineMap(nodes.map { it!! }, row)
+        }
+
+        private fun choices(path: List<Move>, tree: GameTree, learned: List<List<Move>>, next: List<List<Move>>): List<Choice> {
+            val found = tree[path.position.key]?.branches.orEmpty().mapTo(ArrayList()) { Choice(it.move, it.tally) }
+            fun at(line: List<Move>): Choice? {
+                if (line.size <= path.size || !line.startsWith(path)) return null
+                return found.firstOrNull { it.move == line[path.size] } ?: Choice(line[path.size]).also(found::add)
+            }
+            for (line in learned) at(line)?.isLearned = true
+            for (line in next) at(line)?.let { it.isNext = !it.isLearned && it.tally.total == 0 }
+            return found.sortedByDescending { it.weight }
         }
     }
 }

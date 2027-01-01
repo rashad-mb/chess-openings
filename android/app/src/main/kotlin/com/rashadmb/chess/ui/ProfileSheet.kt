@@ -56,7 +56,8 @@ fun ProfileSheet(model: AppModel, onClose: () -> Unit) {
     var name by remember { mutableStateOf(model.username) }
     val browser = LocalUriHandler.current
     fun load() {
-        model.signIn(name)
+        // The first name leads through the first search.
+        if (model.username.isEmpty()) model.start(name) else model.signIn(name)
         onClose()
     }
 

@@ -38,6 +38,12 @@ enum Comments {
         let isMate: Bool
     }
 
+    /// What `move` takes for nothing: "knight on d4". Nil for pawns, and where it can be taken back.
+    static func loose(_ position: Position, _ move: Move) -> String? {
+        guard let kind = position.board[move.to].kind, kind != .pawn, !position.after(move).legalMoves().contains(where: { $0.to == move.to }) else { return nil }
+        return "\(kind.name) on \(squareName(move.to))"
+    }
+
     /// Nil when the captures of the line aren't over at its end.
     static func trade(_ position: Position, _ line: [Move], for side: Side) -> Trade? {
         func counts(_ position: Position) -> [Int] {

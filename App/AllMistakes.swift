@@ -1,13 +1,13 @@
 import SwiftUI
 
 /// All mistakes that keep coming back, costliest first, those that happened twice, and those that are gone.
-struct HolesList: View {
+struct AllMistakes: View {
     @Environment(AppModel.self) private var model
     @State private var showsClosed = false
 
     var body: some View {
         VStack(spacing: 0) {
-            TopRow(back: back) { Segments(options: [(false, "Open"), (true, "Closed")], selection: $showsClosed) }
+            TopRow(back: back) { Segments(options: [(false, "Open"), (true, "Gone")], selection: $showsClosed) }
             if model.gameCount == 0 { NoGamesView() } else {
                 list
                 if model.isSearching { SearchProgress().padding(EdgeInsets(top: 10, leading: 20, bottom: 12, trailing: 20)) }
@@ -18,14 +18,14 @@ struct HolesList: View {
         .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { if $0.startLocation.x < 30, $0.translation.width > 60 { back() } })
     }
 
-    private func back() { model.showsHoles = false }
+    private func back() { model.showsAll = false }
 
     @ViewBuilder
     private var list: some View {
         let shown = Array(model.holes.filter { $0.isClosed == showsClosed }.prefix(12))
         let twice = showsClosed ? [] : Array(model.twice.prefix(12))
         if shown.isEmpty, twice.isEmpty {
-            Text(showsClosed ? "None closed yet" : model.isSearching ? "Looking through your games" : "No mistake that keeps coming back")
+            Text(showsClosed ? "None gone yet" : model.isSearching ? "Looking through your games" : "No mistake that keeps coming back")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Palette.theme.dim)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -129,6 +129,6 @@ struct Dots: View {
             ForEach(0..<missing, id: \.self) { _ in Circle().strokeBorder(theme.branch, lineWidth: size / 5).frame(width: size, height: size) }
         }
         .accessibilityElement()
-        .accessibilityLabel("Fell in \(hole.fell) of \(hole.games.count) games. Closed after \(missing) more without it.")
+        .accessibilityLabel("Fell in \(hole.fell) of \(hole.games.count) games. Gone after \(missing) more without it.")
     }
 }

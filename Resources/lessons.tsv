@@ -1,0 +1,246 @@
+opening	Italian Game	White	e4 e5 Nf3 Nc6 Bc4
+chapter	Nf6	Black brings out a knight
+lesson	Ke8	The king runs home	52	13	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7 Kxf7 Qf3+ Ke8 Bxd5	e1g1 d2d3 b1c3	Castle, then bring out the last pieces
+lesson	Ke6	The king walks out	24	13	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7 Kxf7 Qf3+ Ke6 Nc3	e1g1 d2d3	Castle, free the bishop, keep hitting d5
+lesson	Bc5	Black ignores your threat	16	7	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 Bc5 Bxf7+ Ke7 Bb3	d2d3 e1g1 c2c3	Guard e4, castle, then c3
+lesson	Na5	Black attacks your bishop	9	9	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Na5 Bb5+ c6 dxc6 bxc6 Bd3	e1g1 g5e4	Castle, and bring the knight back to e4
+lesson	Qe7	The queen guards f7	6	7	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 Qe7 Bxf7+ Kd8 Bb3	d2d3 e1g1	Guard e4, castle, keep the extra pawn
+lesson	Nd4	The knight jumps in	5	9	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nd4 c3 Nf5 O-O	f1e1 d2d4	Rook to e1, then push d4
+chapter	Bc5	Black copies your bishop
+lesson	Nf6	Black attacks e4	43	7	e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O	f1e1 h2h3 d3d4	Rook to e1, h3, then push d4
+lesson	d6	Black waits, you take the centre	31	7	e4 e5 Nf3 Nc6 Bc4 Bc5 c3 d6 d4 exd4 cxd4 Bb4+ Nc3	e1g1 d4d5	Castle, then push d5 at the knight
+chapter	h6	Black spends a move on h6
+lesson	Nxd4	Black trades knights	44	9	e4 e5 Nf3 Nc6 Bc4 h6 d4 exd4 Nxd4 Nxd4 Qxd4	b1c3 e1g1 f2f4	Knight out, castle, then push f4
+lesson	Nf6	Black attacks e4	15	9	e4 e5 Nf3 Nc6 Bc4 h6 d4 exd4 Nxd4 Nf6 Nc3	e1g1 f1e1	Castle, then rook to e1 behind the pawn
+chapter	d6	Black guards e5
+lesson	Bg4	Black pins your knight	29	7	e4 e5 Nf3 Nc6 Bc4 d6 d4 Bg4 h3 Bxf3 Qxf3	c1e3 e1g1	Guard d4 with the bishop, then castle
+lesson	exd4	Black opens the centre	18	7	e4 e5 Nf3 Nc6 Bc4 d6 d4 exd4 Nxd4 Nf6 Nc3	e1g1 f1e1	Castle, then rook to e1 behind the pawn
+chapter	Nd4	Black sets a trap
+lesson	Nd4	The pawn on e5 is bait	7	5	e4 e5 Nf3 Nc6 Bc4 Nd4 Nxd4 exd4 O-O	d2d3 f2f4	Play d3, then push f4
+chapter	2…	Black leaves the road early
+lesson	exd4	2…d6, then Black takes	43	5	e4 e5 Nf3 d6 d4 exd4 Nxd4 Nf6 Nc3	c1g5 d1d2 e1c1	Bishop to g5, queen to d2, castle long
+lesson	Bg4	2…d6, then Black pins	17	5	e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3 dxe5 Bc4	b1c3 c1e3 e1g1	Everyone out, then castle
+lesson	Nxe4	2…Nf6, then Black takes e4	39	5	e4 e5 Nf3 Nf6 Nxe5 Nxe4 Qe2 Nf6 Nc6+	d2d4 b1c3	A queen up: bring pieces out and trade
+lesson	d6	2…Nf6, then Black chases you	18	5	e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4 d4	f1d3 e1g1	Bishop to d3, then castle
+opening	Scotch Game	White	e4 e5 Nf3 Nc6 d4
+chapter	Nf6	Black attacks e4
+lesson	Nf6	Black attacks e4	12	7	e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6 Nxc6 bxc6 Bd3	e1g1 b1c3 c1g5	Castle, then bring out the last pieces
+chapter	Bc5	Black hits your knight
+lesson	Bc5	Black hits your knight	10	7	e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Bc5 Be3 Qf6 c3 Nge7 Bc4	e1g1 f2f4	Castle, then push f4 at the queen
+chapter	Nxd4	Black trades knights
+lesson	Nxd4	Black trades knights	59	7	e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nxd4 Qxd4 d6 Nc3	c1f4 e1c1	Bishop out, then castle queenside
+opening	Vienna Game	White	e4 e5 Nc3
+chapter	exf4	Black takes the pawn
+lesson	exf4	Black takes the pawn	68	5	e4 e5 Nc3 Nf6 f4 exf4 e5 Ng8 Nf3	d2d4 c1f4	Build the centre, then win the pawn back
+chapter	d5	Black hits back in the centre
+lesson	d5	Black hits back in the centre	3	5	e4 e5 Nc3 Nf6 f4 d5 fxe5 Nxe4 Nf3	d2d4 f1d3 e1g1	Push d4, bishop to d3, then castle
+chapter	Nc6	Black guards e5
+lesson	Nc6	Black guards e5	36	3	e4 e5 Nc3 Nc6 Bc4 Nf6 d3 Bc5 Bg5 h6 Bh4	c3d5 c2c3	Jump to d5, where the pinned knight can’t take freely
+opening	Queen's Gambit	White	d4 d5 c4
+chapter	dxc4	Black takes the pawn
+lesson	dxc4	Black takes the pawn	49	3	d4 d5 c4 dxc4 e3 b5 a4 c6 axb5 cxb5 Qf3	f3a8 f1e2	Take what hangs on a8’s diagonal, then catch up
+chapter	e6	Black guards d5 with e6
+lesson	e6	Black guards d5 with e6	13	3	d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3	a1c1 f1d3 e1g1	Rook to c1, bishop to d3, then castle
+chapter	c6	Black guards d5 with c6
+lesson	c6	Black guards d5 with c6	7	3	d4 d5 c4 c6 Nf3 Nf6 Nc3 dxc4 a4 Bf5 e3	f1c4 e1g1	Win the pawn back, then castle
+chapter	Nf6	Black guards d5 with a knight
+lesson	Nf6	Black guards d5 with a knight	17	3	d4 d5 c4 Nf6 cxd5 Nxd5 e4 Nf6 Nc3	g1f3 f1d3 e1g1	Knight and bishop out, then castle
+opening	Open Sicilian	White	e4 c5 Nf3
+chapter	d6	Black prepares Nf6
+lesson	d6	Black prepares Nf6	29	3	e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3	c1e3 d1d2 e1c1	Bishop e3, queen d2, then castle queenside
+chapter	Nc6	Black brings a knight out
+lesson	Nc6	Black brings a knight out	46	3	e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3 e5 Ndb5	c1g5 c3d5	Pin the knight, then jump to d5
+chapter	e6	Black keeps the bishop's road open
+lesson	e6	Black keeps the bishop’s road open	8	3	e4 c5 Nf3 e6 d4 cxd4 Nxd4 a6 Bd3 Nf6 O-O	c2c4 b1c3	Push c4, then the knight behind it
+opening	Caro-Kann Defense	Black	e4 c6
+chapter	e5	White pushes past you
+lesson	e5	White pushes past you	43	4	e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5	b8c6 c5d4 g8e7	Knight to c6, trade on d4, keep hitting it
+chapter	exd5	White trades pawns
+lesson	exd5	White trades pawns	22	4	e4 c6 d4 d5 exd5 cxd5 Bd3 Nc6 c3 Nf6 Bf4 Bg4	e7e6 f8d6 e8g8	Push e6, offer a bishop trade, then castle
+chapter	Nc3	White guards e4
+lesson	Nc3	White guards e4	24	4	e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6	b8d7 g8f6 e7e6	Both knights out, then e6
+opening	Scandinavian Defense	Black	e4 d5
+chapter	Nc3	White attacks your queen
+lesson	Nc3	White attacks your queen	87	4	e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6 Nf3 c6	c8f5 e7e6 b8d7	Bishop to f5 first, then close the door with e6
+chapter	Nf3	White leaves your queen alone
+lesson	Nf3	White leaves your queen alone	5	4	e4 d5 exd5 Qxd5 Nf3 Bg4 Be2 Nc6	e8c8 e7e6	Castle queenside at once: the rook hits d4
+chapter	e5	White pushes past you
+lesson	e5	White pushes past you	19	2	e4 d5 e5 Bf5 d4 e6 Nf3 c5	b8c6 c5d4 g8e7	Knight to c6, trade on d4, keep hitting it
+opening	French Defense	Black	e4 e6
+chapter	e5	White pushes past you
+lesson	e5	White pushes past you	52	4	e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3 Qb6	c8d7 g8e7 e7f5	Pile up on the pawn on d4
+chapter	exd5	White trades pawns
+lesson	exd5	White trades pawns	26	4	e4 e6 d4 d5 exd5 exd5 Nf3 Nf6 Bd3 Bd6 O-O O-O	c8g4 b8d7 f8e8	Pin the knight, then rook to the open file
+chapter	Nc3	White guards e4
+lesson	Nc3	White guards e4	11	4	e4 e6 d4 d5 Nc3 Nf6 e5 Nfd7 f4 c5 Nf3 Nc6	c5d4 f8c5 e8g8	Trade on d4, bishop to c5, then castle
+opening	Dutch Defense	Black	d4 f5
+chapter	Bf4	White brings the bishop out
+lesson	Bf4	White brings the bishop out	28	2	d4 f5 Bf4 Nf6 e3 e6 Nf3 Be7 Bd3 O-O	b7b6 c8b7 f6e4	Put the bishop on b7 and a knight on e4
+chapter	c4	White takes more space
+lesson	c4	White takes more space	5	2	d4 f5 c4 Nf6 Nc3 e6 Nf3 Bb4	e8g8 b7b6 c8b7	Castle, then the bishop goes to b7
+chapter	e4	White offers a pawn
+lesson	e4	White offers a pawn	0	2	d4 f5 e4 fxe4 Nc3 Nf6 Bg5 Nc6	d7d5 c8f5	Support e4 with d5 and a bishop
+opening	King's Indian Defense	Black	d4 Nf6 c4 g6
+chapter	Nf3	White develops quietly
+lesson	Nf3	White develops quietly	0	8	d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5 O-O Nc6	f6d7 f7f5	Move the knight away, then push f5
+chapter	f3	White builds a wall
+lesson	f3	White builds a wall	0	8	d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 f3 O-O Be3 e5	b8c6 f6h5 f7f5	Knights out, then push f5
+chapter	f4	White grabs the whole centre
+lesson	f4	White grabs the whole centre	0	8	d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 f4 O-O Nf3 c5	e7e6 f8e8	Push e6 and open the e-file
+chapter	Bf4	White plays 2.Bf4 instead
+lesson	Bf4	White plays 2.Bf4 instead	28	2	d4 Nf6 Bf4 g6 e3 Bg7 Nf3 d6 Be2 O-O	b8d7 f8e8 e7e5	Knight to d7, rook to e8, then push e5
+move	d4	Put a pawn in the centre	Takes e5 and c5 from Black	d4e5 d4c5
+move	d4 Nf6	Stop White from taking e4 too	The knight guards e4	f6e4
+move	d4 Nf6 Bf4 g6	Make a home for your bishop	The bishop goes to g7	f8g7
+move	d4 Nf6 Bf4 g6 e3 Bg7	Put the bishop on the long diagonal	Looks through the knight at d4	g7d4
+move	d4 Nf6 Bf4 g6 e3 Bg7 Nf3 d6	Take e5 away from White	The bishop on f4 has less to look at	d6e5
+move	d4 Nf6 Bf4 g6 e3 Bg7 Nf3 d6 Be2 O-O	Get your king safe	King safe, rook ready for e8	f8e8
+move	d4 Nf6 c4 g6	Make a home for your bishop	The bishop goes to g7	f8g7
+move	d4 Nf6 c4 g6 Nc3 Bg7	Put the bishop on the long diagonal	Looks through the knight at d4	g7d4
+move	d4 Nf6 c4 g6 Nc3 Bg7 e4 d6	Stop the pawn from going to e5	e5 is guarded	d6e5
+move	d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O	Get your king safe	King safe, now you can hit the centre	f8f5
+move	d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5	Hit the centre with a pawn	Attacks d4	e5d4
+move	d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5 O-O Nc6	Attack d4 once more	Two attackers on d4	c6d4 e5d4
+move	d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 f3 O-O	Get your king safe	King safe, now you can hit the centre	f8f5
+move	d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 f3 O-O Be3 e5	Hit the centre with a pawn	Attacks d4	e5d4
+move	d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 f4 O-O	Get your king safe	King safe before the centre opens	g8g7
+move	d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 f4 O-O Nf3 c5	Hit the centre from the side	Attacks d4 and opens your bishop	c5d4 g7d4
+move	d4 d5 c4	Attack d5 from the side	Wants to trade a side pawn for a centre pawn	c4d5
+move	d4 d5 c4 Nf6 cxd5	Trade your side pawn for the centre pawn	Black has to take with the knight	d5d6
+move	d4 d5 c4 Nf6 cxd5 Nxd5 e4	Take the whole centre and win time	Two centre pawns, and the knight is hit	e4d5
+move	d4 d5 c4 Nf6 cxd5 Nxd5 e4 Nf6 Nc3	Your pawn on e4 is attacked	Guards e4, one more piece out	c3e4
+move	d4 d5 c4 c6 Nf3	Bring out a piece and watch e5	e5 is yours to jump into	f3e5
+move	d4 d5 c4 c6 Nf3 Nf6 Nc3	Attack d5 once more	Two attackers on d5	c3d5 c4d5
+move	d4 d5 c4 c6 Nf3 Nf6 Nc3 dxc4 a4	Don’t let Black hold the pawn with b5	b5 is under control now	a4b5
+move	d4 d5 c4 c6 Nf3 Nf6 Nc3 dxc4 a4 Bf5 e3	Win the pawn back	The bishop now hits c4	f1c4
+move	d4 d5 c4 dxc4 e3	Win the pawn back calmly	The bishop now hits c4	f1c4
+move	d4 d5 c4 dxc4 e3 b5 a4	Break up the pawn chain	Hits b5 before it’s solid	a4b5
+move	d4 d5 c4 dxc4 e3 b5 a4 c6 axb5	Open the long diagonal	c6 has to take back	b5c6
+move	d4 d5 c4 dxc4 e3 b5 a4 c6 axb5 cxb5 Qf3	The rook on a8 has no guard	The rook can’t get away	f3a8
+move	d4 d5 c4 e6 Nc3	Attack d5 once more	Two attackers on d5	c3d5 c4d5
+move	d4 d5 c4 e6 Nc3 Nf6 Bg5	Pin the knight that guards d5	The knight is tied to the queen	g5d8
+move	d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3	Let your other bishop out	The bishop can move, d4 is solid	f1d3 e3d4
+move	d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3	Bring out your last knight	Guards d4 and watches e5	f3e5
+move	d4 f5	Stop White from taking e4 too	The f-pawn guards e4	f5e4
+move	d4 f5 Bf4 Nf6	Guard e4 a second time	Two guards on e4 now	f6e4 f5e4
+move	d4 f5 Bf4 Nf6 e3 e6	Let your other bishop out	The bishop can move	f8d6
+move	d4 f5 Bf4 Nf6 e3 e6 Nf3 Be7	Clear the way to castle	Nothing stands between king and rook	e8g8
+move	d4 f5 Bf4 Nf6 e3 e6 Nf3 Be7 Bd3 O-O	Get your king safe	King safe, and the rook stands behind the f-pawn	f8f5
+move	d4 f5 c4 Nf6	Guard e4 a second time	Two guards on e4 now	f6e4 f5e4
+move	d4 f5 c4 Nf6 Nc3 e6	Let your other bishop out	The bishop can move	f8b4
+move	d4 f5 c4 Nf6 Nc3 e6 Nf3 Bb4	Pin the knight that fights for e4	The knight is tied to the king	b4e1
+move	d4 f5 e4 fxe4	Take the pawn	A pawn up, and White has to win it back	e4f3
+move	d4 f5 e4 fxe4 Nc3 Nf6	Guard your extra pawn	The knight holds e4	f6e4
+move	d4 f5 e4 fxe4 Nc3 Nf6 Bg5 Nc6	Bring out a piece that hits d4	White has to guard d4	c6d4
+move	e4	Put a pawn in the centre	Frees your queen and bishop	d1h5 f1c4
+move	e4 c5 Nf3	Get d4 ready with a knight	Now the knight helps d4	f3d4
+move	e4 c5 Nf3 Nc6 d4	Open the centre	Open lines for your pieces	d4c5
+move	e4 c5 Nf3 Nc6 d4 cxd4 Nxd4	Win the pawn back	Your knight rules the centre	d4f5 d4b5
+move	e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3	Your pawn on e4 is attacked	Guards e4, one more piece out	c3e4
+move	e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3 e5 Ndb5	Your knight is attacked. d6 looks weak	Aims at the hole on d6	b5d6
+move	e4 c5 Nf3 d6 d4	Open the centre	Open lines for your pieces	d4c5
+move	e4 c5 Nf3 d6 d4 cxd4 Nxd4	Win the pawn back	Your knight rules the centre	d4f5 d4b5
+move	e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3	Your pawn on e4 is attacked	Guards e4, one more piece out	c3e4
+move	e4 c5 Nf3 e6 d4	Open the centre	Open lines for your pieces	d4c5
+move	e4 c5 Nf3 e6 d4 cxd4 Nxd4	Win the pawn back	Your knight rules the centre	d4f5 d4b5
+move	e4 c5 Nf3 e6 d4 cxd4 Nxd4 a6 Bd3	Guard e4 before it’s attacked	e4 is safe, and you can castle	d3e4
+move	e4 c5 Nf3 e6 d4 cxd4 Nxd4 a6 Bd3 Nf6 O-O	Get your king safe	King safe, rook ready for e1	f1e1
+move	e4 c6	Get ready to hit e4	Backs up a pawn on d5	c6d5
+move	e4 c6 d4 d5	Hit the pawn on e4	White has to decide now	d5e4
+move	e4 c6 d4 d5 Nc3 dxe4	Take in the centre	White has to take back	e4c3
+move	e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5	Bring your bishop out with a threat	Attacks the knight on e4	f5e4
+move	e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6	Your bishop is attacked	Safe, and still on a good diagonal	g6c2
+move	e4 c6 d4 d5 e5 Bf5	Bring your bishop out before e6	The bishop is outside the pawns	f5c2
+move	e4 c6 d4 d5 e5 Bf5 Nf3 e6	Let your other bishop out	d5 is solid, the bishop can move	f8b4
+move	e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5	Attack the bottom of White’s pawn chain	Hits d4, which holds e5	c5d4
+move	e4 c6 d4 d5 exd5 cxd5	Take back with a pawn	You keep a pawn in the centre	d5e4 d5c4
+move	e4 c6 d4 d5 exd5 cxd5 Bd3 Nc6	Bring out a piece that hits d4	White has to guard d4	c6d4
+move	e4 c6 d4 d5 exd5 cxd5 Bd3 Nc6 c3 Nf6	Bring out your other knight	Watches e4 and g4	f6e4
+move	e4 c6 d4 d5 exd5 cxd5 Bd3 Nc6 c3 Nf6 Bf4 Bg4	Bring your bishop out before e6	Outside the pawns, and it hits the queen	g4d1
+move	e4 d5	Hit the pawn on e4	White has to react at once	d5e4
+move	e4 d5 e5 Bf5	Bring your bishop out before e6	The bishop is outside the pawns	f5c2
+move	e4 d5 e5 Bf5 d4 e6	Let your other bishop out	d5 is solid, the bishop can move	f8b4
+move	e4 d5 e5 Bf5 d4 e6 Nf3 c5	Attack the bottom of White’s pawn chain	Hits d4, which holds e5	c5d4
+move	e4 d5 exd5 Qxd5	Win the pawn back	Level again	d5g2
+move	e4 d5 exd5 Qxd5 Nc3 Qa5	Your queen is attacked. Find her a safe square	Safe, and she pins the knight later	a5c3	Safe too. There’s a more active square
+move	e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6	Bring out a piece	One step closer to castling	e8g8
+move	e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6 Nf3 c6	Give your queen a way back	She can go home to c7	a5c7
+move	e4 d5 exd5 Qxd5 Nf3 Bg4	Pin the knight to the queen	The knight can’t move without losing the queen	g4d1
+move	e4 d5 exd5 Qxd5 Nf3 Bg4 Be2 Nc6	Bring a piece out so you can castle long	Nothing stands between king and rook	c6d4
+move	e4 e5 Nc3	Guard e4 and keep the f-pawn free	Guards e4, and the f-pawn can go	c3e4 f2f4
+move	e4 e5 Nc3 Nc6 Bc4	Aim at f7, the weak spot	Only the king guards f7	c4f7
+move	e4 e5 Nc3 Nc6 Bc4 Nf6 d3	Guard e4 and free your other bishop	e4 is safe, and the bishop on c1 can move	d3e4 c1g5
+move	e4 e5 Nc3 Nc6 Bc4 Nf6 d3 Bc5 Bg5	Pin a piece to the queen	The knight can’t move without losing the queen	g5d8
+move	e4 e5 Nc3 Nc6 Bc4 Nf6 d3 Bc5 Bg5 h6 Bh4	Keep the pin	The knight is still pinned	h4d8
+move	e4 e5 Nc3 Nf6 f4	Hit the pawn on e5 from the side	Opens the f-file toward f7	f4e5
+move	e4 e5 Nc3 Nf6 f4 d5 fxe5	Take a pawn in the centre	Hits the knight on f6	e5f6
+move	e4 e5 Nc3 Nf6 f4 d5 fxe5 Nxe4 Nf3	Stop a check on h4	No check on h4, and you can castle soon	f3h4
+move	e4 e5 Nc3 Nf6 f4 exf4 e5	Chase the knight away	The knight has no good square	e5f6
+move	e4 e5 Nc3 Nf6 f4 exf4 e5 Ng8 Nf3	Stop a check on h4	No check on h4, and a piece is out	f3h4
+move	e4 e5 Nf3	Attack the pawn on e5	Hits e5 and helps you castle	f3e5
+move	e4 e5 Nf3 Nc6 Bc4	Aim at f7, the weak spot	Only the king guards f7	c4f7
+move	e4 e5 Nf3 Nc6 Bc4 Bc5 c3	Get d4 ready with a pawn	Now d4 has a helper	c3d4
+move	e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3	Your pawn on e4 is attacked	Guards e4, d4 can wait	d3e4
+move	e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O	Get your king safe	King safe, rook ready for e1	f1e1
+move	e4 e5 Nf3 Nc6 Bc4 Bc5 c3 d6 d4	Chase the bishop on c5	Centre taken, bishop hit	d4c5 d4e5
+move	e4 e5 Nf3 Nc6 Bc4 Bc5 c3 d6 d4 exd4 cxd4	Take back with a pawn	Two pawns own the centre	d4c5
+move	e4 e5 Nf3 Nc6 Bc4 Bc5 c3 d6 d4 exd4 cxd4 Bb4+ Nc3	Block the check, develop a piece	Blocks the check and guards e4	c3e4
+move	e4 e5 Nf3 Nc6 Bc4 Nd4 Nxd4	e5 looks free. It’s a trap	The trap is gone
+move	e4 e5 Nf3 Nc6 Bc4 Nd4 Nxd4 exd4 O-O	Get your king safe	You’re ahead: king safe first
+move	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5	Bring a second piece to f7	Two pieces now hit f7	g5f7 c4f7
+move	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 Bc5 Bxf7+	Take f7 and keep your king safe	A pawn, and no castling	f7e8
+move	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 Bc5 Bxf7+ Ke7 Bb3	The king attacks your bishop	Safe, and still aiming at f7	b3f7
+move	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 Qe7 Bxf7+	The queen guards f7 once. Count	Two attackers beat one guard	f7e8
+move	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 Qe7 Bxf7+ Kd8 Bb3	Keep the pawn, save the bishop	A pawn up, king stuck on d8	g5f7
+move	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5	Your bishop is attacked	Bishop safe and a pawn up	d5c6
+move	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Na5 Bb5+	The knight hits your bishop. Win time	Safe, and it’s check	b5e8
+move	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Na5 Bb5+ c6 dxc6	Your bishop is attacked. Trade first	Takes a pawn and keeps the bishop	b5c6
+move	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Na5 Bb5+ c6 dxc6 bxc6 Bd3	Put the bishop somewhere safe	A pawn up, and e4 is ready for your knight	g5e4
+move	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nd4 c3	Ask the knight on d4 to leave	The knight has to move again	c3d4
+move	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nd4 c3 Nf5 O-O	Get your king safe	King safe, still a pawn up	f1e1
+move	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7	Drag the king out	Only the king can take back	f7d8 f7h8
+move	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7 Kxf7 Qf3+	Give check and hit d5	Check, and d5 is hit twice	f3f7 f3d5
+move	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7 Kxf7 Qf3+ Ke6 Nc3	Attack d5 once more	Three pieces hit the pinned d5	c3d5 f3d5 c4d5
+move	e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7 Kxf7 Qf3+ Ke8 Bxd5	Take the piece back	A pawn up, and mate on f7 is next	f3f7 d5f7
+move	e4 e5 Nf3 Nc6 Bc4 d6 d4	Open the centre	Hits e5 and frees your bishop	d4e5 c1g5
+move	e4 e5 Nf3 Nc6 Bc4 d6 d4 Bg4 h3	Ask the bishop what it wants	It has to take or go back	h3g4
+move	e4 e5 Nf3 Nc6 Bc4 d6 d4 Bg4 h3 Bxf3 Qxf3	Take back and keep an eye on f7	Queen and bishop both hit f7	f3f7 c4f7
+move	e4 e5 Nf3 Nc6 Bc4 d6 d4 exd4 Nxd4	Win the pawn back	Your knight rules the centre	d4c6 d4f5
+move	e4 e5 Nf3 Nc6 Bc4 d6 d4 exd4 Nxd4 Nf6 Nc3	Your pawn on e4 is attacked	Guards e4, one more piece out	c3e4
+move	e4 e5 Nf3 Nc6 Bc4 h6 d4	h6 lost time. Open the centre	Open lines for your pieces	d4e5 c1h6
+move	e4 e5 Nf3 Nc6 Bc4 h6 d4 exd4 Nxd4	Win the pawn back	Three pieces to one
+move	e4 e5 Nf3 Nc6 Bc4 h6 d4 exd4 Nxd4 Nf6 Nc3	Your pawn on e4 is attacked	Guards e4, one more piece out	c3e4
+move	e4 e5 Nf3 Nc6 Bc4 h6 d4 exd4 Nxd4 Nxd4 Qxd4	Take the knight back	Nothing can chase your queen	d4g7
+move	e4 e5 Nf3 Nc6 d4	Open the centre at once	Hits e5 and opens lines	d4e5 c1g5
+move	e4 e5 Nf3 Nc6 d4 exd4 Nxd4	Win the pawn back	Your knight rules the centre	d4c6 d4f5
+move	e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Bc5 Be3	Your knight on d4 is attacked	Guards it, and eyes the bishop on c5	e3d4 d4c6
+move	e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Bc5 Be3 Qf6 c3	The queen joins in. Guard d4 once more	d4 now stands firm	c3d4
+move	e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Bc5 Be3 Qf6 c3 Nge7 Bc4	Bring out your last bishop	Aims at f7, and you can castle	c4f7
+move	e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6 Nxc6	Your pawn on e4 is attacked. Trade first	Black’s pawns get worse	c6d8
+move	e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6 Nxc6 bxc6 Bd3	Now guard e4	Guards e4 and clears the way to castle	d3e4
+move	e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nxd4 Qxd4	Take the knight back	Nothing can chase your queen	d4g7
+move	e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nxd4 Qxd4 d6 Nc3	Bring out a piece	One more piece out, and it eyes d5	c3d5
+move	e4 e5 Nf3 Nf6 Nxe5	Black didn’t guard e5	A free pawn for now	e5f7
+move	e4 e5 Nf3 Nf6 Nxe5 Nxe4 Qe2	Attack the knight on e4	If the knight runs, the e-file opens	e2e4
+move	e4 e5 Nf3 Nf6 Nxe5 Nxe4 Qe2 Nf6 Nc6+	Find the discovered check	Check from the queen, and d8 falls	e2e8 c6d8
+move	e4 e5 Nf3 Nf6 Nxe5 d6 Nf3	Your knight is attacked	Safe again. Black takes e4 next	f3d4
+move	e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4 d4	Claim the centre	Room for both bishops	f1d3 c1f4
+move	e4 e5 Nf3 d6 d4	Attack e5 a second time	Two attackers on e5	d4e5 f3e5
+move	e4 e5 Nf3 d6 d4 Bg4 dxe5	The guard of d4 is pinned. Act now	If Black takes back, queens come off	d1d8
+move	e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3	Take the bishop, bring a piece out	Queen out, two bishops left	f3f7
+move	e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3 dxe5 Bc4	Threaten mate	Queen and bishop aim at f7	f3f7 c4f7
+move	e4 e5 Nf3 d6 d4 exd4 Nxd4	Win the pawn back	Your knight rules the centre	d4f5 d4b5
+move	e4 e5 Nf3 d6 d4 exd4 Nxd4 Nf6 Nc3	Your pawn on e4 is attacked	Guards e4, one more piece out	c3e4
+move	e4 e6	Get ready to hit e4	Backs up a pawn on d5	e6d5
+move	e4 e6 d4 d5	Hit the pawn on e4	White has to decide now	d5e4
+move	e4 e6 d4 d5 Nc3 Nf6	Attack e4 once more	Two attackers on e4	f6e4 d5e4
+move	e4 e6 d4 d5 Nc3 Nf6 e5 Nfd7	Your knight is attacked	Safe, and ready to help against e5	d7e5
+move	e4 e6 d4 d5 Nc3 Nf6 e5 Nfd7 f4 c5	Attack the bottom of White’s pawn chain	Hits d4, which holds e5	c5d4
+move	e4 e6 d4 d5 Nc3 Nf6 e5 Nfd7 f4 c5 Nf3 Nc6	Attack d4 once more	Two attackers on d4	c6d4 c5d4
+move	e4 e6 d4 d5 e5 c5	Attack the bottom of White’s pawn chain	Hits d4, which holds e5	c5d4
+move	e4 e6 d4 d5 e5 c5 c3 Nc6	Attack d4 once more	Two attackers on d4	c6d4 c5d4
+move	e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3 Qb6	And once more	Three pieces hit d4, and b2 as well	b6d4 b6b2
+move	e4 e6 d4 d5 exd5 exd5	Take back and free your bishop	The bishop on c8 is open now	c8g4
+move	e4 e6 d4 d5 exd5 exd5 Nf3 Nf6	Bring out a knight	Watches e4, one step closer to castling	f6e4
+move	e4 e6 d4 d5 exd5 exd5 Nf3 Nf6 Bd3 Bd6	Clear the way to castle	Nothing stands between king and rook	e8g8
+move	e4 e6 d4 d5 exd5 exd5 Nf3 Nf6 Bd3 Bd6 O-O O-O	Get your king safe	King safe, rook ready for e8	f8e8

@@ -3,6 +3,9 @@ import Observation
 
 /// One position on the board. The usual mistake plays itself first, with what it allows and what that costs. Then the
 /// player finds `goal` good moves, and a costly one is punished and taken back. The plan ends it.
+///
+/// Or a lesson: small games from the first move on, with a goal before each new move and later without help. Then the plan, and
+/// the player can play on against the engine.
 @MainActor @Observable
 final class Round {
     enum Phase {
@@ -53,10 +56,31 @@ final class Round {
     private static let runUp = 12
     /// So many engine lines fit above the board.
     static let shownLines = 2
+    /// A lesson has no more games than this.
+    private static let most = 6
+    /// A move that costs so much winning chance is worth a comment.
+    private static let slip = 12.0
 
     private(set) var spot: Spot?
     private(set) var phase = Phase.running
-    var side: Side { spot?.side ?? .white }
+    var side: Side { lesson?.side ?? spot?.side ?? .white }
+    /// What the player learns. Nil where the board shows a mistake.
+    private(set) var lesson: Lesson?
+    /// Any answer may come, instead of the one of a lesson.
+    private(set) var isFull = false
+    /// The games of the lesson. What is missed without help comes once more.
+    private(set) var games: [LessonGame] = []
+    private(set) var game = 0
+    /// The lesson is over, and the engine is the opponent.
+    private(set) var isFree = false
+    /// What the player's move does, right after it.
+    private(set) var arrows: [Move] = []
+    /// Whether the player may go on from an earlier position as well.
+    var canBranch: Bool { lesson != nil && (isFree || phase == .ended) }
+    /// Whether the player can move in the position on the board.
+    var canMove: Bool {
+        canBranch ? (phase == .asking || phase == .ended) && shown.count % 2 == side.rawValue : phase == .asking && !isBack
+    }
     /// The moves on the board. While something is shown there, or the player looks back, the game itself is in `path`.
     private(set) var shown: [Move] = []
     private(set) var path: [Move] = []
@@ -93,11 +117,17 @@ final class Round {
     @ObservationIgnored private var hintJob: Task<Void, Never>?
     @ObservationIgnored private var linesJob: Task<Void, Never>?
 
+    /// The goal is shown although this game is without help, because the player went wrong.
+    @ObservationIgnored private var isHelped = false
+    /// The ideas of the plan that the player has carried out.
+    @ObservationIgnored private var carriedOut: Set<Move> = []
+
     init(model: AppModel) { self.model = model }
 
     func clear() {
         stop()
         spot = nil
+        lesson = nil
     }
 
     private func stop() {
@@ -107,8 +137,31 @@ final class Round {
     }
 
     func start(_ spot: Spot) {
-        stop()
+        reset()
         self.spot = spot
+        run { try await self.play(spot) }
+    }
+
+    /// Starts a lesson with its games. `isFull`: a game in which any answer may come.
+    func start(_ lesson: Lesson, _ games: [LessonGame], isFull: Bool = false) {
+        reset()
+        self.lesson = lesson
+        self.games = games
+        self.isFull = isFull
+        run { try await self.begin() }
+    }
+
+    private func reset() {
+        stop()
+        spot = nil
+        lesson = nil
+        games = []
+        game = 0
+        isFree = false
+        isFull = false
+        isHelped = false
+        arrows = []
+        carriedOut = []
         phase = .running
         path = []
         note = Note()
@@ -123,7 +176,6 @@ final class Round {
         isMissed = false
         isAided = false
         isPlayingLine = false
-        run { try await self.play(spot) }
     }
 
     /// Everything on the board happens in one task, and a new one ends the one before.
@@ -173,7 +225,7 @@ final class Round {
     /// Goes on at once while the board shows something, and back to the game from an earlier position.
     func touch() {
         if phase == .running || phase == .showing { isHurried = true }
-        if isBack { look(path.count) }
+        if isBack, !canBranch { look(path.count) }
     }
 
     private func put(_ path: [Move]) {
@@ -263,7 +315,7 @@ final class Round {
         // Asked for now, so that the answer to the player's move comes quickly.
         if let best = try await wait({ await self.model.suggest(for: position) }).first { show(best.score, in: position) }
         // It isn't pointed out before the player has moved, because seeing it is their job.
-        threat = try await wait { await self.model.threat(in: position) }
+        threat = lesson == nil || isFree ? try await wait { await self.model.threat(in: position) } : nil
     }
 
     private func forgetHint() {
@@ -279,15 +331,29 @@ final class Round {
     }
 
     func play(_ move: Move) {
-        guard phase == .asking, !isBack else { return }
+        guard canMove else { return }
         hintJob?.cancel()
         hintJob = nil
-        let before = path
+        // What came after an earlier position is dropped when the player goes on from there.
+        let before = shown
+        if isBack { threat = nil }
+        if canBranch {
+            isFree = true
+            plan = []
+        }
         phase = .thinking
         warning = nil
         note = Note()
         put(before + [move])
-        run { try await self.judge(move, before) }
+        run {
+            if self.isFree {
+                try await self.playOn(move, before)
+            } else if self.lesson != nil {
+                try await self.answer(move, before)
+            } else {
+                try await self.judge(move, before)
+            }
+        }
     }
 
     private func judge(_ move: Move, _ before: [Move]) async throws {
@@ -347,6 +413,7 @@ final class Round {
         }
         put(before)
         show(verdict.bestScore, in: position)
+        if lesson != nil { return try await goalAgain(afterMistake: true) }
         if good == 0, let found {
             // What the first mistake allowed stays the task as long as it is the same.
             if aim?.san != found.san { aim = found }
@@ -360,6 +427,210 @@ final class Round {
             hintStep = 1
         }
         try await prepare()
+    }
+
+    // MARK: Lessons
+
+    private var current: LessonGame { games[game] }
+    private var opponent: String { side.other.name }
+
+    /// One of the games, from the first move on.
+    private func begin() async throws {
+        isMissed = false
+        isHelped = false
+        phase = .thinking
+        put([])
+        whiteChance = 50
+        let isGuided = current.isGuided
+        note = isGuided ? Note() : game > 0 && games[game - 1].isGuided ? Note("New game,", "now without help") : Note("New game,", "watch what \(opponent) plays")
+        try await rest(isGuided ? 350 : 1250)
+        try await goOn()
+    }
+
+    /// The opponent's next move of the line, and then the player's turn.
+    private func goOn() async throws {
+        phase = .thinking
+        let line = current.lesson.line
+        if path.count < line.count, path.position.turn != side {
+            try await rest(current.isGuided ? 420 : 260)
+            put(path + [line[path.count]])
+            try await rest(300)
+        }
+        if path.count >= line.count { return try await finish() }
+        note = goal
+        try await ask()
+    }
+
+    /// The goal of the move to come. Without help, and for moves the player knows, it is only their turn.
+    private var goal: Note {
+        let way = path + [current.lesson.line[path.count]]
+        guard isHelped || current.isGuided && !model.learning.knows(way) else { return Note("Your move") }
+        return Note("", model.courses.step(way)?.goal ?? "")
+    }
+
+    private func answer(_ move: Move, _ before: [Move]) async throws {
+        let way = before + [current.lesson.line[before.count]], step = model.courses.step(way)
+        if move == way.last {
+            let isAlone = hintStep == 0 && !isHelped && !model.showsLines
+            let isNew = isHelped || hintStep > 0 || current.isGuided && !model.learning.knows(way)
+            if isAlone { model.learn(way) } else if !current.isGuided { isMissed = true }
+            isHelped = false
+            forgetHint()
+            good += 1
+            phase = .showing
+            isHurried = false
+            // Words and arrows come only with what is new.
+            if isNew, let step {
+                note = Note("", step.reason, isGood: true)
+                arrows = step.arrows
+                try await pause(2300)
+                arrows = []
+            } else {
+                note = Note("", "Right", isGood: true)
+                try await pause(420)
+            }
+            return try await goOn()
+        }
+        let position = before.position
+        guard let verdict = try await wait({ await self.model.verdict(on: move, in: position) }) else {
+            put(before)
+            note = Note("Engine", "No answer, play again")
+            phase = .asking
+            return
+        }
+        if verdict.best != move, verdict.cost >= Verdict.costly { return try await reject(move, before, verdict) }
+        note = Note("", step?.other ?? "Fine too, but this line goes another way")
+        phase = .showing
+        isHurried = false
+        try await pause(1900)
+        put(before)
+        try await goalAgain(afterMistake: false)
+    }
+
+    /// After a move that was taken back, the goal helps, also where the player should know it.
+    private func goalAgain(afterMistake: Bool) async throws {
+        isHelped = true
+        note = goal
+        phase = .asking
+        if afterMistake, tries > 1, hintStep == 0 {
+            hint = current.lesson.line[path.count]
+            hintStep = 1
+        }
+        try await prepare()
+    }
+
+    /// The end of one game: the next one follows, or the plan.
+    private func finish() async throws {
+        guard let lesson else { return }
+        let item = current, line = item.lesson.line
+        if item.isGuided {
+            model.reach(.learned, in: item.lesson)
+            note = Note("You have an answer to", Array(line.prefix(item.lesson.ply)).position.pretty(line[item.lesson.ply]), isGood: true)
+        } else if isMissed, games.count < Round.most {
+            games.append(item)
+            note = Note("Once more,", "then it sits")
+        } else {
+            if !isMissed { model.reach(.known, in: item.lesson) }
+            note = Note("", isMissed ? "Well done" : "From memory", isGood: true)
+        }
+        phase = .showing
+        isHurried = false
+        try await pause(1400)
+        if game < games.count - 1 {
+            game += 1
+            return try await begin()
+        }
+        if item.lesson != lesson { put(lesson.line) }
+        phase = .ended
+        forgetHint()
+        updateLines()
+        let position = path.position
+        plan = lesson.plan.map { Idea(kind: position.board[$0.from].kind ?? .king, route: [$0.from, $0.to]) }
+        note = Note("", lesson.planText)
+        if let best = try await wait({ await self.model.suggest(for: position) }).first { show(best.score, in: position) }
+    }
+
+    /// From the plan on, the engine is the opponent.
+    func playOn() {
+        guard lesson != nil, phase == .ended, !path.position.legalMoves().isEmpty else { return }
+        isFree = true
+        plan = []
+        note = Note()
+        display(path)
+        run { try await self.respond() }
+    }
+
+    /// A move of the opponent: one of the engine's best three, and seldom a worse one.
+    private func respond() async throws {
+        phase = .thinking
+        let position = path.position
+        if position.turn == side { return try await ask() }
+        if position.legalMoves().isEmpty { return over() }
+        try await rest(400)
+        let found = try await wait { await self.model.suggest(for: position) }
+        guard let best = found.first else { return over() }
+        let weights = found.map { exp(Double($0.score - best.score) / 110) }
+        var left = Double.random(in: 0..<1) * weights.reduce(0, +), reply = best
+        for (item, weight) in zip(found, weights) {
+            reply = item
+            left -= weight
+            if left <= 0 { break }
+        }
+        put(path + [reply.move])
+        show(-reply.score, in: path.position)
+        if path.position.legalMoves().isEmpty { return over() }
+        try await rest(320)
+        note = Note("Your move")
+        // What the opponent leaves behind is named, but not how to take it.
+        if Verdict.winChance(best.score) - Verdict.winChance(reply.score) >= Round.slip {
+            let now = path.position
+            if let take = try await wait({ await self.model.suggest(for: now) }).first, let loose = Comments.loose(now, take.move) {
+                note = Note("\(opponent) left the", loose)
+            }
+        }
+        try await ask()
+    }
+
+    /// The player's moves against the engine aren't taken back. Comments only name what is certain.
+    private func playOn(_ move: Move, _ before: [Move]) async throws {
+        let position = before.position, after = position.after(move), danger = threat
+        if after.legalMoves().isEmpty { return over() }
+        let best = try await wait { await self.model.suggest(for: position) }
+        let verdict = try await wait { await self.model.verdict(on: move, in: position) }
+        let reply = try await wait { await self.model.suggest(for: after) }.first
+        if let verdict, let reply {
+            show(reply.score, in: after)
+            let isPlanned = lesson?.plan.contains(move) == true && carriedOut.insert(move).inserted
+            if verdict.best != move, verdict.cost >= Round.slip {
+                bad += 1
+                let fact = Comments.wrong(position, move, reply: reply)
+                note = Comments.loose(after, reply.move).map { Note("Nothing guards your", $0, isGood: false) }
+                    ?? (fact.label == "Position" ? Note("", "There was something stronger", isGood: false) : Note(fact, isGood: false))
+            } else {
+                let played = best.first { $0.move == move } ?? ScoredMove(move: move, score: verdict.playedScore, line: [move] + reply.line)
+                let own = try await wait { await self.model.threat(in: after) }
+                let fact = Comments.right(position, played, previous: before.last, threat: danger, reply: reply, own: own)
+                good += 1
+                if isPlanned {
+                    note = Note("As planned,", position.san(move), isGood: true)
+                } else if fact.label != "Position", fact.label != "Good move" {
+                    note = Note(fact, isGood: true)
+                }
+            }
+            if note != Note() {
+                phase = .showing
+                isHurried = false
+                try await pause(note.isGood == false ? 1700 : 1100)
+            }
+        }
+        try await respond()
+    }
+
+    private func over() {
+        phase = .ended
+        let position = path.position
+        note = !position.isCheck ? Note("The game is over,", "a draw")
+            : position.turn == side ? Note("Checkmate,", "\(opponent) won", isGood: false) : Note("Checkmate,", "you won", isGood: true)
     }
 
     private func end() async throws {
@@ -378,6 +649,7 @@ final class Round {
 
     /// What to do next, by itself.
     private func showPlan() async throws {
+        if lesson != nil { return }
         let ideas = plan.isEmpty ? try await wait { await self.model.plan(in: self.path.position, for: self.side) } : plan
         if ideas.isEmpty { return }
         plan = ideas
@@ -390,9 +662,9 @@ final class Round {
 
     func help() {
         guard canHint, hintJob == nil else { return }
-        let position = path.position
+        let position = path.position, taught = lesson != nil && !isFree ? current.lesson.line[path.count] : nil
         hintJob = Task {
-            let move = await model.suggest(for: position).first?.move
+            let move = if let taught { taught } else { await model.suggest(for: position).first?.move }
             if Task.isCancelled { return }
             hintJob = nil
             guard let move, phase == .asking else { return }
@@ -404,8 +676,12 @@ final class Round {
 
     var canGoBack: Bool { (phase == .asking || phase == .ended) && !shown.isEmpty }
 
-    /// One move back or forward. The game waits.
-    func step(_ by: Int) { look(shown.count + by) }
+    /// One move back or forward. The game waits. Where the player can go on from an earlier position, it is always their turn there.
+    func step(_ by: Int) {
+        var ply = shown.count + by
+        if canBranch { while ply > 0, ply < path.count, ply % 2 != side.rawValue { ply += by } }
+        look(ply)
+    }
 
     private func look(_ ply: Int) {
         guard phase == .asking || phase == .ended, (0...path.count).contains(ply) else { return }

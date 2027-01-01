@@ -24,8 +24,8 @@ final class LinesState {
     func skip(_ count: Int) { withAnimation(.easeOut(duration: 0.2)) { skipped = count } }
 }
 
-/// All lines the player has had. The layout is the same at every position; only what is in it changes.
-struct LinesTab: View {
+/// All lines the player has had or learned. The layout is the same at every position; only what is in it changes.
+struct TreeTab: View {
     @Environment(AppModel.self) private var model
     let state: LinesState
 
@@ -33,19 +33,32 @@ struct LinesTab: View {
         VStack(spacing: 0) {
             TopRow {
                 Segments(options: Side.allCases.map { ($0, $0.name) }, selection: Binding { state.side } set: { state.show($0) })
+                if !model.username.isEmpty {
+                    Button("My games", systemImage: "clock.arrow.circlepath") { model.showsGames = true }
+                        .labelStyle(.iconOnly)
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(Palette.theme.dim)
+                        .frame(width: 40, height: 44)
+                        .contentShape(.rect)
+                        .buttonStyle(PressStyle())
+                }
             }
-            if model.gameCount == 0 { NoGamesView() } else { GeometryReader { content($0.size) } }
+            if model.gameCount == 0, !model.username.isEmpty, model.learned(state.side).isEmpty { NoGamesView() } else { GeometryReader { content($0.size) } }
         }
     }
 
     private func content(_ space: CGSize) -> some View {
         let side = state.side, path = state.path
         let names = model.names(side).all(on: path), tally = model.tree(side)[path.position.key]?.tally
+        let learned = model.learned(side), planned = model.planned(side)
+        let isThere = tally != nil || path.isEmpty || (learned + planned).contains { $0.starts(with: path) }
         let square = max(80, min((space.width - 38) / 2, space.height * 0.27))
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Strip(path: path, onGo: state.go)
-                Button("Train") { model.train(Branch(side: side, path: path, name: names.first ?? side.name)) }.buttonStyle(KeyStyle())
+                if model.gameCount > 0 {
+                    Button("Train") { model.train(Branch(side: side, path: path, name: names.first ?? side.name)) }.buttonStyle(KeyStyle())
+                }
             }
             .padding(.trailing, 14)
             .frame(height: 52)
@@ -60,27 +73,22 @@ struct LinesTab: View {
             .padding(.top, 4)
             HStack(alignment: .top, spacing: 14) {
                 field("Opening", names.first ?? "All openings").frame(maxWidth: .infinity, alignment: .leading)
-                field("Games", (tally?.total ?? 0).formatted(.number.locale(Locale(identifier: "en_GB")))).frame(width: 62, alignment: .leading)
-                field("Won", tally?.percent ?? "").frame(width: 52, alignment: .leading)
+                if model.gameCount > 0 {
+                    field("Games", (tally?.total ?? 0).formatted(.number.locale(Locale(identifier: "en_GB")))).frame(width: 62, alignment: .leading)
+                    field("Won", tally.flatMap { $0.total > 0 ? $0.percent : nil } ?? "").frame(width: 52, alignment: .leading)
+                }
             }
             .padding(EdgeInsets(top: 9, leading: 16, bottom: 0, trailing: 16))
             .frame(height: 64, alignment: .top)
             .transaction { $0.animation = nil }
-            GeometryReader { Branches(state: state, space: $0.size) }
+            GeometryReader { Branches(state: state, learned: learned, planned: planned, space: $0.size) }
                 .padding(EdgeInsets(top: 6, leading: 18, bottom: 0, trailing: 14))
-            HStack(spacing: 7) {
-                // Keeps its place when there is nothing to explain.
-                if model.hasHole(side, after: []) {
-                    Circle().fill(Palette.theme.bad).frame(width: 7, height: 7)
-                    Text("Leads to an open hole").font(.system(size: 13)).foregroundStyle(Palette.theme.dim)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 26)
-            .padding(.leading, 18)
+            Remark(side: side, path: path)
+                .padding(EdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 14))
+                .frame(height: 50)
         }
         // Another filter can leave no games here.
-        .onChange(of: tally == nil, initial: true) { if tally == nil, !path.isEmpty { state.go([]) } }
+        .onChange(of: isThere, initial: true) { if !isThere { state.go([]) } }
     }
 
     private func field(_ name: String, _ value: String) -> some View {
@@ -90,6 +98,44 @@ struct LinesTab: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(name)
+    }
+}
+
+/// What there is to know about the position, and the way to learn more. Keeps its place when there is nothing to say.
+private struct Remark: View {
+    @Environment(AppModel.self) private var model
+    let side: Side
+    let path: [Move]
+
+    var body: some View {
+        HStack(spacing: 8) {
+            switch model.sign(side, path) {
+            case .mistake:
+                text("Leads to a mistake you repeat", isWarning: true)
+            case .noAnswer(let gap):
+                text("No steady answer to \(Array(gap.path.dropLast()).position.pretty(gap.path.last!)). Try the \(gap.course.name).", isWarning: true)
+                Button("Learn it") { model.open(gap.course, gap.lesson) }.buttonStyle(KeyStyle())
+            case .left(let lesson, let course, let san):
+                text("You learned \(san) here")
+                Button("Repeat") { model.open(course, lesson) }.buttonStyle(KeyStyle(isQuiet: true))
+            case .learn(let course):
+                text(course.name)
+                Button("Learn") { model.open(course) }.buttonStyle(KeyStyle(isQuiet: true))
+            case nil:
+                Color.clear
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func text(_ text: String, isWarning: Bool = false) -> some View {
+        if isWarning { Circle().fill(Palette.theme.bad).frame(width: 7, height: 7) }
+        Text(text)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Palette.theme.dim)
+            .lineLimit(2)
+            .minimumScaleFactor(0.85)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -191,10 +237,13 @@ private struct Strip: View {
     }
 }
 
-/// What was played next, two moves deep. Thicker branches are played more often, and a red dot leads to an open hole.
+/// What was played next, two moves deep. Thicker branches are played more often, and what the player learned has the color of the
+/// app. Dashed is what there is to learn next. A red dot leads to a mistake they repeat, or to a move they have no answer to.
 private struct Branches: View {
     @Environment(AppModel.self) private var model
     let state: LinesState
+    let learned: [[Move]]
+    let planned: [[Move]]
     let space: CGSize
 
     private struct Item: Identifiable {
@@ -250,9 +299,9 @@ private struct Branches: View {
                             Chip(text: item.text, mover: item.mover, isSelected: item.node.depth == 0, height: Branches.height)
                         }
                         .overlay(alignment: .topTrailing) {
-                            if item.node.depth > 0, model.hasHole(side, after: item.node.path) {
+                            if item.node.depth > 0, needsWork(item.node.path) {
                                 Circle().fill(theme.bad).frame(width: 7, height: 7).padding(2).background(theme.background, in: .circle).offset(x: 4, y: -4)
-                                    .accessibilityLabel("Leads to an open hole")
+                                    .accessibilityLabel("Needs work")
                             }
                         }
                         .offset(x: item.x, y: item.y - Branches.height / 2)
@@ -267,7 +316,7 @@ private struct Branches: View {
     }
 
     private func branches(_ items: [Item]) -> some View {
-        let color = Palette.theme.branch, most = Double(max(1, items.first?.node.tally.total ?? 1))
+        let theme = Palette.theme, most = Double(max(1, items.first?.node.tally.total ?? 1))
         return Canvas { context, _ in
             for item in items {
                 guard let parent = item.node.parent else { continue }
@@ -278,16 +327,23 @@ private struct Branches: View {
                 path.move(to: a)
                 path.addCurve(to: b, control1: CGPoint(x: center, y: a.y), control2: CGPoint(x: center, y: b.y))
                 let width = item.node.more != nil ? 1.5 : min(9, max(1.5, 10 * (Double(item.node.tally.total) / most).squareRoot()))
-                context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round))
+                let isLearned = item.node.isLearned, isNext = item.node.isNext && !isLearned
+                context.stroke(
+                    path, with: .color(isLearned || isNext ? theme.accent : theme.branch),
+                    style: StrokeStyle(lineWidth: isLearned ? max(3, width) : width, lineCap: .round, dash: isNext ? [5, 6] : []))
             }
         }
         .accessibilityHidden(true)
     }
 
+    private func needsWork(_ path: [Move]) -> Bool {
+        model.hasHole(state.side, after: path) || model.gaps[state.side]?.contains { $0.path.starts(with: path) } == true
+    }
+
     private var items: [Item] {
         let side = state.side
         let room = min(8, max(5, Int(space.height / 43)))
-        let map = LineMap(tree: model.tree(side), names: model.names(side), path: state.path, room: room, skipped: state.skipped)
+        let map = LineMap(tree: model.tree(side), names: model.names(side), path: state.path, room: room, skipped: state.skipped, learned: learned, next: planned)
         let row = space.height / CGFloat(max(room, map.rows)), top = (space.height - row * CGFloat(map.rows)) / 2
         let columns = [0, space.width * 0.3, space.width * 0.66]
         return map.nodes.map { node in
@@ -297,7 +353,7 @@ private struct Branches: View {
             }
             let before = Array(node.path.dropLast()).position
             let text = node.path.last.map(before.san) ?? "Start"
-            let count = node.depth == 0 ? "" : node.tally.total.formatted(.number.locale(Locale(identifier: "en_GB")))
+            let count = node.depth == 0 || node.tally.total == 0 ? "" : node.tally.total.formatted(.number.locale(Locale(identifier: "en_GB")))
             return Item(
                 id: "\(side.rawValue) \(node.id)", node: node, text: text, mover: node.path.isEmpty ? nil : before.turn, count: count,
                 width: Branches.width(text, Chip.font) + 20, countWidth: Branches.width(count, Branches.countFont), x: x, y: y)

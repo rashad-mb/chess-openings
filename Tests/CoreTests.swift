@@ -422,3 +422,90 @@ final class PlacesTests: XCTestCase {
         XCTAssertEqual(x(2.5, alternates: true), 25, accuracy: 0.001, "on the way back")
     }
 }
+
+final class LessonTests: XCTestCase {
+    private func resource(_ name: String) throws -> String {
+        try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../Resources/\(name)"), encoding: .utf8)
+    }
+    private func moves(_ text: String) -> [Move] { parseMoves(pgn: text, limit: 40) }
+    private func games(_ text: String, _ side: Side, won: Int, lost: Int) -> [Game] {
+        (0..<(won + lost)).map {
+            Game(url: "\(text) \($0)", date: Date(timeIntervalSince1970: Double($0)), timeClass: "blitz", side: side, outcome: $0 < won ? .win : .loss,
+                 opponent: "someone", moves: moves(text))
+        }
+    }
+
+    /// The file can be edited by hand, so everything in it is checked.
+    func testEveryLessonCanBePlayed() throws {
+        let courses = Courses(tsv: try resource("lessons.tsv")), places = Places(try resource("places.txt"))
+        XCTAssertEqual(courses.all.count, 10)
+        XCTAssertEqual(Set(courses.all.map { ObjectIdentifier(places.of([$0.name])!) }).count, 10, "each has its own picture")
+        let text = try resource("lessons.tsv").split(separator: "\n").map { $0.split(separator: "\t", omittingEmptySubsequences: false) }
+        let lengths = text.filter { $0[0] == "lesson" }.map { $0[5].split(separator: " ").count }
+        let all = courses.all.flatMap(\.lessons)
+        XCTAssertEqual(all.map(\.line.count), lengths, "every move is legal")
+        XCTAssertEqual(Set(all.map(\.id)).count, all.count)
+        for lesson in all {
+            XCTAssertEqual(lesson.line.count % 2, 1 - lesson.side.rawValue, "\(lesson.title) ends with the player's move")
+            XCTAssertEqual(lesson.ply % 2, 1 - lesson.side.rawValue, "\(lesson.title) is about the opponent's move")
+            XCTAssertLessThan(lesson.ply, lesson.line.count)
+            for ply in stride(from: lesson.side.rawValue, to: lesson.line.count, by: 2) {
+                XCTAssertNotNil(courses.step(Array(lesson.line.prefix(ply + 1))), "\(lesson.title), move \(ply / 2 + 1)")
+            }
+            var position = lesson.line.position
+            for move in lesson.plan {
+                position = position.with(turn: lesson.side)
+                XCTAssertTrue(position.isLegal(move), "\(lesson.title), plan \(move.uci)")
+                position = position.after(move)
+            }
+        }
+        for line in text where line[0] == "move" { XCTAssertEqual(moves(String(line[1])).count, line[1].split(separator: " ").count, "\(line[1])") }
+    }
+
+    func testGamesOfALesson() throws {
+        let courses = Courses(tsv: try resource("lessons.tsv")), course = courses["Italian Game"]!
+        var learning = Learning()
+        let first = course.lessons[0], second = course.lessons[1]
+        XCTAssertEqual(course.next(learning), first)
+        XCTAssertEqual(courses.games(first, learning, random: (0, 0)).map(\.isGuided), [true, false])
+        learning.reach(.learned, in: first)
+        XCTAssertEqual(courses.games(second, learning, random: (0.9, 0.1)).map(\.lesson), [second, first, second], "an older answer comes as well")
+        XCTAssertEqual(courses.games(first, learning, random: (0, 0)).map(\.isGuided), [false], "known goals don't come again")
+        learning.reach(.known, in: first)
+        learning.reach(.learned, in: first)
+        XCTAssertEqual(learning.state(first), .known)
+        XCTAssertEqual(course.next(learning), second)
+        XCTAssertEqual(course.share(learning), 1 / 17, accuracy: 0.001)
+        XCTAssertEqual(try JSONDecoder().decode(Learning.self, from: JSONEncoder().encode(learning)), learning)
+        XCTAssertEqual(course.drawn(0), first)
+        XCTAssertEqual(course.drawn(1), course.lessons.last)
+    }
+
+    func testGapsAreFilledByWhatWorksBest() throws {
+        let courses = Courses(tsv: try resource("lessons.tsv"))
+        var learning = Learning()
+        let all = games("1. d4 d5", .black, won: 1, lost: 6) + games("1. d4 Nf6", .black, won: 1, lost: 5) + games("1. d4 f5", .black, won: 3, lost: 1)
+            + games("1. e4 c6", .black, won: 2, lost: 8)
+        let tree = GameTree(side: .black, games: all)
+        let gaps = courses.gaps(tree, learning)
+        XCTAssertEqual(gaps.map(\.path), [moves("1. d4")], "1. e4 has a steady answer")
+        XCTAssertEqual(gaps.first?.course.name, "Dutch Defense")
+        XCTAssertEqual(gaps.first?.tried?.total, 4)
+        learning.reach(.learned, in: gaps[0].lesson)
+        XCTAssertTrue(courses.gaps(tree, learning).isEmpty)
+    }
+
+    func testLinesShowWhatWasLearned() throws {
+        let tree = GameTree(side: .white, games: games("1. e4 c5 2. Nf3", .white, won: 2, lost: 1))
+        let names = OpeningNames(book: OpeningBook(tsv: ""), tree: tree)
+        let map = LineMap(tree: tree, names: names, path: moves("1. e4"), room: 8, learned: [moves("1. e4 e5 2. Nf3"), moves("1. e4 c5 2. Nf3")], next: [moves("1. e4 e6 2. d4")])
+        let found = map.nodes.dropFirst().map { "\($0.move!.uci)\($0.isLearned ? " learned" : "")\($0.isNext ? " next" : "") \($0.tally.total)" }
+        XCTAssertEqual(found, ["c7c5 learned 3", "g1f3 learned 3", "e7e5 learned 0", "g1f3 learned 0", "e7e6 next 0", "d2d4 next 0"])
+    }
+
+    func testAMistakeBelongsToALesson() throws {
+        let course = Courses(tsv: try resource("lessons.tsv"))["Italian Game"]!
+        let spot = Spot(side: .white, path: moves("1. e4 e5 2. Nf3 Nc6 3. Bc4 Nd4"), move: Move(uci: "f3e5"))
+        XCTAssertEqual(course.lesson(for: spot)?.title, "The pawn on e5 is bait")
+    }
+}

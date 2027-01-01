@@ -386,3 +386,77 @@ class PlacesTest {
         assertEquals("on the way back", 25f, group(true).frame(2.5f).x, 0.001f)
     }
 }
+
+class LessonTest {
+    private fun resource(name: String) = File(System.getProperty("resources"), name).readText()
+    private val courses by lazy { Courses(resource("lessons.tsv")) }
+    private fun games(text: String, side: Side, won: Int, lost: Int) =
+        List(won + lost) { game(text, if (it < won) Outcome.WIN else Outcome.LOSS, it, side).copy(url = "$text $it") }
+
+    /** The file can be edited by hand, so everything in it is checked. */
+    @Test fun everyLessonCanBePlayed() {
+        val places = Places(resource("places.txt"))
+        assertEquals(10, courses.all.size)
+        assertEquals("each has its own picture", 10, courses.all.map { places.of(listOf(it.name)) }.toSet().size)
+        val text = resource("lessons.tsv").lines().map { it.split('\t') }
+        val all = courses.all.flatMap { it.lessons }
+        assertEquals("every move is legal", text.filter { it[0] == "lesson" }.map { it[5].split(' ').size }, all.map { it.line.size })
+        assertEquals(all.size, all.map { it.id }.toSet().size)
+        for (lesson in all) {
+            val own = lesson.side.ordinal
+            assertEquals("${lesson.title} ends with the player's move", 1 - own, lesson.line.size % 2)
+            assertEquals("${lesson.title} is about the opponent's move", 1 - own, lesson.ply % 2)
+            assertTrue(lesson.ply < lesson.line.size)
+            for (ply in own until lesson.line.size step 2) assertTrue("${lesson.title}, move ${ply / 2 + 1}", courses.step(lesson.line.take(ply + 1)) != null)
+            var position = lesson.line.position
+            for (move in lesson.plan) {
+                position = position.withTurn(lesson.side)
+                assertTrue("${lesson.title}, plan ${move.uci}", position.isLegal(move))
+                position = position.after(move)
+            }
+        }
+    }
+
+    @Test fun gamesOfALesson() {
+        val course = courses["Italian Game"]!!
+        val (first, second) = course.lessons
+        var learning = Learning()
+        assertSame(first, course.next(learning))
+        assertEquals(listOf(true, false), courses.games(first, learning, 0.0 to 0.0).map { it.isGuided })
+        learning = learning.reach(Learning.State.LEARNED, first)
+        assertEquals("an older answer comes as well", listOf(second, first, second), courses.games(second, learning, 0.9 to 0.1).map { it.lesson })
+        assertEquals("known goals don't come again", listOf(false), courses.games(first, learning, 0.0 to 0.0).map { it.isGuided })
+        learning = learning.reach(Learning.State.KNOWN, first).reach(Learning.State.LEARNED, first)
+        assertEquals(Learning.State.KNOWN, learning.state(first))
+        assertSame(second, course.next(learning))
+        assertEquals(1 / 17.0, course.share(learning), 0.001)
+        assertEquals(learning, Json.decodeFromString(Learning.serializer(), Json.encodeToString(Learning.serializer(), learning)))
+        assertSame(first, course.drawn(0.0))
+        assertSame(course.lessons.last(), course.drawn(1.0))
+    }
+
+    @Test fun gapsAreFilledByWhatWorksBest() {
+        val all = games("1. d4 d5", Side.BLACK, 1, 6) + games("1. d4 Nf6", Side.BLACK, 1, 5) + games("1. d4 f5", Side.BLACK, 3, 1) +
+            games("1. e4 c6", Side.BLACK, 2, 8)
+        val tree = GameTree(Side.BLACK, all)
+        val gaps = courses.gaps(tree, Learning())
+        assertEquals("1. e4 has a steady answer", listOf(moves("1. d4")), gaps.map { it.path })
+        assertEquals("Dutch Defense", gaps[0].course.name)
+        assertEquals(4, gaps[0].tried?.total)
+        assertTrue(courses.gaps(tree, Learning().reach(Learning.State.LEARNED, gaps[0].lesson)).isEmpty())
+    }
+
+    @Test fun linesShowWhatWasLearned() {
+        val tree = GameTree(Side.WHITE, games("1. e4 c5 2. Nf3", Side.WHITE, 2, 1))
+        val map = LineMap.of(
+            tree, OpeningNames(OpeningBook(""), tree), moves("1. e4"), 8,
+            learned = listOf(moves("1. e4 e5 2. Nf3"), moves("1. e4 c5 2. Nf3")), next = listOf(moves("1. e4 e6 2. d4")))
+        val found = map.nodes.drop(1).map { "${it.move!!.uci}${if (it.isLearned) " learned" else ""}${if (it.isNext) " next" else ""} ${it.tally.total}" }
+        assertEquals(listOf("c7c5 learned 3", "g1f3 learned 3", "e7e5 learned 0", "g1f3 learned 0", "e7e6 next 0", "d2d4 next 0"), found)
+    }
+
+    @Test fun aMistakeBelongsToALesson() {
+        val spot = Spot(Side.WHITE, moves("1. e4 e5 2. Nf3 Nc6 3. Bc4 Nd4"), move("f3e5"))
+        assertEquals("The pawn on e5 is bait", courses["Italian Game"]!!.lesson(spot)?.title)
+    }
+}
