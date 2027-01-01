@@ -1,5 +1,7 @@
 package com.rashadmb.chess
 
+import kotlinx.coroutines.cancel
+import androidx.lifecycle.viewModelScope
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
@@ -211,8 +213,10 @@ class ScreensTest {
         tab("My games")
         assertEquals("all games at once", minOf(40, model.gameCount), model.reviews.size)
         snap("2-games-loading")
+        reopened(model)
         tab("Fix")
         waitUntil(180_000) { !model.isSearching && model.unreviewed == 0 }
+        reopened(model)
         assertTrue(model.holes.zipWithNext().all { (a, b) -> a.cost >= b.cost })
         val hole = model.holes.first { it.spots[0].move?.uci == "e5f7" }
         assertEquals(5, hole.fell)
@@ -350,6 +354,25 @@ class ScreensTest {
         snap("22-walnut")
         app.runOnUiThread { model.show(Theme.GRAPHITE) }
         withoutAHole(model)
+    }
+
+    /** What a model that starts now, as after closing the app, knows of what [model] has found. */
+    private fun reopened(model: AppModel) {
+        val searched = model.searched
+        val isDone = !model.isSearching
+        lateinit var second: AppModel
+        app.runOnUiThread {
+            model.saveResults()
+            second = AppModel(app.activity.application)
+        }
+        waitUntil(30_000) { second.isReady }
+        println("Reopened: ${second.searched} of ${second.searchable} games, before $searched, done $isDone")
+        assertTrue("the search goes on where it stopped", second.searched >= searched)
+        if (isDone) {
+            assertEquals("nothing is left to search", false, second.isSearching)
+            assertEquals(model.holes, second.holes)
+        }
+        app.runOnUiThread { second.viewModelScope.cancel() }
     }
 
     private fun withoutAHole(model: AppModel) {

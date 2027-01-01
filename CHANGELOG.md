@@ -2,6 +2,12 @@
 
 The section of a version becomes the notes of its release on GitHub.
 
+## 1.3.3
+
+- After you close and reopen Patzer, the search for holes carries on where it stopped. When nothing new is left to check, no progress bar appears.
+- New games no longer make the search start over. Only the new ones are checked.
+- What the search has found is saved as soon as you leave the app.
+
 ## 1.3.2
 
 - Holes: a hole that still needs many clean games no longer pushes the list over the edges of the screen.

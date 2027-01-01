@@ -132,6 +132,19 @@ object Holes {
         return (Verdict.winChance(before.score) - Verdict.winChance(-after.score)).takeIf { it >= MISTAKE }
     }
 
+    /** The games in which a quick look has been taken at every move that needs one. */
+    fun searched(moves: List<OwnMove>, glances: Map<Long, Glance>): Set<String> {
+        val games = moves.mapTo(HashSet()) { it.game.url }
+        for (move in moves) {
+            if (move.game.url !in games) continue
+            // The best move can't be a mistake, and a game that is over has no score.
+            val before = glances[move.position.key]
+            val isKnown = before != null && (before.best == move.move || move.after.key in glances || move.after.legalMoves().isEmpty())
+            if (!isKnown) games.remove(move.game.url)
+        }
+        return games
+    }
+
     /** The moves that seem to cost most, all games taken together, whether they come back or not. */
     fun costliest(moves: List<OwnMove>, glances: Map<Long, Glance>, limit: Int): List<OwnMove> = moves
         .groupBy { it.id }.values

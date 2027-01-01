@@ -30,7 +30,10 @@ struct RootView: View {
                 Tab("My games", systemImage: "clock.arrow.circlepath", value: AppTab.games) { GamesTab().background(Palette.theme.background) }
                 Tab("Lines", systemImage: "arrow.triangle.branch", value: AppTab.lines) { LinesTab(state: lines).background(Palette.theme.background) }
             }
-            .onChange(of: phase, initial: true) { if phase == .active { model.syncIfStale() } }
+            .onChange(of: phase, initial: true) {
+                if phase == .active { model.syncIfStale() }
+                if phase == .background { model.saveResults() }
+            }
         }
     }
 }

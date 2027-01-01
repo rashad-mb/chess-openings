@@ -202,6 +202,17 @@ enum Holes {
         return cost >= mistake ? cost : nil
     }
 
+    /// The games in which a quick look has been taken at every move that needs one.
+    static func searched(_ moves: [OwnMove], _ glances: [UInt64: Glance]) -> Set<String> {
+        var games = Set(moves.map(\.game.url))
+        for move in moves where games.contains(move.game.url) {
+            // The best move can't be a mistake, and a game that is over has no score.
+            let isKnown = glances[move.key].map { $0.best == move.move || glances[move.afterKey] != nil || move.after.legalMoves().isEmpty }
+            if isKnown != true { games.remove(move.game.url) }
+        }
+        return games
+    }
+
     /// The moves that seem to cost most, all games taken together, whether they come back or not.
     static func costliest(_ moves: [OwnMove], _ glances: [UInt64: Glance], limit: Int) -> [OwnMove] {
         let found = moves.grouped { $0.id }.compactMap { id, all in suspicion(all[0], glances).map { (id: id, move: all[0], weight: $0 * Double(all.count)) } }
