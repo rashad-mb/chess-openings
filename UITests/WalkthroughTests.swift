@@ -73,7 +73,7 @@ final class WalkthroughTests: XCTestCase {
     }
 
     private func checkHoles() {
-        tab("Holes")
+        app.buttons["All holes"].tap()
         let hole = app.buttons.matching(identifier: "hole").firstMatch
         XCTAssertTrue(hole.waitForExistence(timeout: 600), "no holes found")
         snap("4-holes")

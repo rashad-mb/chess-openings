@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -48,7 +47,6 @@ import com.rashadmb.chess.R
 
 private enum class Tab(val label: String, val icon: ImageVector) {
     FIX("Fix", Icons.Outlined.GridView),
-    HOLES("Holes", Icons.Outlined.TrackChanges),
     GAMES("My games", Icons.Outlined.History),
     LINES("Lines", Icons.Outlined.AccountTree),
 }
@@ -60,25 +58,35 @@ fun App(model: AppModel) = Surface(Modifier.fillMaxSize(), color = Palette.theme
         return@Surface
     }
     var tab by rememberSaveable { mutableStateOf(Tab.FIX) }
+    // The list of all holes, in the place of the board.
+    var showsHoles by rememberSaveable { mutableStateOf(false) }
     val states = rememberSaveableStateHolder()
     val lines = remember { LinesState() }
-    BackHandler(tab != Tab.FIX) { if (tab != Tab.LINES || !lines.back()) tab = Tab.FIX }
+    BackHandler(tab != Tab.FIX || showsHoles) {
+        if (tab == Tab.FIX) showsHoles = false else if (tab != Tab.LINES || !lines.back()) tab = Tab.FIX
+    }
     Scaffold(
         containerColor = Palette.theme.background,
         bottomBar = {
             NavigationBar(containerColor = Palette.theme.background) {
                 for (item in Tab.entries) {
-                    NavigationBarItem(item == tab, { tab = item }, { Icon(item.icon, null) }, label = { Text(item.label) })
+                    NavigationBarItem(item == tab, {
+                        tab = item
+                        // Fix always opens with the board.
+                        if (item == Tab.FIX) showsHoles = false
+                    }, { Icon(item.icon, null) }, label = { Text(item.label) })
                 }
             }
         },
     ) { padding ->
         Box(Modifier.padding(bottom = padding.calculateBottomPadding())) {
             states.SaveableStateProvider(tab.name) {
-                val toBoard = { tab = Tab.FIX }
+                val toBoard = {
+                    tab = Tab.FIX
+                    showsHoles = false
+                }
                 when (tab) {
-                    Tab.FIX -> FixTab(model)
-                    Tab.HOLES -> HolesTab(model, toBoard)
+                    Tab.FIX -> if (showsHoles) HolesList(model, toBoard) else FixTab(model) { showsHoles = true }
                     Tab.GAMES -> GamesTab(model, toBoard)
                     Tab.LINES -> LinesTab(model, lines, toBoard)
                 }

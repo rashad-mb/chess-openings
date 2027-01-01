@@ -20,7 +20,7 @@ enum GameRange: String, CaseIterable, Identifiable {
     }
 }
 
-enum AppTab { case fix, holes, games, lines }
+enum AppTab { case fix, games, lines }
 
 /// Everything the screens show, and the only place that changes it.
 @MainActor @Observable
@@ -28,6 +28,8 @@ final class AppModel {
     // MARK: State
 
     var tab = AppTab.fix
+    /// The list of all holes, in the place of the board.
+    var showsHoles = false
     private(set) var username: String
     var range: GameRange {
         didSet {
@@ -94,6 +96,8 @@ final class AppModel {
     private let book: OpeningBook
     private var names: [Side: OpeningNames] = [:]
     @ObservationIgnored private var ownMoves: [OwnMove] = []
+    /// The games that the search is through with.
+    @ObservationIgnored private var searchedURLs = Set<String>()
     @ObservationIgnored private var frequent: [Spot] = []
     @ObservationIgnored private var queue = Queue()
     /// The order in which positions came up since the launch.
@@ -172,6 +176,7 @@ final class AppModel {
         syncTask?.cancel()
         username = name
         isReady = false
+        isSearching = true
         UserDefaults.standard.set(name, forKey: "username")
         UserDefaults.standard.removeObject(forKey: "hole")
         if player?.name.lowercased() != name.lowercased() { player = nil }
@@ -255,9 +260,8 @@ final class AppModel {
 
     private func refresh() {
         hasUnshownGames = false
-        isSearching = true
         refreshTask?.cancel()
-        let games = archive.games, start = range.start, timeClass = timeClass, book = book
+        let games = archive.games, start = range.start, timeClass = timeClass, book = book, glances = glances
         refreshTask = Task {
             let work = Task.detached(priority: .userInitiated) {
                 let shown = games.filter { $0.date >= start && (timeClass == nil || $0.timeClass == timeClass) }
@@ -269,20 +273,24 @@ final class AppModel {
                     names[side] = OpeningNames(book: book, tree: tree)
                 }
                 let frequent = trees.values.flatMap { $0.frequent() }.sorted { ($0.games, $1.id) > ($1.games, $0.id) }
-                return (trees, names, frequent, OwnMove.of(shown))
+                let moves = OwnMove.of(shown)
+                return (trees, names, frequent, moves, Holes.searched(moves, glances))
             }
             let result = await work.value
             if Task.isCancelled { return }
-            (trees, names, frequent, ownMoves) = result
+            (trees, names, frequent, ownMoves, searchedURLs) = result
             searchable = Set(ownMoves.map(\.game.url)).count
-            searched = 0
-            await findHoles()
+            searched = searchedURLs.count
+            let waiting = await findHoles()
             if Task.isCancelled { return }
+            // Everything found earlier still holds. Most of the time, only a few new games are left, or nothing at all.
+            isSearching = searched < searchable || waiting.contains { looks[$0.id] == nil }
             isReady = true
             updateReviews()
             if round.spot == nil { startNext() }
             // The search takes a while, so a few games come before it.
             await reviewGames(5)
+            await lookAtSuspects()
             for games in AppModel.stages {
                 await searchHoles(games)
                 // All games together can take very long, and the list of games shouldn't wait for that.
@@ -329,6 +337,9 @@ final class AppModel {
         if Task.isCancelled { return }
         var seen = Set<String>()
         let latest = ownMoves.map(\.game).filter { seen.insert($0.url).inserted }.sorted { $0.date > $1.date }.prefix(games)
+            .filter { !searchedURLs.contains($0.url) }
+        // Without new games, one look at the results is enough.
+        if latest.isEmpty, games < .max { return }
         let byGame = Dictionary(grouping: ownMoves) { $0.game.url }
         var count = 0
         func glance(_ key: UInt64, _ position: Position) async -> Glance? {
@@ -341,20 +352,20 @@ final class AppModel {
             if count % 200 == 0 { Store.saveSoon(glances, "glances") }
             return found
         }
-        for (i, game) in latest.enumerated() {
+        for game in latest {
             for move in byGame[game.url] ?? [] {
                 // The best move can't be a mistake.
                 if let before = await glance(move.key, move.position), before.best != move.move { _ = await glance(move.afterKey, move.after) }
                 if Task.isCancelled { break }
             }
             if Task.isCancelled { break }
-            if i >= searched { searched = i + 1 }
+            searchedURLs.insert(game.url)
+            searched = searchedURLs.count
         }
         // Also when newer games interrupt this.
         if count > 0 { Store.saveSoon(glances, "glances") }
         if Task.isCancelled { return }
-        await look(at: findHoles().filter { looks[$0.id] == nil }.grouped { $0.id }
-            .sorted { ($0.items.count, $1.key) > ($1.items.count, $0.key) }.map(\.items[0]))
+        await lookAtSuspects()
         // Without a hole, the costliest single mistakes are what there is to train.
         // What costs most at first sight often turns out fine, so more of them follow until a few are certain.
         var limit = AppModel.singles
@@ -365,6 +376,20 @@ final class AppModel {
         }
         if Task.isCancelled { return }
         updateReviews()
+    }
+
+    /// A longer look at what looks bad in several games.
+    private func lookAtSuspects() async {
+        await look(at: findHoles().filter { looks[$0.id] == nil }.grouped { $0.id }
+            .sorted { ($0.items.count, $1.key) > ($1.items.count, $0.key) }.map(\.items[0]))
+    }
+
+    /// iOS may end the app at any time once it is in the background, so what the search has found is saved before.
+    func saveResults() {
+        Store.saveSoon(glances, "glances")
+        ProcessInfo.processInfo.performExpiringActivity(withReason: "Saving results") { isExpired in
+            if !isExpired { Store.finish() }
+        }
     }
 
     /// A longer look at each of these moves.
@@ -384,6 +409,15 @@ final class AppModel {
             await findHoles()
         }
     }
+
+    /// What the board shows during the first search: the mistakes found so far, then the latest games.
+    var replays: [(id: String, side: Side, opening: String, path: [Move], slip: Move?)] {
+        mistakes.map { ($0.id, $0.side, book.name(of: $0.path)?.family ?? "Opening", $0.path, $0.move) }
+            + reviews.map { ($0.id, $0.side, $0.opening, $0.path, $0.slip?.move) }
+    }
+
+    /// How far the search is, from 0 to 1. The number of games is only known when all are in.
+    var searchedShare: Double { isSyncing || searchable == 0 ? 0 : Double(searched) / Double(searchable) }
 
     /// What to say about a position that isn't part of a hole. Nil where nothing has to be said.
     var standIn: (state: String, position: String)? {
@@ -532,6 +566,7 @@ final class AppModel {
         isVisit = false
         take(Queue(hole))
         tab = .fix
+        showsHoles = false
     }
 
     /// From now on, only positions of a branch come up.
@@ -540,6 +575,7 @@ final class AppModel {
         isVisit = false
         take(Queue(spots(branch)))
         tab = .fix
+        showsHoles = false
     }
 
     /// Trains what happened in a game.
@@ -547,6 +583,7 @@ final class AppModel {
         isVisit = true
         round.start(review.spot(repeats: repeats(review)))
         tab = .fix
+        showsHoles = false
     }
 
     /// Back from a single game, or from a branch, to the mix of all openings.
@@ -683,4 +720,7 @@ enum Store {
     static func saveSoon(_ value: some Encodable & Sendable, _ name: String) {
         queue.async { save(value, name) }
     }
+
+    /// Waits until everything is saved.
+    static func finish() { queue.sync {} }
 }

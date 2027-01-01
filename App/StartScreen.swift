@@ -5,6 +5,8 @@ struct StartScreen: View {
     @Environment(AppModel.self) private var model
     @State private var name = ""
     @State private var demo = Demo()
+    @State private var replay = Replay()
+    @Environment(\.accessibilityReduceMotion) private var isCalm
     @FocusState private var isTyping: Bool
 
     var body: some View {
@@ -32,15 +34,14 @@ struct StartScreen: View {
                     .animation(.easeOut(duration: 0.26), value: text)
                     .frame(height: 46, alignment: .top)
                 if board > 90 {
+                    let moves = isLoading ? replay.moves : demo.moves
                     BoardView(
-                        position: demo.moves.position, side: .white, lastMove: demo.moves.last,
-                        warning: demo.warning.map { Warning(answer: $0, guardian: nil) }, corners: 10, good: demo.good)
+                        position: moves.position, side: isLoading ? replay.side : .white, lastMove: moves.last,
+                        arrows: isLoading ? replay.slip.map { [Arrow(move: $0, color: Palette.theme.bad)] } ?? [] : [],
+                        warning: isLoading ? nil : demo.warning.map { Warning(answer: $0, guardian: nil) }, corners: 10, good: demo.good)
                         .frame(width: board, height: board)
-                    Group {
-                        if isLoading { SearchProgress().frame(width: board) } else { HStack(spacing: 7) { ForEach(0..<9, id: \.self, content: dot) } }
-                    }
-                    .frame(height: 18)
-                    .padding(.top, 13)
+                    Group { if isLoading { ReplayLine(replay: replay) } else { HStack(spacing: 7) { ForEach(0..<9, id: \.self, content: dot) } } }
+                        .frame(width: board, height: 31, alignment: .bottom)
                 }
                 Spacer(minLength: 0)
                 Group { if isLoading { Facts() } else { question } }
@@ -53,7 +54,7 @@ struct StartScreen: View {
         .padding(.horizontal, 24)
         .padding(.vertical, 14)
         .background(Palette.theme.background, ignoresSafeAreaEdges: .all)
-        .task(id: isLoading) { if isLoading { demo.reset() } else { await demo.run() } }
+        .task(id: isLoading) { if isLoading { await replay.run(model, isCalm: isCalm) } else { await demo.run() } }
     }
 
     private var question: some View {
@@ -97,6 +98,75 @@ struct StartScreen: View {
             .frame(width: 12, height: 12)
             .animation(.easeOut(duration: 0.25), value: isOut)
             .accessibilityHidden(true)
+    }
+}
+
+/// The player's own latest games, one after the other, while the search runs. Where it has found a mistake, they stop at it.
+@MainActor @Observable
+private final class Replay {
+    private(set) var moves: [Move] = []
+    private(set) var side = Side.white
+    private(set) var opening = ""
+    private(set) var slip: Move?
+
+    func run(_ model: AppModel, isCalm: Bool) async {
+        func rest(_ milliseconds: Int) async throws { try await Task.sleep(for: .milliseconds(milliseconds)) }
+        var seen = Set<String>()
+        do {
+            while true {
+                let left = model.replays.filter { !seen.contains($0.id) }
+                // What has a mistake comes first.
+                guard let game = left.first(where: { $0.slip != nil }) ?? left.first else {
+                    seen = []
+                    try await rest(200)
+                    continue
+                }
+                seen.insert(game.id)
+                slip = nil
+                side = game.side
+                opening = game.opening
+                moves = []
+                try await rest(500)
+                if !isCalm {
+                    for count in 1..<max(1, game.path.count) {
+                        moves = Array(game.path.prefix(count))
+                        try await rest(260)
+                    }
+                }
+                moves = game.path
+                try await rest(450)
+                slip = game.slip
+                try await rest(slip != nil || isCalm ? 2200 : 700)
+            }
+        } catch {
+            // The first position is on the board.
+        }
+    }
+}
+
+/// How far the search is, along the edge of the board, and the game that the board shows.
+private struct ReplayLine: View {
+    @Environment(AppModel.self) private var model
+    let replay: Replay
+
+    var body: some View {
+        let theme = Palette.theme
+        VStack(spacing: 6) {
+            GeometryReader { space in
+                Capsule().fill(theme.raised)
+                Capsule().fill(theme.accent).frame(width: space.size.width * model.searchedShare).animation(.easeOut(duration: 0.3), value: model.searchedShare)
+            }
+            .frame(height: 3)
+            HStack {
+                Text(replay.opening).foregroundStyle(theme.dim)
+                Spacer(minLength: 8)
+                if let slip = replay.slip { Text(replay.moves.position.san(slip)).foregroundStyle(theme.bad) }
+            }
+            .font(.system(size: 15, weight: .semibold))
+            .lineLimit(1)
+            .frame(height: 18)
+        }
+        .accessibilityHidden(true)
     }
 }
 

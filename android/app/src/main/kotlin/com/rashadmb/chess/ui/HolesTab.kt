@@ -44,9 +44,9 @@ import java.util.Locale
 
 /** All mistakes that keep coming back, costliest first, those that happened twice, and those that are gone. */
 @Composable
-fun HolesTab(model: AppModel, toBoard: () -> Unit) = Column(Modifier.fillMaxSize()) {
+fun HolesList(model: AppModel, toBoard: () -> Unit) = Column(Modifier.fillMaxSize()) {
     var showsClosed by rememberSaveable { mutableStateOf(false) }
-    TopRow(model) { Segments(listOf(false to "Open", true to "Closed"), showsClosed, Modifier.weight(1f)) { showsClosed = it } }
+    TopRow(model, toBoard) { Segments(listOf(false to "Open", true to "Closed"), showsClosed, Modifier.weight(1f)) { showsClosed = it } }
     if (model.gameCount == 0) {
         NoGames(model)
         return
@@ -85,9 +85,7 @@ fun HolesTab(model: AppModel, toBoard: () -> Unit) = Column(Modifier.fillMaxSize
 @Composable
 fun SearchProgress(model: AppModel, modifier: Modifier = Modifier) {
     val theme = Palette.theme
-    // The number of games is only known when all are in.
-    val share = if (model.isSyncing || model.searchable == 0) 0f else model.searched.toFloat() / model.searchable
-    val shown by animateFloatAsState(share, tween(300), label = "searched")
+    val shown by animateFloatAsState(model.searchedShare, tween(300), label = "searched")
     Row(modifier.fillMaxWidth().height(18.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Box(Modifier.weight(1f).height(6.dp).clip(CircleShape).background(theme.raised)) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(shown).clip(CircleShape).background(theme.accent))

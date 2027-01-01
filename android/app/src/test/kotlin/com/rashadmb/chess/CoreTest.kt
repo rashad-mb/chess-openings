@@ -136,6 +136,16 @@ class CoreTest {
         return glances
     }
 
+    @Test fun theSearchGoesOnWhereItStopped() {
+        val old = game("$safe d6", Outcome.WIN, 0)
+        val new = game("$fallen d6", Outcome.WIN, 1)
+        val known = glances(OwnMove.of(listOf(old)), 0)
+        assertEquals("only the new game is left", setOf(old.url), Holes.searched(OwnMove.of(listOf(old, new)), known))
+        assertEquals(emptySet<String>(), Holes.searched(OwnMove.of(listOf(old, new)), emptyMap()))
+        val mate = OwnMove.of(listOf(game("1. e4 f6 2. d4 g5 3. Qh5#", Outcome.WIN, 2)))
+        assertEquals("there is nothing to look at after mate", 1, Holes.searched(mate, glances(mate, 0) - mate.last().after.key).size)
+    }
+
     @Test fun theCostliestSingleMistakeIsFoundWithoutAHole() {
         val all = OwnMove.of(listOf(game("$fallen Bxf2+", Outcome.LOSS, 0), game("$safe d6", Outcome.WIN, 1)))
         assertEquals(listOf("f1e1"), Holes.costliest(all, glances(all, 300), 8).map { it.move.uci })

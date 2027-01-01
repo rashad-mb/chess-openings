@@ -28,5 +28,6 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         model.isVisible = false
+        model.saveResults()
     }
 }

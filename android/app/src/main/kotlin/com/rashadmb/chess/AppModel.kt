@@ -154,6 +154,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         private set
     private var verdicts = emptyMap<String, Verdict>()
     private var glances = emptyMap<Long, Glance>()
+    /** Not yet in [glances], and not saved. */
+    private val newGlances = HashMap<Long, Glance>()
+    /** The games that the search is through with. */
+    private var searchedUrls = HashSet<String>()
     private var looks = emptyMap<String, Look>()
     private val suggestions = HashMap<String, List<ScoredMove>>()
 
@@ -270,6 +274,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         syncJob?.cancel()
         username = name
         isReady = false
+        isSearching = true
         settings.edit().putString("username", name).remove("hole").apply()
         if (!name.equals(player?.name, ignoreCase = true)) player = null
         isSyncing = true
@@ -353,8 +358,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private fun refresh() {
         hasUnshownGames = false
-        isSearching = true
         refreshJob?.cancel()
+        saveResults()
+        val glances = glances
         val archive = archive
         val start = range.start.epochSecond
         val timeClass = timeClass
@@ -367,20 +373,25 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     val names = trees.mapValues { OpeningNames(book, it.value) }
                     val frequent = trees.values.flatMap { it.frequent() }.sortedByDescending { it.games }
                     val moves = OwnMove.of(shown)
+                    val searched = Holes.searched(moves, glances)
                 }
             }
             trees = found.trees
             names = found.names
             ownMoves = found.moves
             searchable = found.moves.distinctBy { it.game.url }.size
-            searched = 0
+            searchedUrls = HashSet(found.searched)
+            searched = searchedUrls.size
             frequent = found.frequent
+            // Everything found earlier still holds. Most of the time, only a few new games are left, or nothing at all.
+            val waiting = findHoles()
+            isSearching = searched < searchable || waiting.any { it.id !in looks }
             isReady = true
-            findHoles()
             updateReviews()
             if (round.spot == null) startNext()
             // The search takes a while, so a few games come before it.
             reviewGames(5)
+            lookAtSuspects()
             for (games in STAGES) {
                 searchHoles(games)
                 // All games together can take very long, and the list of games shouldn't wait for that.
@@ -417,44 +428,42 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Goes through the latest games: a quick look at every position, then a longer one at what looks bad in several games. */
     private suspend fun searchHoles(games: Int) {
         val latest = ownMoves.map { it.game }.distinctBy { it.url }.sortedByDescending { it.date }.take(games).mapTo(HashSet()) { it.url }
-        val moves = ownMoves.filter { it.game.url in latest }.sortedByDescending { it.game.date }
-        val known = HashMap(glances)
-        var count = 0
-        suspend fun glance(position: Position): Glance? = known[position.key] ?: run {
+            .also { it.removeAll(searchedUrls) }
+        // Without new games, one look at the results is enough.
+        if (latest.isEmpty() && games < Int.MAX_VALUE) return
+        suspend fun glance(position: Position): Glance? = glances[position.key] ?: newGlances[position.key] ?: run {
             letScreensGoFirst()
             val found = inBackground { Engine.glance(position) } ?: return@run null
-            known[position.key] = found
-            if (++count % 200 == 0) keep(known)
+            newGlances[position.key] = found
+            if (newGlances.size >= 200) saveResults()
             found
         }
-        val seen = HashSet<String>()
-        try {
+        val byGame = ownMoves.filter { it.game.url in latest }.groupBy { it.game }
+        for ((game, moves) in byGame.entries.sortedByDescending { it.key.date }) {
             for (move in moves) {
-                // A game counts once the next one begins.
-                if (move.game.url !in seen) {
-                    searched = maxOf(searched, seen.size)
-                    seen.add(move.game.url)
-                }
                 val before = glance(move.position) ?: continue
                 // The best move can't be a mistake.
                 if (before.best != move.move) glance(move.after)
             }
-            searched = maxOf(searched, seen.size)
-        } finally {
-            // Also when newer games interrupt this.
-            if (count > 0) keep(known)
+            searchedUrls.add(game.url)
+            searched = searchedUrls.size
         }
-        look(findHoles().filter { it.id !in looks }.groupBy { it.id }.values.sortedByDescending { it.size }.map { it[0] })
+        saveResults()
+        lookAtSuspects()
         // Without a hole, the costliest single mistakes are what there is to train.
         // What costs most at first sight often turns out fine, so more of them follow until a few are certain.
         var limit = SINGLES
         while (limit <= SINGLES * 3 && holes.none { !it.isClosed }) {
-            look(Holes.costliest(moves, glances, limit).filter { it.id !in looks })
+            look(Holes.costliest(ownMoves, glances, limit).filter { it.id !in looks })
             if (mistakes.size >= CERTAIN) break
             limit += SINGLES
         }
         updateReviews()
     }
+
+    /** A longer look at what looks bad in several games. */
+    private suspend fun lookAtSuspects() =
+        look(findHoles().filter { it.id !in looks }.groupBy { it.id }.values.sortedByDescending { it.size }.map { it[0] })
 
     /** A longer look at each of these moves. */
     private suspend fun look(waiting: List<OwnMove>) {
@@ -476,10 +485,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun keep(found: Map<Long, Glance>) {
-        glances = HashMap(found)
+    /** Android may end the app at any time once it is in the background, so what the search has found is saved before. */
+    fun saveResults() {
+        if (newGlances.isEmpty()) return
+        glances = glances + newGlances
+        newGlances.clear()
         store.save("glances", glanceMap, glances)
     }
+
+    /** What the board shows during the first search: the mistakes found so far, then the latest games. */
+    val replays get() = mistakes.map { Replay(it.id, it.side, book.name(it.path)?.family ?: "Opening", it.path, it.move) } +
+        reviews.map { Replay(it.game.url, it.side, it.opening, it.path, it.slip?.move) }
+
+    class Replay(val id: String, val side: Side, val opening: String, val path: List<Move>, val slip: Move?)
+
+    /** How far the search is, from 0 to 1. The number of games is only known when all are in. */
+    val searchedShare get() = if (isSyncing || searchable == 0) 0f else searched.toFloat() / searchable
 
     /** What to say about a position that isn't part of a hole. Null where nothing has to be said. */
     val standIn: Pair<String, String>? get() {

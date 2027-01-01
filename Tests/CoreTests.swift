@@ -174,6 +174,16 @@ final class HoleTests: XCTestCase {
         return glances
     }
 
+    func testTheSearchGoesOnWhereItStopped() {
+        let old = GameTests.game("\(safe) d6", .win, day: 0), new = GameTests.game("\(fallen) d6", .win, day: 1)
+        let mate = GameTests.game("1. e4 f6 2. d4 g5 3. Qh5#", .win, day: 2), known = glances(OwnMove.of([old]), cost: 0)
+        XCTAssertEqual(Holes.searched(OwnMove.of([old, new]), known), [old.url], "only the new game is left")
+        XCTAssertEqual(Holes.searched(OwnMove.of([old, new]), [:]), [])
+        var mated = glances(OwnMove.of([mate]), cost: 0)
+        mated[OwnMove.of([mate]).last!.afterKey] = nil
+        XCTAssertEqual(Holes.searched(OwnMove.of([mate]), mated), [mate.url], "there is nothing to look at after mate")
+    }
+
     func testTheCostliestSingleMistakeIsFoundWithoutAHole() {
         let games = [GameTests.game("\(fallen) Bxf2+", .loss, day: 0), GameTests.game("\(safe) d6", .win, day: 1)], all = OwnMove.of(games)
         XCTAssertEqual(Holes.costliest(all, glances(all, cost: 300), limit: 8).map(\.move.uci), ["f1e1"])
