@@ -45,6 +45,7 @@ import com.rashadmb.chess.core.PlaceDrawing
 import com.rashadmb.chess.core.PlaceDrawing.Item
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import kotlin.math.tan
 
 /** Seconds that all drawings move by. Stands still where nothing moves, and when animations are turned off. */
@@ -134,8 +135,8 @@ private const val WIDTH = 390f
 private val lit = SolidColor(Color(0xFFFFD384))
 private val unlit = SolidColor(Color(0xFF120B14))
 
-/** Three of four windows at most. They light up one by one, spread over the picture, as [share] grows from 0 to 1. */
-private fun isLit(window: Int, share: Float) = window % 4 != 3 && window * 37 % 100 < share * 100
+/** Three of four windows at most. They light up one by one, spread over the picture, as [share] grows from 0 to 1, and the first ones sooner. */
+private fun isLit(window: Int, share: Float) = window % 4 != 3 && window * 37 % 100 < sqrt(share) * 100
 
 private fun DrawScope.draw(part: Art.Part, seconds: Float, share: Float, opacity: Float = 1f) {
     when (part) {

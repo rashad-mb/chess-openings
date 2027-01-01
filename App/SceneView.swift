@@ -107,8 +107,8 @@ private extension GraphicsContext {
     static let lit = Shading.color(Color(rgba: 0xFFD3_84FF))
     static let unlit = Shading.color(Color(rgba: 0x120B_14FF))
 
-    /// Three of four windows at most. They light up one by one, spread over the picture, as `share` grows from 0 to 1.
-    private func isLit(_ window: Int, _ share: Double) -> Bool { window % 4 != 3 && Double(window * 37 % 100) < share * 100 }
+    /// Three of four windows at most. They light up one by one, spread over the picture, as `share` grows from 0 to 1, and the first ones sooner.
+    private func isLit(_ window: Int, _ share: Double) -> Bool { window % 4 != 3 && Double(window * 37 % 100) < share.squareRoot() * 100 }
 
     /// `opacity` is that of the groups around the part.
     func draw(_ part: Art.Part, seconds: Double, share: Double, opacity: Double = 1) {

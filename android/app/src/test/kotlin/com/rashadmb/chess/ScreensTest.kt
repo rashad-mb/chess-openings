@@ -99,10 +99,10 @@ private object MadeUpGames : GameSource {
     }
 }
 
-/** Goes through every screen with the real engine, and saves a picture of each in build/screenshots. */
+/** What the tests need to go through the screens with the real engine. Pictures of them go to build/screenshots. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-420dpi")
-class ScreensTest {
+abstract class Screens {
     private lateinit var lichess: FakeLichess
     val app = createAndroidComposeRule<MainActivity>()
 
@@ -116,13 +116,13 @@ class ScreensTest {
         override fun after() = lichess.close()
     }).around(app)
 
-    private val folder = File(System.getProperty("screenshots")!!)
+    protected val folder = File(System.getProperty("screenshots")!!)
 
     @Before fun prepare() {
         folder.mkdirs()
     }
 
-    private fun snap(name: String) {
+    protected fun snap(name: String) {
         app.waitForIdle()
         val screen = app.activity.window.decorView
         val image = Bitmap.createBitmap(screen.width, screen.height, Bitmap.Config.ARGB_8888)
@@ -136,41 +136,41 @@ class ScreensTest {
         File(folder, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun waitUntil(milliseconds: Long, condition: () -> Boolean) = app.waitUntil(milliseconds) {
+    protected fun waitUntil(milliseconds: Long, condition: () -> Boolean) = app.waitUntil(milliseconds) {
         // Android's clock stands still in tests, but the breaks between searches need it.
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
         condition()
     }
 
-    private fun waitFor(matcher: SemanticsMatcher, milliseconds: Long = 30_000) = try {
+    protected fun waitFor(matcher: SemanticsMatcher, milliseconds: Long = 30_000) = try {
         waitUntil(milliseconds) { app.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
     } catch (e: ComposeTimeoutException) {
         snap("failed")
         throw AssertionError("Never saw ${matcher.description}", e)
     }
 
-    private fun tap(text: String, substring: Boolean = false) {
+    protected fun tap(text: String, substring: Boolean = false) {
         waitFor(hasText(text, substring))
         app.onAllNodesWithText(text, substring).onFirst().performClick()
     }
 
-    private fun tab(name: String) {
+    protected fun tab(name: String) {
         app.onNode(hasText(name) and hasClickAction() and isSelectable()).performClick()
         app.waitForIdle()
     }
 
-    private fun openGames() {
+    protected fun openGames() {
         tab("Tree")
         app.onNodeWithContentDescription("My games").performClick()
         app.waitForIdle()
     }
 
-    private fun closeSheet() {
+    protected fun closeSheet() {
         app.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).onFirst().performSemanticsAction(SemanticsActions.Dismiss)
         app.waitForIdle()
     }
 
-    private fun square(name: String, side: Side) {
+    protected fun square(name: String, side: Side) {
         val x = if (side == Side.WHITE) name[0] - 'a' else 'h' - name[0]
         val y = if (side == Side.WHITE) '8' - name[1] else name[1] - '1'
         app.onNode(hasContentDescription("Board", substring = true)).performTouchInput {
@@ -180,28 +180,31 @@ class ScreensTest {
     }
 
     /** Without blocking the main thread, which a screen's search may need to finish. */
-    private fun ranked(position: Position, count: Int): List<ScoredMove> {
+    protected fun ranked(position: Position, count: Int): List<ScoredMove> {
         val search = CoroutineScope(Dispatchers.Default).async { Engine.best(position, count) }
         waitUntil(60_000) { search.isCompleted }
         return runBlocking { search.await() }
     }
 
-    private val round get() = app.activity.model.let { if (it.lessonRound.lesson != null) it.lessonRound else it.round }
+    protected val round get() = app.activity.model.let { if (it.lessonRound.lesson != null) it.lessonRound else it.round }
 
-    private fun waitForTurn() = try {
+    protected fun waitForTurn() = try {
         waitUntil(60_000) { round.phase == Round.Phase.ASKING || round.phase == Round.Phase.ENDED }
     } catch (e: ComposeTimeoutException) {
         snap("failed")
         throw AssertionError("Stuck in ${round.phase}: ${round.note}", e)
     }
 
-    private fun play(move: Move) {
+    protected fun play(move: Move) {
         square(squareName(move.from), round.side)
         square(squareName(move.to), round.side)
     }
 
-    private fun best() = ranked(round.path.position, 3).first().move
+    protected fun best() = ranked(round.path.position, 3).first().move
+}
 
+/** Somebody with an account: every screen but the lessons. */
+class ScreensTest : Screens() {
     @Test fun walkthrough() {
         waitFor(hasText("You fix it on the board"))
         snap("1-start")
@@ -366,7 +369,62 @@ class ScreensTest {
         withoutAHole(model)
     }
 
-    /** Somebody without an account learns an opening. */
+    /** What a model that starts now, as after closing the app, knows of what [model] has found. */
+    private fun reopened(model: AppModel) {
+        val searched = model.searched
+        val isDone = !model.isSearching
+        lateinit var second: AppModel
+        app.runOnUiThread {
+            model.saveResults()
+            second = AppModel(app.activity.application)
+        }
+        waitUntil(30_000) { second.isReady }
+        println("Reopened: ${second.searched} of ${second.searchable} games, before $searched, done $isDone")
+        assertTrue("the search goes on where it stopped", second.searched >= searched)
+        if (isDone) {
+            assertEquals("nothing is left to search", false, second.isSearching)
+            assertEquals(model.holes, second.holes)
+        }
+        app.runOnUiThread { second.viewModelScope.cancel() }
+    }
+
+    private fun withoutAHole(model: AppModel) {
+        app.runOnUiThread { model.start("careful") }
+        for (i in 1..4) {
+            val until = System.currentTimeMillis() + 1_500
+            waitUntil(5_000) { System.currentTimeMillis() > until }
+            if (model.isStarting) snap("29-searching-$i")
+        }
+        waitUntil(120_000) { !model.isStarting }
+        tab("Mistakes")
+        assertEquals("a mistake comes first, not just any position", model.mistakes[0].move, round.spot!!.move)
+        assertEquals(emptyList<Any>(), model.holes)
+        waitForTurn()
+        snap("30-costliest")
+        waitUntil(180_000) { !model.isSearching }
+        assertEquals(listOf(2), model.twice.map { it.fell })
+        tap("All mistakes")
+        waitFor(hasText("Happened twice so far"))
+        snap("31-twice")
+        app.runOnUiThread { model.train(model.twice[0]) }
+        tab("Mistakes")
+        waitForTurn()
+        waitFor(hasText("Once more, and it counts as repeated."))
+        val repeated = round.spot!!.id
+        app.runOnUiThread { model.next() }
+        waitForTurn()
+        assertTrue("not the same one again", round.spot!!.id != repeated)
+        assertTrue("the other mistake", round.spot!!.move != null)
+        waitFor(hasText("No mistake has happened three times yet"))
+        snap("32-single")
+        tab("Tree")
+        waitFor(hasText("All openings"))
+        snap("33-lines")
+    }
+}
+
+/** Somebody without an account learns an opening. Each class runs in a process of its own, because Robolectric keeps the model. */
+class LessonScreensTest : Screens() {
     @Test fun lessons() {
         tap("I’m new to openings")
         waitFor(hasText("Italian Game"))
@@ -444,7 +502,8 @@ class ScreensTest {
         assertTrue(round.path.size <= end)
         tap("Done")
         waitFor(hasText("players choose", substring = true))
-        waitUntil(10_000) { System.currentTimeMillis() > 0 }
+        // The windows light up one by one.
+        app.mainClock.advanceTimeBy(2_000)
         snap("49-lit")
         tap("Game")
         app.waitForIdle()
@@ -465,58 +524,5 @@ class ScreensTest {
         tab("Mistakes")
         waitFor(hasText("Find the mistakes you keep making"))
         snap("53-no-account")
-    }
-
-    /** What a model that starts now, as after closing the app, knows of what [model] has found. */
-    private fun reopened(model: AppModel) {
-        val searched = model.searched
-        val isDone = !model.isSearching
-        lateinit var second: AppModel
-        app.runOnUiThread {
-            model.saveResults()
-            second = AppModel(app.activity.application)
-        }
-        waitUntil(30_000) { second.isReady }
-        println("Reopened: ${second.searched} of ${second.searchable} games, before $searched, done $isDone")
-        assertTrue("the search goes on where it stopped", second.searched >= searched)
-        if (isDone) {
-            assertEquals("nothing is left to search", false, second.isSearching)
-            assertEquals(model.holes, second.holes)
-        }
-        app.runOnUiThread { second.viewModelScope.cancel() }
-    }
-
-    private fun withoutAHole(model: AppModel) {
-        app.runOnUiThread { model.start("careful") }
-        for (i in 1..4) {
-            val until = System.currentTimeMillis() + 1_500
-            waitUntil(5_000) { System.currentTimeMillis() > until }
-            if (model.isStarting) snap("29-searching-$i")
-        }
-        waitUntil(120_000) { !model.isStarting }
-        tab("Mistakes")
-        assertEquals("a mistake comes first, not just any position", model.mistakes[0].move, round.spot!!.move)
-        assertEquals(emptyList<Any>(), model.holes)
-        waitForTurn()
-        snap("30-costliest")
-        waitUntil(180_000) { !model.isSearching }
-        assertEquals(listOf(2), model.twice.map { it.fell })
-        tap("All mistakes")
-        waitFor(hasText("Happened twice so far"))
-        snap("31-twice")
-        app.runOnUiThread { model.train(model.twice[0]) }
-        tab("Mistakes")
-        waitForTurn()
-        waitFor(hasText("Once more, and it counts as repeated."))
-        val repeated = round.spot!!.id
-        app.runOnUiThread { model.next() }
-        waitForTurn()
-        assertTrue("not the same one again", round.spot!!.id != repeated)
-        assertTrue("the other mistake", round.spot!!.move != null)
-        waitFor(hasText("No mistake has happened three times yet"))
-        snap("32-single")
-        tab("Tree")
-        waitFor(hasText("All openings"))
-        snap("33-lines")
     }
 }

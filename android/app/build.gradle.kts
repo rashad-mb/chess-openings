@@ -103,6 +103,9 @@ tasks.withType<Test>().configureEach {
     systemProperty("robolectric.graphicsMode", "NATIVE")
     systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
     maxHeapSize = "3g"
+    // Robolectric keeps the app's model from one test to the next, so each class gets a process of its own.
+    forkEvery = 1
+    maxParallelForks = 2
 }
 
 dependencies {
