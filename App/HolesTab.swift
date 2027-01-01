@@ -1,19 +1,24 @@
 import SwiftUI
 
 /// All mistakes that keep coming back, costliest first, those that happened twice, and those that are gone.
-struct HolesTab: View {
+struct HolesList: View {
     @Environment(AppModel.self) private var model
     @State private var showsClosed = false
 
     var body: some View {
         VStack(spacing: 0) {
-            TopRow { Segments(options: [(false, "Open"), (true, "Closed")], selection: $showsClosed) }
+            TopRow(back: back) { Segments(options: [(false, "Open"), (true, "Closed")], selection: $showsClosed) }
             if model.gameCount == 0 { NoGamesView() } else {
                 list
                 if model.isSearching { SearchProgress().padding(EdgeInsets(top: 10, leading: 20, bottom: 12, trailing: 20)) }
             }
         }
+        // As everywhere on the iPhone, a swipe from the left edge leads back.
+        .contentShape(.rect)
+        .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { if $0.startLocation.x < 30, $0.translation.width > 60 { back() } })
     }
+
+    private func back() { model.showsHoles = false }
 
     @ViewBuilder
     private var list: some View {
@@ -62,8 +67,7 @@ struct SearchProgress: View {
 
     var body: some View {
         let theme = Palette.theme
-        // The number of games is only known when all are in.
-        let share = model.isSyncing || model.searchable == 0 ? 0 : Double(model.searched) / Double(model.searchable)
+        let share = model.searchedShare
         let number = IntegerFormatStyle<Int>.number.locale(Locale(identifier: "en_GB"))
         HStack(spacing: 12) {
             GeometryReader { space in

@@ -4,6 +4,13 @@ The section of a version becomes the notes of its release on GitHub.
 
 ## 1.3.3
 
+**Three tabs: Fix, My games and Lines**
+- Holes is no longer a tab. "All holes" under the board opens the list.
+
+**The first search**
+- After you enter your name, the board plays your own latest games while Patzer looks through them, and stops where it finds a mistake.
+
+**Loading**
 - After you close and reopen Patzer, the search for holes carries on where it stopped. When nothing new is left to check, no progress bar appears.
 - New games no longer make the search start over. Only the new ones are checked.
 - What the search has found is saved as soon as you leave the app.

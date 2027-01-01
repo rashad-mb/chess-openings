@@ -57,7 +57,7 @@ import com.rashadmb.chess.core.position
 
 /** One position after the other: what goes wrong, the way out, and the plan. Nothing on this screen ever moves. */
 @Composable
-fun FixTab(model: AppModel) = Column(Modifier.fillMaxSize()) {
+fun FixTab(model: AppModel, onHoles: () -> Unit) = Column(Modifier.fillMaxSize()) {
     val round = model.round
     // Nothing goes on by itself while nobody is looking.
     DisposableEffect(Unit) { onDispose { round.touch() } }
@@ -88,7 +88,17 @@ fun FixTab(model: AppModel) = Column(Modifier.fillMaxSize()) {
                 EvaluationBar(round.whiteChance, round.side, Modifier.width(10.dp).height(board))
                 Board(model, Modifier.size(board))
             }
-            Track(model, model.hole(spot), Modifier.weight(1f).fillMaxWidth().padding(18.dp, if (isSmall) 5.dp else 10.dp, 18.dp, 0.dp), isSmall)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                Track(model, model.hole(spot), Modifier.fillMaxWidth().padding(18.dp, if (isSmall) 5.dp else 10.dp, 18.dp, 0.dp), isSmall)
+                // Beside the dots, and at the same place without them.
+                Row(
+                    Modifier.align(Alignment.TopEnd).padding(top = if (isSmall) 30.dp else 43.dp).pressable(onClick = onHoles).height(40.dp).padding(start = 18.dp, end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("All holes", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Palette.theme.accent)
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp), Palette.theme.accent)
+                }
+            }
             Row(
                 Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 14.dp),
                 Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
@@ -163,7 +173,7 @@ private fun Track(model: AppModel, hole: Hole?, modifier: Modifier, isSmall: Boo
     if (hole == null) {
         val (state, position) = model.standIn ?: return@Column
         Text(state, fontSize = if (isSmall) 15.sp else 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-        Text(position, fontSize = 15.sp, lineHeight = 19.sp, color = theme.dim, maxLines = 1)
+        Text(position, fontSize = if (isSmall) 13.sp else 15.sp, lineHeight = if (isSmall) 15.sp else 19.sp, color = theme.dim, maxLines = 1)
         return@Column
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -176,7 +186,7 @@ private fun Track(model: AppModel, hole: Hole?, modifier: Modifier, isSmall: Boo
             }
         }
     }
-    Dots(hole, 22)
+    Dots(hole, 18, size = if (isSmall) 8.dp else 9.dp, gap = if (isSmall) 3.dp else 3.5.dp)
 }
 
 @Composable

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -120,10 +121,12 @@ fun <T> Segments(options: List<Pair<T, String>>, selected: T, modifier: Modifier
 
 /** The row at the top of every tab, with the way to the profile. */
 @Composable
-fun TopRow(model: AppModel, content: @Composable RowScope.() -> Unit) {
+fun TopRow(model: AppModel, onBack: (() -> Unit)? = null, content: @Composable RowScope.() -> Unit) {
     var showsProfile by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().statusBarsPadding().height(56.dp).padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton({ showsProfile = true }) { Icon(Icons.Outlined.PersonOutline, "Profile", tint = Palette.theme.dim) }
+        // Leads back from a list that stands in the place of a tab.
+        if (onBack != null) IconButton(onBack) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Back", tint = Palette.theme.dim) }
+        else IconButton({ showsProfile = true }) { Icon(Icons.Outlined.PersonOutline, "Profile", tint = Palette.theme.dim) }
         content()
     }
     if (showsProfile) ProfileSheet(model) { showsProfile = false }

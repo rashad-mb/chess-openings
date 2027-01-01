@@ -205,7 +205,6 @@ class ScreensTest {
         tap("Find my mistakes")
         waitFor(hasText("Playing since"))
         snap("2-searching")
-
         // The board opens with the first hole. 5. Nxf7 in the Blackburne Shilling Gambit loses to the queen on g2.
         waitFor(hasText("Next"), 120_000)
         val model = app.activity.model
@@ -292,12 +291,14 @@ class ScreensTest {
         waitForTurn()
         assertEquals(spot.id, round.spot!!.id)
 
-        tab("Holes")
+        tap("All holes")
         app.waitForIdle()
         snap("11-holes")
         tap("Closed")
         app.waitForIdle()
         snap("12-closed")
+        app.onNodeWithContentDescription("Back").performClick()
+        waitFor(hasText("All holes"))
 
         tab("My games")
         waitFor(hasText("Clean opening"))
@@ -312,7 +313,9 @@ class ScreensTest {
         snap("15-strictness")
         closeSheet()
         app.waitForIdle()
-        tap("…fxe5")
+        // The engine's scores vary a little, and so does which games have one.
+        val slip = model.reviews.first { it.slip != null }.slip!!
+        tap((if (slip.path.size % 2 == 0) "" else "…") + slip.path.position.san(slip.move))
         waitFor(hasText("From My games"))
         waitForTurn()
         snap("16-from-my-games")
@@ -377,6 +380,11 @@ class ScreensTest {
 
     private fun withoutAHole(model: AppModel) {
         app.runOnUiThread { model.start("careful") }
+        for (i in 1..4) {
+            val until = System.currentTimeMillis() + 1_500
+            waitUntil(5_000) { System.currentTimeMillis() > until }
+            if (model.isStarting) snap("29-searching-$i")
+        }
         waitUntil(120_000) { !model.isStarting }
         tab("Fix")
         assertEquals("a mistake comes first, not just any position", model.mistakes[0].move, round.spot!!.move)
@@ -385,7 +393,7 @@ class ScreensTest {
         snap("30-costliest")
         waitUntil(180_000) { !model.isSearching }
         assertEquals(listOf(2), model.twice.map { it.fell })
-        tab("Holes")
+        tap("All holes")
         waitFor(hasText("Happened twice so far"))
         snap("31-twice")
         app.runOnUiThread { model.train(model.twice[0]) }

@@ -38,6 +38,20 @@ struct FixTab: View {
         }
     }
 
+    private var allHoles: some View {
+        Button { model.showsHoles = true } label: {
+            HStack(spacing: 4) {
+                Text("All holes").font(.system(size: 15, weight: .semibold))
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold))
+            }
+            .foregroundStyle(Palette.theme.accent)
+            .padding(.horizontal, 18)
+            .frame(height: 40)
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressStyle())
+    }
+
     private func game(_ spot: Spot, _ space: CGSize) -> some View {
         let round = model.round, isSmall = space.height < 600
         let row: CGFloat = isSmall ? 30 : 34
@@ -59,9 +73,9 @@ struct FixTab: View {
                         if let hole = model.hole(spot) {
                             Track(hole: hole, isSmall: isSmall)
                         } else if let text = model.standIn {
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: isSmall ? 0 : 4) {
                                 Text(text.state).font(.system(size: isSmall ? 15 : 17, weight: .semibold))
-                                Text(text.position).font(.system(size: 15)).foregroundStyle(Palette.theme.dim)
+                                Text(text.position).font(.system(size: isSmall ? 13 : 15)).foregroundStyle(Palette.theme.dim)
                             }
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
@@ -70,6 +84,8 @@ struct FixTab: View {
                     }
                     .padding(EdgeInsets(top: isSmall ? 5 : 10, leading: 18, bottom: 0, trailing: 18))
                 }
+                // Beside the dots, and at the same place without them.
+                .overlay(alignment: .topTrailing) { allHoles.padding(.top, isSmall ? 30 : 43) }
             HStack(spacing: 8) {
                 step("chevron.left", "Back a move", round.canGoBack) { round.step(-1) }
                 step("chevron.right", "Forward a move", round.isBack) { round.step(1) }
@@ -208,7 +224,7 @@ private struct Track: View {
                 field("Stayed out", hole.games.count - hole.fell, theme.good)
                 field("Punished", hole.punished, theme.text)
             }
-            Dots(hole: hole, limit: 22)
+            Dots(hole: hole, limit: 18, size: isSmall ? 8 : 9, gap: isSmall ? 3 : 3.5)
         }
     }
 

@@ -493,6 +493,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         store.save("glances", glanceMap, glances)
     }
 
+    /** What the board shows during the first search: the mistakes found so far, then the latest games. */
+    val replays get() = mistakes.map { Replay(it.id, it.side, book.name(it.path)?.family ?: "Opening", it.path, it.move) } +
+        reviews.map { Replay(it.game.url, it.side, it.opening, it.path, it.slip?.move) }
+
+    class Replay(val id: String, val side: Side, val opening: String, val path: List<Move>, val slip: Move?)
+
+    /** How far the search is, from 0 to 1. The number of games is only known when all are in. */
+    val searchedShare get() = if (isSyncing || searchable == 0) 0f else searched.toFloat() / searchable
+
     /** What to say about a position that isn't part of a hole. Null where nothing has to be said. */
     val standIn: Pair<String, String>? get() {
         val spot = round.spot ?: return null

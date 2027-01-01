@@ -109,7 +109,7 @@ time.sleep(4)
 snap("6-engine")
 tap("^Engine$")
 
-tap("^Holes$")
+tap("^All holes$")
 time.sleep(1)
 snap("7-holes")
 

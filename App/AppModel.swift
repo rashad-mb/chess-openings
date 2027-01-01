@@ -20,7 +20,7 @@ enum GameRange: String, CaseIterable, Identifiable {
     }
 }
 
-enum AppTab { case fix, holes, games, lines }
+enum AppTab { case fix, games, lines }
 
 /// Everything the screens show, and the only place that changes it.
 @MainActor @Observable
@@ -28,6 +28,8 @@ final class AppModel {
     // MARK: State
 
     var tab = AppTab.fix
+    /// The list of all holes, in the place of the board.
+    var showsHoles = false
     private(set) var username: String
     var range: GameRange {
         didSet {
@@ -408,6 +410,15 @@ final class AppModel {
         }
     }
 
+    /// What the board shows during the first search: the mistakes found so far, then the latest games.
+    var replays: [(id: String, side: Side, opening: String, path: [Move], slip: Move?)] {
+        mistakes.map { ($0.id, $0.side, book.name(of: $0.path)?.family ?? "Opening", $0.path, $0.move) }
+            + reviews.map { ($0.id, $0.side, $0.opening, $0.path, $0.slip?.move) }
+    }
+
+    /// How far the search is, from 0 to 1. The number of games is only known when all are in.
+    var searchedShare: Double { isSyncing || searchable == 0 ? 0 : Double(searched) / Double(searchable) }
+
     /// What to say about a position that isn't part of a hole. Nil where nothing has to be said.
     var standIn: (state: String, position: String)? {
         guard let spot = round.spot else { return nil }
@@ -555,6 +566,7 @@ final class AppModel {
         isVisit = false
         take(Queue(hole))
         tab = .fix
+        showsHoles = false
     }
 
     /// From now on, only positions of a branch come up.
@@ -563,6 +575,7 @@ final class AppModel {
         isVisit = false
         take(Queue(spots(branch)))
         tab = .fix
+        showsHoles = false
     }
 
     /// Trains what happened in a game.
@@ -570,6 +583,7 @@ final class AppModel {
         isVisit = true
         round.start(review.spot(repeats: repeats(review)))
         tab = .fix
+        showsHoles = false
     }
 
     /// Back from a single game, or from a branch, to the mix of all openings.

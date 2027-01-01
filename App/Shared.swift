@@ -14,12 +14,16 @@ extension Tally {
 
 /// The row at the top of every tab, with the way to the profile.
 struct TopRow<Content: View>: View {
+    /// Leads back where it is set, in the place of the profile.
+    var back: (() -> Void)?
     @ViewBuilder let content: Content
     @State private var showsProfile = false
 
     var body: some View {
         HStack(spacing: 10) {
-            Button("Profile", systemImage: "person") { showsProfile = true }
+            Button(back == nil ? "Profile" : "Back", systemImage: back == nil ? "person" : "chevron.left") {
+                if let back { back() } else { showsProfile = true }
+            }
                 .labelStyle(.iconOnly)
                 .font(.system(size: 19, weight: .medium))
                 .foregroundStyle(Palette.theme.dim)

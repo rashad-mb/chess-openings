@@ -1,5 +1,6 @@
 package com.rashadmb.chess.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -74,7 +75,8 @@ fun StartScreen(model: AppModel) = BoxWithConstraints(Modifier.fillMaxSize().saf
     // Set as soon as the player is known to exist.
     val isLoading = model.isStarting && model.player != null
     val demo = remember { Demo() }
-    LaunchedEffect(isLoading) { if (isLoading) demo.reset() else demo.run() }
+    val replay = remember { Replay() }
+    LaunchedEffect(isLoading) { if (isLoading) replay.run(model) else demo.run() }
     // The keyboard takes most of the board's place.
     val board = minOf(maxWidth, maxHeight - 309.dp)
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -88,10 +90,12 @@ fun StartScreen(model: AppModel) = BoxWithConstraints(Modifier.fillMaxSize().saf
             transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(0)) }, contentAlignment = Alignment.TopCenter, label = "line",
         ) { Text(it, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
         if (board > 90.dp) {
+            val moves = if (isLoading) replay.moves else demo.moves
             BoardView(
-                demo.moves.position, Side.WHITE, Modifier.size(board).clearAndSetSemantics { }, demo.moves.lastOrNull(),
-                corners = 10.dp, warning = demo.warning?.let { Warning(it, null) }, good = demo.good)
-            if (isLoading) SearchProgress(model, Modifier.padding(top = 13.dp).width(board))
+                remember(moves) { moves.position }, if (isLoading) replay.side else Side.WHITE, Modifier.size(board).clearAndSetSemantics { }, moves.lastOrNull(),
+                arrows = listOfNotNull(replay.slip?.takeIf { isLoading }?.let { Arrow(it, Palette.theme.bad) }),
+                corners = 10.dp, warning = demo.warning?.takeIf { !isLoading }?.let { Warning(it, null) }, good = demo.good)
+            if (isLoading) ReplayLine(model, replay, Modifier.width(board).height(31.dp))
             else Row(Modifier.padding(top = 13.dp).height(18.dp).clearAndSetSemantics { }, Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
                 for (i in 0 until 9) DemoDot(i, demo.closed)
             }
@@ -122,6 +126,64 @@ private fun NameField(name: String, onChange: (String) -> Unit, onDone: () -> Un
                 .padding(horizontal = 18.dp), Alignment.CenterStart) {
             if (name.isEmpty()) Text("Your chess.com name", Modifier.clearAndSetSemantics { }, color = theme.dim, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             field()
+        }
+    }
+}
+
+/** The player's own latest games, one after the other, while the search runs. Where it has found a mistake, they stop at it. */
+private class Replay {
+    var moves by mutableStateOf(emptyList<Move>())
+        private set
+    var side by mutableStateOf(Side.WHITE)
+        private set
+    var opening by mutableStateOf("")
+        private set
+    var slip by mutableStateOf<Move?>(null)
+        private set
+
+    suspend fun run(model: AppModel) {
+        val seen = HashSet<String>()
+        while (true) {
+            val left = model.replays.filter { it.id !in seen }
+            // What has a mistake comes first.
+            val game = left.firstOrNull { it.slip != null } ?: left.firstOrNull()
+            if (game == null) {
+                seen.clear()
+                delay(200)
+                continue
+            }
+            seen.add(game.id)
+            slip = null
+            side = game.side
+            opening = game.opening
+            moves = emptyList()
+            delay(500)
+            for (count in 1 until game.path.size) {
+                moves = game.path.take(count)
+                delay(260)
+            }
+            moves = game.path
+            delay(450)
+            slip = game.slip
+            delay(if (slip != null) 2200 else 700)
+        }
+    }
+}
+
+/** How far the search is, along the edge of the board, and the game that the board shows. */
+@Composable
+private fun ReplayLine(model: AppModel, replay: Replay, modifier: Modifier) = Column(modifier.clearAndSetSemantics { }, Arrangement.spacedBy(6.dp, Alignment.Bottom)) {
+    val theme = Palette.theme
+    val share by animateFloatAsState(model.searchedShare, tween(300), label = "searched")
+    Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(theme.raised)) {
+        Box(Modifier.fillMaxWidth(share).height(3.dp).clip(CircleShape).background(theme.accent))
+    }
+    Row(Modifier.height(18.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Text(
+            replay.opening, Modifier.weight(1f), fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = theme.dim,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        replay.slip?.let {
+            Text(replay.moves.position.san(it), fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = theme.bad, maxLines = 1)
         }
     }
 }
