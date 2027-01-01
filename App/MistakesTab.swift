@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// One position after the other: what goes wrong, the way out, and the plan. Nothing on this screen ever moves.
-struct FixTab: View {
+/// One position after the other: what goes wrong, the way out, and the plan.
+struct MistakesTab: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -10,14 +10,46 @@ struct FixTab: View {
                 HStack(spacing: 10) {
                     scope
                     Spacer(minLength: 0)
-                    Switch(text: "Engine", isOn: model.showsLines) { model.toggleLines() }
+                    if model.round.spot != nil { EngineSwitch() }
                 }
                 .frame(maxWidth: .infinity)
             }
-            if let spot = model.round.spot, model.gameCount > 0 { GeometryReader { game(spot, $0.size) } } else { NoGamesView() }
+            if model.username.isEmpty {
+                AskForName()
+            } else if let spot = model.round.spot, model.gameCount > 0 {
+                let round = model.round
+                BoardScreen(round: round) { isSmall in
+                    track(spot, isSmall)
+                        .padding(EdgeInsets(top: isSmall ? 5 : 10, leading: 18, bottom: 0, trailing: 18))
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        // Beside the dots, and at the same place without them.
+                        .overlay(alignment: .topTrailing) { allMistakes.padding(.top, isSmall ? 30 : 43) }
+                } buttons: {
+                    HintButton(round: round)
+                    Spacer(minLength: 0)
+                    Button("Next") { model.next() }.buttonStyle(KeyStyle(isQuiet: round.phase != .ended))
+                }
+            } else {
+                NoGamesView()
+            }
         }
-        // Nothing waits for a screen that nobody looks at.
-        .onDisappear { model.round.touch() }
+    }
+
+    @ViewBuilder
+    private func track(_ spot: Spot, _ isSmall: Bool) -> some View {
+        if let hole = model.hole(spot) {
+            Track(hole: hole, isSmall: isSmall)
+        } else if let text = model.standIn {
+            VStack(alignment: .leading, spacing: isSmall ? 0 : 4) {
+                Text(text.state).font(.system(size: isSmall ? 15 : 17, weight: .semibold))
+                Text(text.position).font(.system(size: isSmall ? 13 : 15)).foregroundStyle(Palette.theme.dim)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity, minHeight: isSmall ? 65 : 73, alignment: .topLeading)
+        } else {
+            Color.clear.frame(height: isSmall ? 65 : 73)
+        }
     }
 
     /// Says where the game comes from when it isn't the mix of all openings, and leads back to it.
@@ -38,10 +70,10 @@ struct FixTab: View {
         }
     }
 
-    private var allHoles: some View {
-        Button { model.showsHoles = true } label: {
+    private var allMistakes: some View {
+        Button { model.showsAll = true } label: {
             HStack(spacing: 4) {
-                Text("All holes").font(.system(size: 15, weight: .semibold))
+                Text("All mistakes").font(.system(size: 15, weight: .semibold))
                 Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold))
             }
             .foregroundStyle(Palette.theme.accent)
@@ -51,9 +83,52 @@ struct FixTab: View {
         }
         .buttonStyle(PressStyle())
     }
+}
 
-    private func game(_ spot: Spot, _ space: CGSize) -> some View {
-        let round = model.round, isSmall = space.height < 600
+/// Without an account there are no mistakes to show yet.
+private struct AskForName: View {
+    @Environment(AppModel.self) private var model
+    @State private var name = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Find the mistakes you keep making").font(.system(size: 20, weight: .semibold))
+            NameField(name: $name) { model.start(name) }
+            if let error = model.startError { Text(error).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.theme.bad) }
+            Button { model.start(name) } label: { Text("Find my mistakes").frame(maxWidth: .infinity) }
+                .buttonStyle(KeyStyle())
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct EngineSwitch: View {
+    @Environment(AppModel.self) private var model
+    var body: some View { Switch(text: "Engine", isOn: model.showsLines) { model.toggleLines() } }
+}
+
+struct HintButton: View {
+    let round: Round
+    var body: some View { Switch(text: "Hint", isOn: false) { round.help() }.disabled(!round.canHint).opacity(round.canHint ? 1 : 0.35) }
+}
+
+/// The board with the engine's lines, one line of words and the evaluation above and beside it. Mistakes and lessons differ only
+/// in what stands below it, and in the buttons. Nothing on this screen ever moves.
+struct BoardScreen<Below: View, Buttons: View>: View {
+    let round: Round
+    @ViewBuilder let below: (_ isSmall: Bool) -> Below
+    @ViewBuilder let buttons: Buttons
+
+    var body: some View {
+        GeometryReader { content($0.size) }
+            // Nothing waits for a screen that nobody looks at.
+            .onDisappear { round.touch() }
+    }
+
+    private func content(_ space: CGSize) -> some View {
+        let isSmall = space.height < 600
         let row: CGFloat = isSmall ? 30 : 34
         let board = max(100, min(space.width - 34, space.height - row * 2 - 170 - (isSmall ? 8 : 20)))
         return VStack(spacing: 0) {
@@ -67,31 +142,11 @@ struct FixTab: View {
                 self.board.frame(width: board, height: board)
             }
             .frame(height: board)
-            Color.clear
-                .overlay(alignment: .top) {
-                    Group {
-                        if let hole = model.hole(spot) {
-                            Track(hole: hole, isSmall: isSmall)
-                        } else if let text = model.standIn {
-                            VStack(alignment: .leading, spacing: isSmall ? 0 : 4) {
-                                Text(text.state).font(.system(size: isSmall ? 15 : 17, weight: .semibold))
-                                Text(text.position).font(.system(size: isSmall ? 13 : 15)).foregroundStyle(Palette.theme.dim)
-                            }
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    .padding(EdgeInsets(top: isSmall ? 5 : 10, leading: 18, bottom: 0, trailing: 18))
-                }
-                // Beside the dots, and at the same place without them.
-                .overlay(alignment: .topTrailing) { allHoles.padding(.top, isSmall ? 30 : 43) }
+            Color.clear.overlay(alignment: .top) { below(isSmall) }
             HStack(spacing: 8) {
                 step("chevron.left", "Back a move", round.canGoBack) { round.step(-1) }
                 step("chevron.right", "Forward a move", round.isBack) { round.step(1) }
-                Switch(text: "Hint", isOn: false) { round.help() }.disabled(!round.canHint).opacity(round.canHint ? 1 : 0.35)
-                Spacer(minLength: 0)
-                Button("Next") { model.next() }.buttonStyle(KeyStyle(isQuiet: round.phase != .ended))
+                buttons
             }
             .padding(.horizontal, 14)
             .frame(height: 60)
@@ -99,16 +154,16 @@ struct FixTab: View {
     }
 
     private var board: some View {
-        let round = model.round, theme = Palette.theme
+        let theme = Palette.theme
         let hint = round.phase == .asking && !round.isBack ? round.hint : nil
         let warning = round.isBack || round.hintStep == 2 ? nil : round.warning
         // Before the player takes something protected, there is no answer to it yet.
         let isGrabNext = warning?.grab.map { $0.move != round.shown.last } ?? false
-        let play: ((Move) -> Void)? = round.phase == .asking && !round.isBack ? { round.play($0) } : nil
+        let play: ((Move) -> Void)? = round.canMove ? { round.play($0) } : nil
         return BoardView(
             position: round.shown.position, side: round.side, lastMove: round.shown.last,
             // Only one kind of arrow at a time, and the hint comes first.
-            arrows: round.hintStep == 2 ? hint.map { [Arrow(move: $0, color: theme.accent)] } ?? [] : [],
+            arrows: (round.hintStep == 2 ? hint.map { [$0] } ?? [] : round.isBack ? [] : round.arrows).map { Arrow(move: $0, color: theme.accent) },
             hint: round.hintStep == 1 ? hint?.from : nil,
             warning: warning.map { Warning(answer: isGrabNext ? $0.grab!.move : $0.answer, guardian: $0.guardian) },
             plan: round.phase == .ended && !round.isBack ? round.plan : [],
@@ -133,8 +188,7 @@ struct FixTab: View {
     // MARK: Engine
 
     private func engine(_ row: CGFloat) -> some View {
-        let round = model.round
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             if let lines = round.lines {
                 ForEach(lines.moves, id: \.move) { item in
                     Button { round.preview(item) } label: { line(lines, item).frame(height: row) }
@@ -184,7 +238,7 @@ struct FixTab: View {
     }
 }
 
-/// One label and one short value, always on the same line.
+/// One label and one short value, or a whole sentence, always at the same place.
 private struct NoteLine: View {
     let note: Round.Note
 
@@ -192,11 +246,11 @@ private struct NoteLine: View {
         let theme = Palette.theme
         ZStack(alignment: .leading) {
             HStack(spacing: 8) {
-                Text(note.label).foregroundStyle(theme.dim)
+                if !note.label.isEmpty { Text(note.label).foregroundStyle(theme.dim) }
                 Text(note.value).fontWeight(.semibold).foregroundStyle(note.isGood.map { $0 ? theme.good : theme.bad } ?? theme.text)
             }
-            .font(.system(size: 18))
-            .lineLimit(1)
+            .font(.system(size: note.label.count + note.value.count > 36 ? 16 : 18))
+            .lineLimit(note.label.isEmpty ? 2 : 1)
             .minimumScaleFactor(0.8)
             .id(note)
             .transition(.asymmetric(insertion: .opacity, removal: .identity))

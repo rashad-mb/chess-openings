@@ -2,7 +2,9 @@ import SwiftUI
 
 /// The latest games and how their openings went. A tap takes the game to the board.
 struct GamesTab: View {
-    private enum Filter: String, CaseIterable { case all = "All", mistakes = "Mistakes", clean = "Clean" }
+    /// Leads back to the tree.
+    let onBack: () -> Void
+    private enum Filter: String, CaseIterable { case all = "All", mistakes = "Went wrong", clean = "Clean" }
 
     @Environment(AppModel.self) private var model
     @State private var filter = Filter.all
@@ -10,7 +12,7 @@ struct GamesTab: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TopRow {
+            TopRow(back: onBack) {
                 Segments(options: Filter.allCases.map { ($0, $0.rawValue) }, selection: $filter)
                 Button("Strictness", systemImage: "slider.horizontal.3") { showsStrictness = true }
                     .labelStyle(.iconOnly)

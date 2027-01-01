@@ -8,6 +8,9 @@ import com.rashadmb.chess.core.Comments
 import com.rashadmb.chess.core.Fact
 import com.rashadmb.chess.core.Idea
 import com.rashadmb.chess.core.Kind
+import com.rashadmb.chess.core.Learning
+import com.rashadmb.chess.core.Lesson
+import com.rashadmb.chess.core.LessonGame
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.Position
 import com.rashadmb.chess.core.ScoredMove
@@ -16,6 +19,8 @@ import com.rashadmb.chess.core.Spot
 import com.rashadmb.chess.core.Threat
 import com.rashadmb.chess.core.Verdict
 import com.rashadmb.chess.core.position
+import com.rashadmb.chess.core.label
+import com.rashadmb.chess.core.pretty
 import com.rashadmb.chess.core.squareName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -23,10 +28,15 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.exp
+import kotlin.random.Random
 
 /**
  * One position on the board. The usual mistake plays itself first, with what it allows and what that costs. Then the
  * player finds [GOAL] good moves, and a costly one is punished and taken back. The plan ends it.
+ *
+ * Or a lesson: small games from the first move on, with a goal before each new move and later without help. Then the plan, and
+ * the player can play on against the engine.
  */
 class Round(private val model: AppModel, private val scope: CoroutineScope) {
     enum class Phase {
@@ -61,7 +71,35 @@ class Round(private val model: AppModel, private val scope: CoroutineScope) {
         private set
     var phase by mutableStateOf(Phase.RUNNING)
         private set
-    val side get() = spot?.side ?: Side.WHITE
+    val side get() = lesson?.side ?: spot?.side ?: Side.WHITE
+
+    /** What the player learns. Null where the board shows a mistake. */
+    var lesson by mutableStateOf<Lesson?>(null)
+        private set
+
+    /** Any answer may come, instead of the one of a lesson. */
+    var isFull = false
+        private set
+
+    /** The games of the lesson. What is missed without help comes once more. */
+    var games by mutableStateOf(emptyList<LessonGame>())
+        private set
+    var game by mutableIntStateOf(0)
+        private set
+
+    /** The lesson is over, and the engine is the opponent. */
+    var isFree by mutableStateOf(false)
+        private set
+
+    /** What the player's move does, right after it. */
+    var arrows by mutableStateOf(emptyList<Move>())
+        private set
+
+    /** Whether the player may go on from an earlier position as well. */
+    val canBranch get() = lesson != null && (isFree || phase == Phase.ENDED)
+
+    /** Whether the player can move in the position on the board. */
+    val canMove get() = if (canBranch) (phase == Phase.ASKING || phase == Phase.ENDED) && shown.size % 2 == side.ordinal else phase == Phase.ASKING && !isBack
 
     /** The moves on the board. While something is shown there, or the player looks back, the game itself is in [path]. */
     var shown by mutableStateOf(emptyList<Move>())
@@ -119,9 +157,15 @@ class Round(private val model: AppModel, private val scope: CoroutineScope) {
     private var linesJob: Job? = null
     private var skip: (() -> Unit)? = null
 
+    /** The goal is shown although this game is without help, because the player went wrong. */
+    private var isHelped = false
+    /** The ideas of the plan that the player has carried out. */
+    private val carriedOut = HashSet<Move>()
+
     fun clear() {
         stop()
         spot = null
+        lesson = null
     }
 
     private fun stop() {
@@ -132,8 +176,31 @@ class Round(private val model: AppModel, private val scope: CoroutineScope) {
     }
 
     fun start(spot: Spot) {
-        stop()
+        reset()
         this.spot = spot
+        job = scope.launch { run(spot) }
+    }
+
+    /** Starts a lesson with its games. [isFull]: a game in which any answer may come. */
+    fun start(lesson: Lesson, games: List<LessonGame>, isFull: Boolean = false) {
+        reset()
+        this.lesson = lesson
+        this.games = games
+        this.isFull = isFull
+        job = scope.launch { begin() }
+    }
+
+    private fun reset() {
+        stop()
+        spot = null
+        lesson = null
+        games = emptyList()
+        game = 0
+        isFree = false
+        isFull = false
+        isHelped = false
+        arrows = emptyList()
+        carriedOut.clear()
         phase = Phase.RUNNING
         path = emptyList()
         note = Note()
@@ -149,7 +216,6 @@ class Round(private val model: AppModel, private val scope: CoroutineScope) {
         isAided = false
         isPlayingLine = false
         forgetHint()
-        job = scope.launch { run(spot) }
     }
 
     private suspend fun run(spot: Spot) {
@@ -190,7 +256,7 @@ class Round(private val model: AppModel, private val scope: CoroutineScope) {
     /** Goes on at once while the board shows something, and back to the game from an earlier position. */
     fun touch() {
         skip?.invoke()
-        if (isBack) look(path.size)
+        if (isBack && !canBranch) look(path.size)
     }
 
     private fun put(path: List<Move>) {
@@ -275,7 +341,7 @@ class Round(private val model: AppModel, private val scope: CoroutineScope) {
         // Asked for now, so that the answer to the player's move comes quickly.
         model.suggest(position).firstOrNull()?.let { show(it.score, position) }
         // It isn't pointed out before the player has moved, because seeing it is their job.
-        threat = model.threat(position)
+        threat = if (lesson == null || isFree) model.threat(position) else null
     }
 
     private fun forgetHint() {
@@ -290,15 +356,21 @@ class Round(private val model: AppModel, private val scope: CoroutineScope) {
     }
 
     fun play(move: Move) {
-        if (phase != Phase.ASKING || isBack) return
+        if (!canMove) return
         job?.cancel()
         hintJob?.cancel()
-        val before = path
+        // What came after an earlier position is dropped when the player goes on from there.
+        val before = shown
+        if (isBack) threat = null
+        if (canBranch) {
+            isFree = true
+            plan = emptyList()
+        }
         phase = Phase.THINKING
         warning = null
         note = Note()
         put(before + move)
-        job = scope.launch { judge(move, before) }
+        job = scope.launch { if (isFree) playOn(move, before) else if (lesson != null) answer(move, before) else judge(move, before) }
     }
 
     private suspend fun judge(move: Move, before: List<Move>) {
@@ -354,6 +426,7 @@ class Round(private val model: AppModel, private val scope: CoroutineScope) {
         }
         put(before)
         show(verdict.bestScore, position)
+        if (lesson != null) return goalAgain(verdict.cost)
         if (good == 0 && found != null) {
             // What the first mistake allowed stays the task as long as it is the same.
             if (aim?.san != found.san) aim = found
@@ -367,6 +440,206 @@ class Round(private val model: AppModel, private val scope: CoroutineScope) {
             hintStep = 1
         }
         prepare()
+    }
+
+    // Lessons
+
+    private val current get() = games[game]
+    private val opponent get() = side.other.label
+
+    /** One of the games, from the first move on. */
+    private suspend fun begin() {
+        isMissed = false
+        isHelped = false
+        phase = Phase.THINKING
+        put(emptyList())
+        whiteChance = 50.0
+        val isGuided = current.isGuided
+        note = when {
+            isGuided -> Note()
+            game > 0 && games[game - 1].isGuided -> Note("New game,", "now without help")
+            else -> Note("New game,", "watch what $opponent plays")
+        }
+        delay(if (isGuided) 350 else 1250)
+        goOn()
+    }
+
+    /** The opponent's next move of the line, and then the player's turn. */
+    private suspend fun goOn() {
+        phase = Phase.THINKING
+        val line = current.lesson.line
+        if (path.size < line.size && path.position.turn != side) {
+            delay(if (current.isGuided) 420 else 260)
+            put(path + line[path.size])
+            delay(300)
+        }
+        if (path.size >= line.size) return finish()
+        note = goal
+        evaluate()
+        ask()
+    }
+
+    /** Keeps the evaluation bar at the position on the board. */
+    private fun evaluate() {
+        val here = path
+        scope.launch { model.suggest(here.position).firstOrNull()?.takeIf { shown == here }?.let { show(it.score, here.position) } }
+    }
+
+    /** The goal of the move to come. Without help, and for moves the player knows, it is only their turn. */
+    private val goal: Note
+        get() {
+            val way = path + current.lesson.line[path.size]
+            return if (isHelped || current.isGuided && !model.learning.knows(way)) Note(value = model.courses?.step(way)?.goal.orEmpty()) else Note("Your move")
+        }
+
+    private suspend fun answer(move: Move, before: List<Move>) {
+        val way = before + current.lesson.line[before.size]
+        val step = model.courses?.step(way)
+        if (move == way.last()) {
+            val isAlone = hintStep == 0 && !isHelped && !model.showsLines
+            val isNew = isHelped || hintStep > 0 || current.isGuided && !model.learning.knows(way)
+            if (isAlone) model.learn(way) else if (!current.isGuided) isMissed = true
+            isHelped = false
+            forgetHint()
+            good++
+            // Words and arrows come only with what is new.
+            if (isNew && step != null) {
+                note = Note(value = step.reason, isGood = true)
+                arrows = step.arrows
+                showing { delay(2300) }
+                arrows = emptyList()
+            } else {
+                note = Note(value = "Right", isGood = true)
+                showing { delay(420) }
+            }
+            return goOn()
+        }
+        val position = before.position
+        val verdict = model.verdict(move, position)
+        if (verdict == null) {
+            put(before)
+            note = Note("Engine", "No answer, play again")
+            phase = Phase.ASKING
+            return
+        }
+        if (verdict.best != move && verdict.cost >= Verdict.COSTLY) return reject(move, before, verdict)
+        note = Note(value = step?.other ?: "Fine too, but this line goes another way")
+        showing { delay(1900) }
+        put(before)
+        goalAgain(0.0)
+    }
+
+    /** After a move that was taken back, the goal helps, also where the player should know it. */
+    private suspend fun goalAgain(cost: Double) {
+        if (isFree) return
+        isHelped = true
+        note = goal
+        phase = Phase.ASKING
+        if (cost > 0 && tries > 1 && hintStep == 0) {
+            hint = current.lesson.line[path.size]
+            hintStep = 1
+        }
+        prepare()
+    }
+
+    /** The end of one game: the next one follows, or the plan. */
+    private suspend fun finish() {
+        val lesson = lesson ?: return
+        val item = current
+        val line = item.lesson.line
+        if (item.isGuided) {
+            model.reach(Learning.State.LEARNED, item.lesson)
+            note = Note("You have an answer to", line.take(item.lesson.ply).position.pretty(line[item.lesson.ply]), true)
+        } else if (isMissed && games.size < MOST) {
+            games = games + item
+            note = Note("Once more,", "then it sits")
+        } else {
+            if (!isMissed) model.reach(Learning.State.KNOWN, item.lesson)
+            note = Note(value = if (isMissed) "Well done" else "From memory", isGood = true)
+        }
+        showing { delay(1400) }
+        if (game < games.lastIndex) {
+            game++
+            return begin()
+        }
+        if (item.lesson !== lesson) put(lesson.line)
+        phase = Phase.ENDED
+        forgetHint()
+        updateLines()
+        plan = lesson.plan.map { Idea(path.position[it.from].kind ?: Kind.KING, listOf(it.from, it.to)) }
+        note = Note(value = lesson.planText)
+        model.suggest(path.position).firstOrNull()?.let { show(it.score, path.position) }
+    }
+
+    /** From the plan on, the engine is the opponent. */
+    fun playOn() {
+        if (lesson == null || phase != Phase.ENDED || path.position.legalMoves().isEmpty()) return
+        job?.cancel()
+        isFree = true
+        plan = emptyList()
+        note = Note()
+        display(path)
+        job = scope.launch { respond() }
+    }
+
+    /** A move of the opponent: one of the engine's best three, and seldom a worse one. */
+    private suspend fun respond() {
+        phase = Phase.THINKING
+        val position = path.position
+        if (position.turn == side) return ask()
+        if (position.legalMoves().isEmpty()) return over()
+        delay(400)
+        val found = model.suggest(position)
+        if (found.isEmpty()) return over()
+        val weights = found.map { exp((it.score - found[0].score) / 110.0) }
+        var left = Random.nextDouble() * weights.sum()
+        val reply = found[weights.indexOfFirst { left -= it; left <= 0 }.coerceAtLeast(0)]
+        put(path + reply.move)
+        show(-reply.score, path.position)
+        if (path.position.legalMoves().isEmpty()) return over()
+        delay(320)
+        note = Note("Your move")
+        // What the opponent leaves behind is named, but not how to take it.
+        if (Verdict.winChance(found[0].score) - Verdict.winChance(reply.score) >= SLIP) {
+            model.suggest(path.position).firstOrNull()?.let { Comments.loose(path.position, it.move) }?.let { note = Note("$opponent left the", it) }
+        }
+        ask()
+    }
+
+    /** The player's moves against the engine aren't taken back. Comments only name what is certain. */
+    private suspend fun playOn(move: Move, before: List<Move>) {
+        val position = before.position
+        val after = position.after(move)
+        if (after.legalMoves().isEmpty()) return over()
+        val danger = threat
+        val best = model.suggest(position)
+        val verdict = model.verdict(move, position)
+        val reply = model.suggest(after).firstOrNull()
+        if (verdict != null && reply != null) {
+            show(reply.score, after)
+            val isPlanned = lesson?.plan.orEmpty().contains(move) && carriedOut.add(move)
+            if (verdict.best != move && verdict.cost >= SLIP) {
+                bad++
+                val fact = Comments.wrong(position, move, reply)
+                note = Comments.loose(after, reply.move)?.let { Note("Nothing guards your", it, false) }
+                    ?: if (fact.label == "Position") Note(value = "There was something stronger", isGood = false) else Note(fact, false)
+                showing { delay(1700) }
+            } else {
+                val played = best.firstOrNull { it.move == move } ?: ScoredMove(move, verdict.playedScore, listOf(move) + reply.line)
+                val fact = Comments.right(position, played, before.lastOrNull(), danger, reply, model.threat(after))
+                good++
+                if (isPlanned) note = Note("As planned,", position.san(move), true)
+                else if (fact.label != "Position" && fact.label != "Good move") note = Note(fact, true)
+                if (note != Note()) showing { delay(1100) }
+            }
+        }
+        respond()
+    }
+
+    private fun over() {
+        phase = Phase.ENDED
+        val position = path.position
+        note = if (!position.isCheck) Note("The game is over,", "a draw") else if (position.turn == side) Note("Checkmate,", "$opponent won", false) else Note("Checkmate,", "you won", true)
     }
 
     private suspend fun end() {
@@ -384,6 +657,7 @@ class Round(private val model: AppModel, private val scope: CoroutineScope) {
 
     /** What to do next, by itself. */
     private suspend fun showPlan() {
+        if (lesson != null) return
         val ideas = plan.ifEmpty { model.plan(path.position, side) }
         if (ideas.isEmpty()) return
         plan = ideas
@@ -397,7 +671,8 @@ class Round(private val model: AppModel, private val scope: CoroutineScope) {
     fun help() {
         if (!canHint || hintJob?.isActive == true) return
         hintJob = scope.launch {
-            val move = model.suggest(path.position).firstOrNull()?.move ?: return@launch
+            val move = (if (lesson != null && !isFree) current.lesson.line.getOrNull(path.size) else model.suggest(path.position).firstOrNull()?.move)
+                ?: return@launch
             if (phase != Phase.ASKING) return@launch
             hint = move
             hintStep++
@@ -407,8 +682,12 @@ class Round(private val model: AppModel, private val scope: CoroutineScope) {
 
     val canGoBack get() = (phase == Phase.ASKING || phase == Phase.ENDED) && shown.isNotEmpty()
 
-    /** One move back or forward. The game waits. */
-    fun step(by: Int) = look(shown.size + by)
+    /** One move back or forward. The game waits. Where the player can go on from an earlier position, it is always their turn there. */
+    fun step(by: Int) {
+        var ply = shown.size + by
+        if (canBranch) while (ply in 1 until path.size && ply % 2 != side.ordinal) ply += by
+        look(ply)
+    }
 
     private fun look(ply: Int) {
         if (phase != Phase.ASKING && phase != Phase.ENDED || ply !in 0..path.size) return
@@ -474,6 +753,12 @@ class Round(private val model: AppModel, private val scope: CoroutineScope) {
 
         /** So many moves before the position play themselves. */
         private const val RUN_UP = 12
+
+        /** A lesson has no more games than this. */
+        private const val MOST = 6
+
+        /** A move that costs so much winning chance is worth a comment. */
+        private const val SLIP = 12.0
 
         /** So many engine lines fit above the board. */
         const val SHOWN = 2

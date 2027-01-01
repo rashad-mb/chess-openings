@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.rashadmb.chess.core.Game
+import com.rashadmb.chess.core.Learning
 import com.rashadmb.chess.core.Player
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.Outcome
@@ -158,6 +159,12 @@ class ScreensTest {
         app.waitForIdle()
     }
 
+    private fun openGames() {
+        tab("Tree")
+        app.onNodeWithContentDescription("My games").performClick()
+        app.waitForIdle()
+    }
+
     private fun closeSheet() {
         app.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).onFirst().performSemanticsAction(SemanticsActions.Dismiss)
         app.waitForIdle()
@@ -179,7 +186,7 @@ class ScreensTest {
         return runBlocking { search.await() }
     }
 
-    private val round get() = app.activity.model.round
+    private val round get() = app.activity.model.let { if (it.lessonRound.lesson != null) it.lessonRound else it.round }
 
     private fun waitForTurn() = try {
         waitUntil(60_000) { round.phase == Round.Phase.ASKING || round.phase == Round.Phase.ENDED }
@@ -209,11 +216,11 @@ class ScreensTest {
         waitFor(hasText("Next"), 120_000)
         val model = app.activity.model
         // While the search goes on, the list already has all games.
-        tab("My games")
+        openGames()
         assertEquals("all games at once", minOf(40, model.gameCount), model.reviews.size)
         snap("2-games-loading")
         reopened(model)
-        tab("Fix")
+        tab("Mistakes")
         waitUntil(180_000) { !model.isSearching && model.unreviewed == 0 }
         reopened(model)
         assertTrue(model.holes.zipWithNext().all { (a, b) -> a.cost >= b.cost })
@@ -291,19 +298,19 @@ class ScreensTest {
         waitForTurn()
         assertEquals(spot.id, round.spot!!.id)
 
-        tap("All holes")
+        tap("All mistakes")
         app.waitForIdle()
         snap("11-holes")
-        tap("Closed")
+        tap("Gone")
         app.waitForIdle()
         snap("12-closed")
         app.onNodeWithContentDescription("Back").performClick()
-        waitFor(hasText("All holes"))
+        waitFor(hasText("All mistakes"))
 
-        tab("My games")
+        openGames()
         waitFor(hasText("Clean opening"))
         snap("13-games")
-        tap("Mistakes")
+        tap("Went wrong")
         app.waitForIdle()
         snap("14-mistakes")
         app.onNodeWithContentDescription("Strictness").performClick()
@@ -323,7 +330,7 @@ class ScreensTest {
         waitForTurn()
         assertTrue(!model.isVisit)
 
-        tab("Lines")
+        tab("Tree")
         waitFor(hasText("All openings"))
         snap("17-lines")
         tap("e4")
@@ -359,6 +366,107 @@ class ScreensTest {
         withoutAHole(model)
     }
 
+    /** Somebody without an account learns an opening. */
+    @Test fun lessons() {
+        tap("I’m new to openings")
+        waitFor(hasText("Italian Game"))
+        val model = app.activity.model
+        snap("40-openings")
+        tap("Italian Game")
+        waitFor(hasText("Learn it"))
+        snap("41-opening")
+        val lesson = model.courses!!["Italian Game"]!!.lessons[0]
+        tap("Learn it")
+        waitForTurn()
+        assertEquals("guided at first", lesson.line.size, round.games[0].lesson.line.size)
+        assertTrue(round.games[0].isGuided)
+        assertTrue("the first goal is in words: ${round.note}", round.note.value.length > 9)
+        snap("42-goal")
+
+        // Engine lines and hints are there, as with the mistakes.
+        tap("Engine")
+        waitUntil(60_000) { round.lines?.isOld == false }
+        snap("43-engine")
+        tap("Engine")
+        // Another good move isn't punished, but taken back.
+        play(Move.of("d2d4")!!)
+        waitUntil(60_000) { round.phase == Round.Phase.SHOWING }
+        waitForTurn()
+        assertEquals(0, round.path.size)
+        tap("Hint")
+        waitUntil(60_000) { round.hintStep == 1 }
+        tap("Hint")
+        waitUntil(60_000) { round.hintStep == 2 }
+        assertEquals(lesson.line[0], round.hint)
+        snap("44-hint")
+
+        fun playLine(stop: Int = 99) {
+            while (round.phase != Round.Phase.ENDED && round.path.size < stop) {
+                val game = round.games[round.game]
+                play(game.lesson.line[round.path.size])
+                waitUntil(60_000) { round.phase != Round.Phase.ASKING }
+                if (round.arrows.isNotEmpty() && round.path.size == 5) snap("45-reason")
+                waitForTurn()
+            }
+        }
+        // A costly move is punished and taken back.
+        playLine(2)
+        waitForTurn()
+        play(Move.of("g2g4")!!)
+        waitUntil(60_000) { round.note.isGood == false }
+        snap("46-punished")
+        waitForTurn()
+        assertEquals(2, round.path.size)
+        playLine()
+        assertEquals(Round.Phase.ENDED, round.phase)
+        assertEquals(Learning.State.KNOWN, model.learning.state(lesson))
+        assertEquals(lesson.planText, round.note.value)
+        waitUntil(60_000) { round.plan.size > 1 }
+        app.waitForIdle()
+        snap("47-plan")
+
+        tap("Play on")
+        waitForTurn()
+        play(best())
+        waitUntil(60_000) { round.phase == Round.Phase.ASKING && round.path.size > lesson.line.size + 2 }
+        snap("48-play-on")
+        // Goes back, touches the board, and plays on from there.
+        val end = round.path.size
+        app.onNodeWithContentDescription("Back a move").performClick()
+        waitUntil(10_000) { round.isBack }
+        assertTrue("the player's turn", round.shown.size % 2 == 0)
+        val from = round.shown
+        app.runOnUiThread { round.touch() }
+        assertEquals("stays there", from, round.shown)
+        play(ranked(from.position, 3).last().move)
+        waitUntil(60_000) { round.phase == Round.Phase.ASKING && !round.isBack }
+        assertEquals(from, round.path.take(from.size))
+        assertTrue(round.path.size <= end)
+        tap("Done")
+        waitFor(hasText("players choose", substring = true))
+        waitUntil(10_000) { System.currentTimeMillis() > 0 }
+        snap("49-lit")
+        tap("Game")
+        app.waitForIdle()
+        snap("50-whole-game")
+        tab("Openings")
+        waitFor(hasText("Dutch Defense"))
+
+        tab("Tree")
+        waitFor(hasText("All openings"))
+        snap("51-tree")
+        tap("e4")
+        app.waitForIdle()
+        tap("e5")
+        app.waitForIdle()
+        snap("52-tree-inside")
+        tap("Learn")
+        waitFor(hasText("You are White"))
+        tab("Mistakes")
+        waitFor(hasText("Find the mistakes you keep making"))
+        snap("53-no-account")
+    }
+
     /** What a model that starts now, as after closing the app, knows of what [model] has found. */
     private fun reopened(model: AppModel) {
         val searched = model.searched
@@ -386,20 +494,20 @@ class ScreensTest {
             if (model.isStarting) snap("29-searching-$i")
         }
         waitUntil(120_000) { !model.isStarting }
-        tab("Fix")
+        tab("Mistakes")
         assertEquals("a mistake comes first, not just any position", model.mistakes[0].move, round.spot!!.move)
         assertEquals(emptyList<Any>(), model.holes)
         waitForTurn()
         snap("30-costliest")
         waitUntil(180_000) { !model.isSearching }
         assertEquals(listOf(2), model.twice.map { it.fell })
-        tap("All holes")
+        tap("All mistakes")
         waitFor(hasText("Happened twice so far"))
         snap("31-twice")
         app.runOnUiThread { model.train(model.twice[0]) }
-        tab("Fix")
+        tab("Mistakes")
         waitForTurn()
-        waitFor(hasText("Once more, and it counts as a hole."))
+        waitFor(hasText("Once more, and it counts as repeated."))
         val repeated = round.spot!!.id
         app.runOnUiThread { model.next() }
         waitForTurn()
@@ -407,7 +515,7 @@ class ScreensTest {
         assertTrue("the other mistake", round.spot!!.move != null)
         waitFor(hasText("No mistake has happened three times yet"))
         snap("32-single")
-        tab("Lines")
+        tab("Tree")
         waitFor(hasText("All openings"))
         snap("33-lines")
     }

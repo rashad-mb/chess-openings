@@ -107,10 +107,11 @@ private extension GraphicsContext {
     static let lit = Shading.color(Color(rgba: 0xFFD3_84FF))
     static let unlit = Shading.color(Color(rgba: 0x120B_14FF))
 
-    private func isLit(_ window: Int) -> Bool { window % 4 != 3 }
+    /// Three of four windows at most. They light up one by one, spread over the picture, as `share` grows from 0 to 1.
+    private func isLit(_ window: Int, _ share: Double) -> Bool { window % 4 != 3 && Double(window * 37 % 100) < share * 100 }
 
-    /// Every fourth window is dark. `opacity` is that of the groups around the part.
-    func draw(_ part: Art.Part, seconds: Double, opacity: Double = 1) {
+    /// `opacity` is that of the groups around the part.
+    func draw(_ part: Art.Part, seconds: Double, share: Double, opacity: Double = 1) {
         var context = self
         switch part {
         case .shape(let look):
@@ -121,10 +122,10 @@ private extension GraphicsContext {
                 context.fill(look.path, with: look.shading)
             }
         case .window(let number, let path):
-            context.opacity = isLit(number) ? opacity : 0.7 * opacity
-            context.fill(path, with: isLit(number) ? GraphicsContext.lit : GraphicsContext.unlit)
+            context.opacity = isLit(number, share) ? opacity : 0.7 * opacity
+            context.fill(path, with: isLit(number, share) ? GraphicsContext.lit : GraphicsContext.unlit)
         case .shine(let number, let shine, let path):
-            guard isLit(number) else { return }
+            guard isLit(number, share) else { return }
             context.opacity = shine * opacity
             context.fill(path, with: GraphicsContext.lit)
         case .group(let group, let matrix, let clip, let parts):
@@ -137,7 +138,7 @@ private extension GraphicsContext {
             context.scaleBy(x: frame.scaleX, y: frame.scaleY)
             context.translateBy(x: -group.pivot.x, y: -group.pivot.y)
             if let clip { context.clip(to: clip) }
-            for child in parts { context.draw(child, seconds: seconds, opacity: opacity * frame.opacity) }
+            for child in parts { context.draw(child, seconds: seconds, share: share, opacity: opacity * frame.opacity) }
         }
     }
 }
@@ -145,6 +146,10 @@ private extension GraphicsContext {
 /// A drawing that fills its space with the part of the picture that shows the place best.
 struct SceneView: View {
     let drawing: PlaceDrawing
+    /// How many windows are lit.
+    var share = 1.0
+    /// Goes across a whole screen.
+    var isWide = false
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
@@ -166,12 +171,13 @@ struct SceneView: View {
     }
 
     private func canvas(_ layer: Art.Layer, _ seconds: Double) -> some View {
-        let part = CGRect(x: drawing.crop[0], y: drawing.crop[1], width: drawing.crop[2], height: drawing.crop[3])
+        // The drawings go on to both sides of that part, and all are this wide.
+        let part = CGRect(x: isWide ? 0 : drawing.crop[0], y: drawing.crop[1], width: isWide ? 390 : drawing.crop[2], height: drawing.crop[3])
         return Canvas { context, size in
             let scale = max(size.width / part.width, size.height / part.height)
             context.translateBy(x: size.width / 2 - part.midX * scale, y: size.height / 2 - part.midY * scale)
             context.scaleBy(x: scale, y: scale)
-            for item in layer.parts { context.draw(item, seconds: seconds) }
+            for item in layer.parts { context.draw(item, seconds: seconds, share: share) }
         }
     }
 }

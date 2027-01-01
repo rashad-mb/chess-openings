@@ -28,6 +28,13 @@ object Comments {
     /** What [side] has won, in pawns and in words, when the captures of a line are over. */
     class Trade(val value: Int, val what: String, val isMate: Boolean)
 
+    /** What [move] takes for nothing: "knight on d4". Null for pawns, and where it can be taken back. */
+    fun loose(position: Position, move: Move): String? {
+        val kind = position[move.to].kind?.takeIf { it != Kind.PAWN } ?: return null
+        if (position.after(move).legalMoves().any { it.to == move.to }) return null
+        return "${kind.label} on ${squareName(move.to)}"
+    }
+
     private fun counts(position: Position) = IntArray(16).also { for (s in 0..63) it[position[s].raw]++ }
 
     /** Null when the captures of the line aren't over at its end. */

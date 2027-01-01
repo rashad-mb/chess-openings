@@ -44,9 +44,9 @@ import java.util.Locale
 
 /** All mistakes that keep coming back, costliest first, those that happened twice, and those that are gone. */
 @Composable
-fun HolesList(model: AppModel, toBoard: () -> Unit) = Column(Modifier.fillMaxSize()) {
+fun AllMistakes(model: AppModel, toBoard: () -> Unit) = Column(Modifier.fillMaxSize()) {
     var showsClosed by rememberSaveable { mutableStateOf(false) }
-    TopRow(model, toBoard) { Segments(listOf(false to "Open", true to "Closed"), showsClosed, Modifier.weight(1f)) { showsClosed = it } }
+    TopRow(model, toBoard) { Segments(listOf(false to "Open", true to "Gone"), showsClosed, Modifier.weight(1f)) { showsClosed = it } }
     if (model.gameCount == 0) {
         NoGames(model)
         return
@@ -54,7 +54,7 @@ fun HolesList(model: AppModel, toBoard: () -> Unit) = Column(Modifier.fillMaxSiz
     val shown = model.holes.filter { it.isClosed == showsClosed }.take(12)
     val twice = if (showsClosed) emptyList() else model.twice.take(12)
     if (shown.isEmpty() && twice.isEmpty()) {
-        val text = if (showsClosed) "None closed yet" else if (model.isSearching) "Looking through your games" else "No mistake that keeps coming back"
+        val text = if (showsClosed) "None gone yet" else if (model.isSearching) "Looking through your games" else "No mistake that keeps coming back"
         Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Text(text, fontWeight = FontWeight.SemiBold, color = Palette.theme.dim) }
     } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(14.dp, 4.dp, 14.dp, 14.dp)) {
         fun rows(holes: List<Hole>) = itemsIndexed(holes, { _, item -> item.id }) { index, hole ->
@@ -126,7 +126,7 @@ fun Dots(hole: Hole, max: Int, modifier: Modifier = Modifier, size: Dp = 10.dp, 
     val missing = if (hole.isClosed) 0 else maxOf(0, hole.needed - hole.streak)
     val shown = hole.games.takeLast(maxOf(4, max - missing))
     Row(
-        modifier.clearAndSetSemantics { contentDescription = "Fell in ${hole.fell} of ${hole.games.size} games. Closed after $missing more without it." },
+        modifier.clearAndSetSemantics { contentDescription = "Fell in ${hole.fell} of ${hole.games.size} games. Gone after $missing more without it." },
         Arrangement.spacedBy(gap),
     ) {
         for (isIn in shown) Box(Modifier.size(size).background(if (isIn) theme.bad else theme.good, CircleShape))

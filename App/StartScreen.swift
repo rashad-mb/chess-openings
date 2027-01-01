@@ -14,7 +14,7 @@ struct StartScreen: View {
         let isLoading = model.isStarting && model.player != nil
         GeometryReader { space in
             // The keyboard takes most of the board's place.
-            let board = min(space.size.width, space.size.height - 309)
+            let board = min(space.size.width, space.size.height - 365)
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
                     Image("logo").resizable().scaledToFit().frame(width: 34).clipShape(.rect(cornerRadius: 9))
@@ -46,7 +46,7 @@ struct StartScreen: View {
                 Spacer(minLength: 0)
                 Group { if isLoading { Facts() } else { question } }
                     .frame(maxWidth: .infinity, alignment: .top)
-                    .frame(height: 140, alignment: .top)
+                    .frame(height: 196, alignment: .top)
                     .padding(.top, 20)
             }
             .frame(maxWidth: .infinity)
@@ -60,18 +60,7 @@ struct StartScreen: View {
     private var question: some View {
         let theme = Palette.theme
         return VStack(alignment: .leading, spacing: 0) {
-            TextField("Your chess.com name", text: $name, prompt: Text("Your chess.com name").foregroundStyle(theme.dim))
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .textContentType(.username)
-                .submitLabel(.go)
-                .focused($isTyping)
-                .onSubmit(go)
-                .font(.system(size: 18, weight: .semibold))
-                .padding(.horizontal, 18)
-                .frame(height: 54)
-                .background(theme.panel, in: .rect(cornerRadius: 16))
-                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(theme.outline, lineWidth: 2) }
+            NameField(name: $name, onDone: go).focused($isTyping)
             Text(model.startError ?? " ")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(theme.bad)
@@ -82,6 +71,10 @@ struct StartScreen: View {
             Button(action: go) { Text("Find my mistakes").frame(maxWidth: .infinity) }
                 .buttonStyle(KeyStyle())
                 .disabled(model.isStarting || name.trimmingCharacters(in: .whitespaces).isEmpty)
+            Button { model.startAsGuest() } label: { Text("I’m new to openings").frame(maxWidth: .infinity) }
+                .buttonStyle(KeyStyle(isQuiet: true))
+                .disabled(model.isStarting)
+                .padding(.top, 10)
         }
     }
 
@@ -98,6 +91,27 @@ struct StartScreen: View {
             .frame(width: 12, height: 12)
             .animation(.easeOut(duration: 0.25), value: isOut)
             .accessibilityHidden(true)
+    }
+}
+
+/// Asks for the player's name on chess.com.
+struct NameField: View {
+    @Binding var name: String
+    let onDone: () -> Void
+
+    var body: some View {
+        let theme = Palette.theme
+        TextField("Your chess.com name", text: $name, prompt: Text("Your chess.com name").foregroundStyle(theme.dim))
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .textContentType(.username)
+            .submitLabel(.go)
+            .onSubmit(onDone)
+            .font(.system(size: 18, weight: .semibold))
+            .padding(.horizontal, 18)
+            .frame(height: 54)
+            .background(theme.panel, in: .rect(cornerRadius: 16))
+            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(theme.outline, lineWidth: 2) }
     }
 }
 

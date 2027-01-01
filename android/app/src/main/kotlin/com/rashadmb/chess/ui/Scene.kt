@@ -128,16 +128,21 @@ fun path(text: String) = Path().apply {
     }
 }
 
+/** All drawings are this wide. */
+private const val WIDTH = 390f
+
 private val lit = SolidColor(Color(0xFFFFD384))
 private val unlit = SolidColor(Color(0xFF120B14))
-private fun isLit(window: Int) = window % 4 != 3
 
-private fun DrawScope.draw(part: Art.Part, seconds: Float, opacity: Float = 1f) {
+/** Three of four windows at most. They light up one by one, spread over the picture, as [share] grows from 0 to 1. */
+private fun isLit(window: Int, share: Float) = window % 4 != 3 && window * 37 % 100 < share * 100
+
+private fun DrawScope.draw(part: Art.Part, seconds: Float, share: Float, opacity: Float = 1f) {
     when (part) {
         is Art.Shape -> if (part.width == null) drawPath(part.path, part.brush, part.opacity * opacity)
         else drawPath(part.path, part.brush, part.opacity * opacity, Stroke(part.width, cap = StrokeCap.Round))
-        is Art.Window -> if (isLit(part.number)) drawPath(part.path, lit, opacity) else drawPath(part.path, unlit, 0.7f * opacity)
-        is Art.Shine -> if (isLit(part.number)) drawPath(part.path, lit, part.opacity * opacity)
+        is Art.Window -> if (isLit(part.number, share)) drawPath(part.path, lit, opacity) else drawPath(part.path, unlit, 0.7f * opacity)
+        is Art.Shine -> if (isLit(part.number, share)) drawPath(part.path, lit, part.opacity * opacity)
         is Art.Group -> {
             val frame = part.item.frame(seconds)
             if (frame.opacity <= 0.01f) return
@@ -149,20 +154,21 @@ private fun DrawScope.draw(part: Art.Part, seconds: Float, opacity: Float = 1f) 
                 scale(frame.scaleX, frame.scaleY, Offset.Zero)
                 translate(-part.item.pivotX, -part.item.pivotY)
             }) {
-                val all = { for (child in part.parts) draw(child, seconds, opacity * frame.opacity) }
+                val all = { for (child in part.parts) draw(child, seconds, share, opacity * frame.opacity) }
                 if (part.clip != null) clipPath(part.clip) { all() } else all()
             }
         }
     }
 }
 
-/** A drawing that fills its space with the part of the picture that fits best. */
+/** A drawing that fills its space with the part of the picture that fits best. [share]: how many windows are lit. [isWide]: across a screen. */
 @Composable
-fun Scene(drawing: PlaceDrawing, modifier: Modifier = Modifier) {
+fun Scene(drawing: PlaceDrawing, modifier: Modifier = Modifier, share: Float = 1f, isWide: Boolean = false) {
     val clock = LocalClock.current
-    Box(modifier.clipToBounds().drawWithCache {
+    Box(modifier.clipToBounds().then(remember(drawing, share, isWide) { Modifier.drawWithCache {
         val art = Art.of(drawing)
-        val part = Rect(Offset(drawing.crop[0], drawing.crop[1]), Size(drawing.crop[2], drawing.crop[3]))
+        // The drawings go on to both sides of that part.
+        val part = if (isWide) Rect(Offset(0f, drawing.crop[1]), Size(WIDTH, drawing.crop[3])) else Rect(Offset(drawing.crop[0], drawing.crop[1]), Size(drawing.crop[2], drawing.crop[3]))
         val scale = maxOf(size.width / part.width, size.height / part.height)
         val corner = Offset(size.width / 2, size.height / 2) - part.center * scale
         fun DrawScope.placed(block: DrawScope.() -> Unit) = withTransform({
@@ -171,7 +177,7 @@ fun Scene(drawing: PlaceDrawing, modifier: Modifier = Modifier) {
         }, block)
         fun picture(parts: List<Art.Part>): ImageBitmap {
             val image = ImageBitmap(maxOf(1, ceil(size.width).toInt()), maxOf(1, ceil(size.height).toInt()))
-            CanvasDrawScope().draw(this, layoutDirection, Canvas(image), size) { placed { for (item in parts) draw(item, 0f) } }
+            CanvasDrawScope().draw(this, layoutDirection, Canvas(image), size) { placed { for (item in parts) draw(item, 0f, share) } }
             return image
         }
         // What stands still is drawn once and kept.
@@ -190,8 +196,8 @@ fun Scene(drawing: PlaceDrawing, modifier: Modifier = Modifier) {
         onDrawBehind {
             for (layer in layers) {
                 if (layer is ImageBitmap) drawImage(layer)
-                else placed { draw(layer as Art.Part, clock.value) }
+                else placed { draw(layer as Art.Part, clock.value, share) }
             }
         }
-    })
+    } }))
 }

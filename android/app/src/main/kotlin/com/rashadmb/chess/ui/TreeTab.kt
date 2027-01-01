@@ -26,6 +26,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +45,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -56,12 +61,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rashadmb.chess.AppModel
 import com.rashadmb.chess.core.Branch
+import com.rashadmb.chess.core.Course
+import com.rashadmb.chess.core.Lesson
 import com.rashadmb.chess.core.LineMap
 import com.rashadmb.chess.core.Move
 import com.rashadmb.chess.core.Position
 import com.rashadmb.chess.core.Side
 import com.rashadmb.chess.core.label
 import com.rashadmb.chess.core.position
+import com.rashadmb.chess.core.pretty
+import com.rashadmb.chess.core.startsWith
 import com.rashadmb.chess.core.variation
 import java.text.NumberFormat
 import java.util.Locale
@@ -98,11 +107,16 @@ class LinesState {
 
 private fun grouped(n: Int) = NumberFormat.getIntegerInstance(Locale.ENGLISH).format(n)
 
-/** All lines the player has had. The layout is the same at every position; only what is in it changes. */
+/** All lines the player has had or learned. The layout is the same at every position; only what is in it changes. */
 @Composable
-fun LinesTab(model: AppModel, state: LinesState, toBoard: () -> Unit) = Column(Modifier.fillMaxSize()) {
-    TopRow(model) { Segments(Side.entries.map { it to it.label }, state.side, Modifier.weight(1f), state::show) }
-    if (model.gameCount == 0) {
+fun TreeTab(model: AppModel, state: LinesState, onGames: () -> Unit, toBoard: () -> Unit, onLearn: (Course, Lesson?) -> Unit) = Column(Modifier.fillMaxSize()) {
+    TopRow(model) {
+        Segments(Side.entries.map { it to it.label }, state.side, Modifier.weight(1f), state::show)
+        if (model.username.isNotEmpty()) IconButton(onGames) { Icon(Icons.Outlined.History, "My games", tint = Palette.theme.dim) }
+    }
+    val learned = remember(model.courses, model.learning, state.side) { model.learned(state.side) }
+    val planned = remember(model.courses, model.learning, model.gaps, state.side) { model.planned(state.side) }
+    if (model.gameCount == 0 && learned.isEmpty() && model.username.isNotEmpty()) {
         NoGames(model)
         return
     }
@@ -111,13 +125,14 @@ fun LinesTab(model: AppModel, state: LinesState, toBoard: () -> Unit) = Column(M
     val names = remember(model.names(side), path) { model.names(side).all(path) }
     val tally = remember(model.tree(side), path) { model.tree(side)[path.position.key]?.tally }
     // Another filter can leave no games here.
-    LaunchedEffect(tally == null) { if (tally == null) state.go(emptyList()) }
+    val isThere = tally != null || path.isEmpty() || (learned + planned).any { it.startsWith(path) }
+    LaunchedEffect(isThere) { if (!isThere) state.go(emptyList()) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val square = minOf((maxWidth - 38.dp) / 2, maxHeight * 0.27f)
         Column {
             Row(Modifier.fillMaxWidth().height(52.dp).padding(end = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Strip(path, Modifier.weight(1f), state::go)
-                MainButton("Train") {
+                if (model.gameCount > 0) MainButton("Train") {
                     model.train(Branch(side, path, names.firstOrNull() ?: side.label))
                     toBoard()
                 }
@@ -132,20 +147,35 @@ fun LinesTab(model: AppModel, state: LinesState, toBoard: () -> Unit) = Column(M
             }
             Row(Modifier.fillMaxWidth().height(62.dp).padding(16.dp, 9.dp, 16.dp, 0.dp), Arrangement.spacedBy(14.dp)) {
                 Field("Opening", names.firstOrNull() ?: "All openings", Modifier.weight(1f))
-                Field("Games", grouped(tally?.total ?: 0), Modifier.width(62.dp))
-                Field("Won", tally?.percent ?: "", Modifier.width(52.dp))
+                if (model.gameCount > 0) Field("Games", grouped(tally?.total ?: 0), Modifier.width(62.dp))
+                if (model.gameCount > 0) Field("Won", tally?.takeIf { it.total > 0 }?.percent ?: "", Modifier.width(52.dp))
             }
-            Branches(model, state, Modifier.weight(1f).fillMaxWidth().padding(18.dp, 6.dp, 14.dp, 0.dp))
-            Row(Modifier.height(26.dp).padding(start = 18.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
-                // Keeps its place when there is nothing to explain.
-                if (model.holes.any { !it.isClosed && it.side == side }) {
-                    Box(Modifier.size(7.dp).background(Palette.theme.bad, CircleShape))
-                    Text("Leads to an open hole", fontSize = 13.sp, lineHeight = 17.sp, color = Palette.theme.dim, maxLines = 1)
-                }
-            }
+            Branches(model, state, learned, planned, Modifier.weight(1f).fillMaxWidth().padding(18.dp, 6.dp, 14.dp, 0.dp))
+            Hint(model, side, path, Modifier.fillMaxWidth().height(50.dp).padding(start = 18.dp, end = 14.dp), onLearn)
         }
     }
 }
+
+/** What there is to know about the position, and the way to learn more. Keeps its place when there is nothing to say. */
+@Composable
+private fun Hint(model: AppModel, side: Side, path: List<Move>, modifier: Modifier, onLearn: (Course, Lesson?) -> Unit) =
+    Row(modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        val sign = remember(side, path, model.learning, model.holes, model.gaps, model.courses) { model.sign(side, path) } ?: return@Row
+        if (sign is AppModel.Sign.Mistake || sign is AppModel.Sign.NoAnswer) Box(Modifier.size(7.dp).background(Palette.theme.bad, CircleShape))
+        Text(
+            when (sign) {
+                is AppModel.Sign.Mistake -> "Leads to a mistake you repeat"
+                is AppModel.Sign.NoAnswer -> "No steady answer to ${sign.gap.path.dropLast(1).position.pretty(sign.gap.path.last())}. Try the ${sign.gap.course.name}."
+                is AppModel.Sign.Left -> "You learned ${sign.san} here"
+                is AppModel.Sign.Learn -> sign.course.name
+            }, Modifier.weight(1f), fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, color = Palette.theme.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        when (sign) {
+            is AppModel.Sign.NoAnswer -> MainButton("Learn it") { onLearn(sign.gap.course, sign.gap.lesson) }
+            is AppModel.Sign.Learn -> MainButton("Learn", isQuiet = true) { onLearn(sign.course, null) }
+            is AppModel.Sign.Left -> MainButton("Repeat", isQuiet = true) { onLearn(sign.course, sign.lesson) }
+            is AppModel.Sign.Mistake -> {}
+        }
+    }
 
 @Composable
 private fun Field(name: String, value: String, modifier: Modifier) = Column(modifier) {
@@ -217,15 +247,18 @@ private fun Strip(path: List<Move>, modifier: Modifier, onGo: (List<Move>) -> Un
 
 private val GLIDE = CubicBezierEasing(0.2f, 0.7f, 0.25f, 1f)
 
-/** What was played next, two moves deep. Thicker branches are played more often, and a red dot leads to an open hole. */
+/**
+ * What was played next, two moves deep. Thicker branches are played more often, and what the player learned has the color of
+ * the app. Dashed is what there is to learn next. A red dot leads to a mistake they repeat, or to a move they have no answer to.
+ */
 @Composable
-private fun Branches(model: AppModel, state: LinesState, modifier: Modifier) = BoxWithConstraints(modifier) {
+private fun Branches(model: AppModel, state: LinesState, learned: List<List<Move>>, planned: List<List<Move>>, modifier: Modifier) = BoxWithConstraints(modifier) {
     val theme = Palette.theme
     val side = state.side
     val path = state.path
     val room = (maxHeight / 43.dp).toInt().coerceIn(5, 8)
-    val map = remember(model.tree(side), model.names(side), path, state.skipped, room) {
-        LineMap.of(model.tree(side), model.names(side), path, room, state.skipped)
+    val map = remember(model.tree(side), model.names(side), path, state.skipped, room, learned, planned) {
+        LineMap.of(model.tree(side), model.names(side), path, room, state.skipped, learned, planned)
     }
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
@@ -247,7 +280,7 @@ private fun Branches(model: AppModel, state: LinesState, modifier: Modifier) = B
             } else {
                 val before = node.path.dropLast(1).position
                 val text = node.path.lastOrNull()?.let(before::san) ?: "Start"
-                val count = if (node.depth == 0) "" else grouped(node.tally.total)
+                val count = if (node.depth == 0) "" else if (node.tally.total == 0) "" else grouped(node.tally.total)
                 Label(text, if (node.path.isEmpty()) null else before.turn, width(text, CHIP) + 21.dp, count, if (count.isEmpty()) 0.dp else width(count, COUNT)) to step
             }
         }
@@ -279,7 +312,10 @@ private fun Branches(model: AppModel, state: LinesState, modifier: Modifier) = B
                     moveTo(a.x, a.y)
                     cubicTo(center, a.y, center, b.y, b.x, b.y)
                 },
-                theme.branch, style = Stroke(width.dp.toPx(), cap = StrokeCap.Round))
+                if (node.isLearned || node.isNext) theme.accent else theme.branch,
+                style = Stroke(
+                    (if (node.isLearned) maxOf(width, 3f) else width).dp.toPx(), cap = StrokeCap.Round,
+                    pathEffect = if (node.isNext && !node.isLearned) PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 6.dp.toPx())) else null))
         }
     }
     map.nodes.forEachIndexed { i, node ->
@@ -300,9 +336,9 @@ private fun Branches(model: AppModel, state: LinesState, modifier: Modifier) = B
             } else {
                 Box(Modifier.offset(left.dp, center.dp - height / 2).alpha(appeared.value)) {
                     Chip(label.text, label.mover, node.depth == 0, Modifier.width(label.width), height) { if (node.depth > 0) state.go(node.path) }
-                    if (node.depth > 0 && model.hasHole(side, node.path)) Box(
+                    if (node.depth > 0 && (model.hasHole(side, node.path) || model.gaps[side].orEmpty().any { it.path.startsWith(node.path) })) Box(
                         Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp).size(11.dp).background(theme.background, CircleShape).padding(2.dp)
-                            .background(theme.bad, CircleShape).semantics { contentDescription = "Leads to an open hole" })
+                            .background(theme.bad, CircleShape).semantics { contentDescription = "Needs work" })
                 }
             }
         }

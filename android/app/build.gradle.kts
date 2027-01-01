@@ -75,7 +75,8 @@ abstract class CopyShared : DefaultTask() {
 }
 
 val copyAssets = tasks.register<CopyShared>("copyAssets") {
-    files.from(File(shared, "Resources/openings.tsv"), File(shared, "Resources/plans.tsv"), File(shared, "Resources/places.txt"), File(shared, "Resources/pieces.txt"))
+    files.from(File(shared, "Resources/openings.tsv"), File(shared, "Resources/plans.tsv"), File(shared, "Resources/places.txt"), File(shared, "Resources/pieces.txt"),
+        File(shared, "Resources/lessons.tsv"))
 }
 
 androidComponents.onVariants {

@@ -16,7 +16,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Landscape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -46,24 +46,31 @@ import com.rashadmb.chess.AppModel
 import com.rashadmb.chess.R
 
 private enum class Tab(val label: String, val icon: ImageVector) {
-    FIX("Fix", Icons.Outlined.GridView),
-    GAMES("My games", Icons.Outlined.History),
-    LINES("Lines", Icons.Outlined.AccountTree),
+    OPENINGS("Openings", Icons.Outlined.Landscape),
+    MISTAKES("Mistakes", Icons.Outlined.GridView),
+    TREE("Tree", Icons.Outlined.AccountTree),
 }
 
 @Composable
 fun App(model: AppModel) = Surface(Modifier.fillMaxSize(), color = Palette.theme.background) {
-    if (model.username.isEmpty() || model.isStarting) {
+    if (model.username.isEmpty() && !model.isGuest || model.isStarting) {
         StartScreen(model)
         return@Surface
     }
-    var tab by rememberSaveable { mutableStateOf(Tab.FIX) }
-    // The list of all holes, in the place of the board.
-    var showsHoles by rememberSaveable { mutableStateOf(false) }
+    // The first search ends at the mistake it has found.
+    var tab by rememberSaveable { mutableStateOf(if (model.hasJustStarted) Tab.MISTAKES else Tab.OPENINGS) }
+    // The list of all mistakes, in the place of the board, and the games, in the place of the tree.
+    var showsAll by rememberSaveable { mutableStateOf(false) }
+    var showsGames by rememberSaveable { mutableStateOf(false) }
+    val openings = remember { OpeningsState() }
     val states = rememberSaveableStateHolder()
     val lines = remember { LinesState() }
-    BackHandler(tab != Tab.FIX || showsHoles) {
-        if (tab == Tab.FIX) showsHoles = false else if (tab != Tab.LINES || !lines.back()) tab = Tab.FIX
+    BackHandler(tab != Tab.OPENINGS) {
+        when {
+            tab == Tab.MISTAKES && showsAll -> showsAll = false
+            tab == Tab.TREE && showsGames -> showsGames = false
+            tab != Tab.TREE || !lines.back() -> tab = Tab.OPENINGS
+        }
     }
     Scaffold(
         containerColor = Palette.theme.background,
@@ -71,9 +78,15 @@ fun App(model: AppModel) = Surface(Modifier.fillMaxSize(), color = Palette.theme
             NavigationBar(containerColor = Palette.theme.background) {
                 for (item in Tab.entries) {
                     NavigationBarItem(item == tab, {
+                        // A second tap leads back to the list of openings. A lesson goes on where it was.
+                        if (item == tab && item == Tab.OPENINGS) {
+                            model.lessonRound.clear()
+                            model.open(null)
+                        }
                         tab = item
-                        // Fix always opens with the board.
-                        if (item == Tab.FIX) showsHoles = false
+                        // Mistakes always opens with the board, and Tree with the tree.
+                        showsAll = false
+                        showsGames = false
                     }, { Icon(item.icon, null) }, label = { Text(item.label) })
                 }
             }
@@ -82,13 +95,21 @@ fun App(model: AppModel) = Surface(Modifier.fillMaxSize(), color = Palette.theme
         Box(Modifier.padding(bottom = padding.calculateBottomPadding())) {
             states.SaveableStateProvider(tab.name) {
                 val toBoard = {
-                    tab = Tab.FIX
-                    showsHoles = false
+                    tab = Tab.MISTAKES
+                    showsAll = false
                 }
                 when (tab) {
-                    Tab.FIX -> if (showsHoles) HolesList(model, toBoard) else FixTab(model) { showsHoles = true }
-                    Tab.GAMES -> GamesTab(model, toBoard)
-                    Tab.LINES -> LinesTab(model, lines, toBoard)
+                    Tab.OPENINGS -> OpeningsTab(model, openings, toBoard)
+                    Tab.MISTAKES -> if (showsAll) AllMistakes(model, toBoard) else MistakesTab(model) { showsAll = true }
+                    Tab.TREE -> if (showsGames) GamesTab(model, { showsGames = false }, toBoard)
+                    else TreeTab(model, lines, { showsGames = true }, toBoard) { course, lesson ->
+                        model.lessonRound.clear()
+                        openings.reset()
+                        openings.lesson = lesson
+                        openings.lit = course.share(model.learning).toFloat()
+                        model.open(course)
+                        tab = Tab.OPENINGS
+                    }
                 }
             }
         }
